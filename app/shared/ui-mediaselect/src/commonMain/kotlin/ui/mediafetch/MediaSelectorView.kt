@@ -28,6 +28,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -44,6 +45,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import com.wynime.app.data.models.preference.MediaPreference
 import com.wynime.app.data.models.preference.MediaSelectorSettings
@@ -57,7 +59,11 @@ import com.wynime.app.domain.media.selector.TestMatchMetadata
 import com.wynime.app.ui.foundation.ProvideCompositionLocalsForPreview
 import com.wynime.app.ui.foundation.icons.EditSquare
 import com.wynime.app.ui.foundation.ifThen
+import com.wynime.app.domain.foundation.LoadError
+import com.wynime.app.ui.search.LoadErrorCard
 import com.wynime.app.ui.lang.Lang
+import com.wynime.app.ui.lang.media_selector_no_online_sources
+import com.wynime.app.ui.lang.media_selector_no_resources
 import com.wynime.app.ui.lang.media_selector_summary_cached_file
 import com.wynime.app.ui.lang.media_selector_view_detailed_mode
 import com.wynime.app.ui.lang.media_selector_view_filtered_count
@@ -99,16 +105,18 @@ fun MediaSelectorView(
     onSelectLocalCache: (String) -> Unit = {},
     onQueryOnlineSources: (() -> Unit)? = null,
     scrollable: Boolean = true,
+    preparationError: LoadError? = null,
+    onRetryPreparation: () -> Unit = {},
 ) {
     val selectorState = state
     val presentationFlow: Flow<MediaSelectorState.Presentation?> =
         selectorState?.presentationFlow ?: flowOf(null)
     val sourceResultsFlow: Flow<MediaSourceResultListPresentation?> =
-        selectorState?.sourceResultsPresentationFlow ?: flowOf(null)
-    val presentation by presentationFlow
-        .collectAsStateWithLifecycle(initialValue = null)
-    val sourceResults by sourceResultsFlow
-        .collectAsStateWithLifecycle(initialValue = null)
+        selectorState?.sourceResultsPresentationFlow?.let { results ->
+            results.map { it.takeUnless { presentation -> presentation.isPlaceholder } }
+        } ?: flowOf(null)
+    val presentation by key(selectorState) { presentationFlow.collectAsStateWithLifecycle(initialValue = null) }
+    val sourceResults by key(selectorState) { sourceResultsFlow.collectAsStateWithLifecycle(initialValue = null) }
     val scope = rememberCoroutineScope()
     val showOnlinePicker = onlineQueryEnabled || onQueryOnlineSources == null
     val showLocalCacheChoices = localCacheOptions.isNotEmpty() ||
@@ -157,14 +165,25 @@ fun MediaSelectorView(
                     Modifier.fillMaxWidth().weight(1f).padding(bottom = WINDOW_VERTICAL_PADDING),
                 )
             }
-        } else if (selectorState == null || presentationState == null || sourceResultsState == null) {
+        } else if (selectorState == null && preparationError != null) {
+            LoadErrorCard(preparationError, onRetryPreparation, Modifier.fillMaxWidth())
+        } else if (selectorState == null || presentationState == null || presentationState.isPlaceholder) {
             MediaSelectorLoadingPlaceholder(
                 Modifier.fillMaxWidth().weight(1f).padding(bottom = WINDOW_VERTICAL_PADDING),
+            )
+        } else if (sourceResultsState != null && sourceResultsState.enabledSourceCount == 0 &&
+            presentationState.webSources.isEmpty() && presentationState.groupedMediaListIncluded.isEmpty() &&
+            (!isDetailedMode || sourceResultsState.list.isEmpty())
+        ) {
+            Text(
+                stringResource(Lang.media_selector_no_online_sources),
+                Modifier.padding(bottom = WINDOW_VERTICAL_PADDING),
+                style = MaterialTheme.typography.bodyMedium,
             )
         } else if (isDetailedMode) {
             MediaSelectorDetailedList(
                 presentation = presentationState,
-                sourceResults = sourceResultsState,
+                sourceResults = sourceResultsState ?: MediaSourceResultListPresentation.Empty,
                 state = selectorState,
                 scope = scope,
                 onClickItem = onClickItem,
@@ -175,6 +194,9 @@ fun MediaSelectorView(
                     .ifThen(scrollable) { verticalScroll(rememberScrollState()) },
             )
         } else {
+            if (presentationState.webSources.isEmpty() && sourceResultsState != null) {
+                Text(stringResource(Lang.media_selector_no_resources), style = MaterialTheme.typography.bodyMedium)
+            }
             MediaSelectorWebSourcesColumn(
                 presentationState.webSources,
                 selectedSource = { presentationState.selectedWebSource },

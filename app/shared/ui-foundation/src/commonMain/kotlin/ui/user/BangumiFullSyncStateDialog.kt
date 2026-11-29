@@ -12,7 +12,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import com.wynime.app.data.models.bangumi.BangumiSyncState
 import com.wynime.app.ui.foundation.ProvideCompositionLocalsForPreview
 import com.wynime.app.ui.lang.Lang
@@ -35,7 +34,6 @@ fun BangumiFullSyncStateDialog(
     state: BangumiSyncState?,
     onDismissRequest: () -> Unit,
 ) {
-    val canDismiss = state?.finished == true
     val progress = state?.progressFraction()
     AlertDialog(
         title = { Text(stringResource(Lang.foundation_bangumi_sync_title)) },
@@ -52,22 +50,12 @@ fun BangumiFullSyncStateDialog(
                 Text(stringResource(Lang.foundation_bangumi_sync_description))
             }
         },
-        onDismissRequest = { if (canDismiss) onDismissRequest() },
+        onDismissRequest = onDismissRequest,
         confirmButton = {
-            if (canDismiss) {
-                TextButton(onDismissRequest) {
-                    Text(stringResource(Lang.foundation_bangumi_sync_continue_background))
-                }
-            } else {
-                TextButton({}, enabled = false) {
-                    Text(stringResource(Lang.foundation_bangumi_sync_in_progress))
-                }
+            TextButton(onDismissRequest) {
+                Text(stringResource(Lang.foundation_bangumi_sync_continue_background))
             }
         },
-        properties = DialogProperties(
-            dismissOnClickOutside = canDismiss,
-            dismissOnBackPress = canDismiss,
-        ),
     )
 }
 

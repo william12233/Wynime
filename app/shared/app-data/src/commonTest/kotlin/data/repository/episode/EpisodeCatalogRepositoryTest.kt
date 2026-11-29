@@ -1,7 +1,10 @@
 package com.wynime.app.data.repository.episode
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import com.wynime.app.data.models.episode.EpisodeInfo
 import com.wynime.app.data.persistent.MemoryDataStore
@@ -13,8 +16,33 @@ import com.wynime.datasources.api.paging.Paged
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 
 class EpisodeCatalogRepositoryTest {
+    @Test
+    fun aSlowCatalogDoesNotBlockOtherSubjectsAndDuplicateRefreshesShareTheRequest() = runTest {
+        val slowPage = CompletableDeferred<Unit>()
+        val requests = mutableListOf<Int>()
+        val repository = EpisodeCatalogRepository(MemoryDataStore(emptyMap()), { subjectId, _ ->
+            requests += subjectId
+            if (subjectId == 10) slowPage.await()
+            Paged(1, false, listOf(EpisodeInfo(subjectId, EpisodeType.MainStory)))
+        })
+        val slow = async { repository.refresh(10) }
+        val same = async { repository.refresh(10, force = true) }
+        runCurrent()
+
+        repository.refresh(20)
+        assertEquals(20, repository.catalogFlow(20).first()?.episodes?.single()?.episodeId)
+        assertFalse(slow.isCompleted)
+        assertFalse(same.isCompleted)
+
+        slowPage.complete(Unit)
+        slow.await()
+        same.await()
+        assertEquals(listOf(10, 20), requests)
+    }
+
     @Test
     fun completeCatalogSurvivesReopeningAndARefreshTimeout() = runTest {
         val store = MemoryDataStore<Map<Int, CachedEpisodeCatalog>>(emptyMap())

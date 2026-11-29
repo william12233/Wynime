@@ -89,7 +89,7 @@ fun MediaSelectorSummaryBanner(
                         ) {
                             LoadingIndicator(Modifier.size(20.dp))
                             Text(
-                                "正在查询数据源",
+                                stringResource(state.statusText()),
                                 style = MaterialTheme.typography.titleSmall,
                                 softWrap = false,
                             )
@@ -108,7 +108,7 @@ fun MediaSelectorSummaryBanner(
                                     Modifier.size(20.dp),
                                 )
                                 Text(
-                                    "请选择数据源",
+                                    stringResource(state.statusText),
                                     style = MaterialTheme.typography.titleSmall,
                                     softWrap = false,
                                 )

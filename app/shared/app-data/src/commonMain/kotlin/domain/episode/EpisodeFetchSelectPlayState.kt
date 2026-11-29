@@ -211,6 +211,16 @@ class EpisodeFetchSelectPlayState(
         mediaFetchEnabled.value = false
     }
 
+    suspend fun selectOnlineMedia(selector: MediaSelector, media: Media): Boolean {
+        val session = episodeSessionFlow.value
+        if (!mediaFetchEnabled.value || session.fetchSelectFlow.replayCache.lastOrNull()?.mediaSelector !== selector) {
+            return false
+        }
+        mediaAutoSelectEnabled.value = false
+        val accepted = selector.select(media) || selector.selected.value == media
+        return accepted && episodeSessionFlow.value === session
+    }
+
     suspend fun loadLocalPlayback(episodeId: Int, media: Media, metadata: MediaCacheMetadata): Boolean {
         val session = episodeSessionFlow.value
         if (session.episodeId != episodeId) return false

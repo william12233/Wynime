@@ -21,7 +21,9 @@ import com.wynime.app.domain.media.selector.MediaSelector
 import com.wynime.app.domain.media.selector.UnsafeOriginalMediaAccess
 import com.wynime.app.domain.media.selector.isPerfectMatch
 import com.wynime.app.ui.lang.Lang
+import com.wynime.app.ui.lang.media_selector_no_online_sources
 import com.wynime.app.ui.lang.media_selector_summary_dropped_file
+import com.wynime.app.ui.lang.media_selector_summary_select_source
 import com.wynime.datasources.api.source.MediaSourceInfo
 import com.wynime.datasources.api.source.MediaSourceKind
 import com.wynime.utils.platform.collections.tupleOf
@@ -36,31 +38,34 @@ class MediaSelectorSummaryStateProducer(
 
     droppedFileSourceName: suspend () -> String = { getString(Lang.media_selector_summary_dropped_file) },
 ) {
+    private data class SourceStatus(
+        val completed: List<MediaSelectorSourceSummary>,
+        val hasEnabledSources: Boolean,
+        val isPreparing: Boolean,
+        val isSearching: Boolean,
+    )
+
     private val sourceSummariesFlow = combine(mediaSourceResultsFlow, mediaSources) { results, sources ->
-        tupleOf(results, sources)
+        results.filter { it.kind != MediaSourceKind.LocalCache } to sources
     }.flatMapLatest { (results, sourcesSorted) ->
-        if (results.isEmpty()) return@flatMapLatest flowOf(emptyList())
-        combine(
-            results.map { result ->
-                result.state.map { it is MediaSourceFetchState.Completed }.distinctUntilChanged()
-            },
-        ) { states ->
-            results
-                .asSequence()
-                .filter { !it.sourceInfo.isSpecial }
-                .filter { it.kind == MediaSourceKind.WEB }
-                .filter { states[results.indexOf(it)] }
-                .sortedWith(
-                    compareBy { source ->
-                        sourcesSorted.indexOfFirst { it.instanceId == source.instanceId }
-                    },
-                )
-                .map {
-                    it.sourceInfo.toSummary()
-                }
-                .toList()
+        if (results.isEmpty()) {
+            return@flatMapLatest flowOf(SourceStatus(emptyList(), false, false, false))
         }
-    }
+        combine(results.map { result -> result.state }) { states ->
+            val completed = results.zip(states)
+                .filter { (result, state) ->
+                    !result.sourceInfo.isSpecial && result.kind == MediaSourceKind.WEB && state is MediaSourceFetchState.Completed
+                }
+                .sortedBy { (result) -> sourcesSorted.indexOfFirst { it.instanceId == result.instanceId } }
+                .map { (result) -> result.sourceInfo.toSummary() }
+            SourceStatus(
+                completed = completed,
+                hasEnabledSources = states.any { it != MediaSourceFetchState.Disabled },
+                isPreparing = states.any { it == MediaSourceFetchState.Idle },
+                isSearching = states.any { it == MediaSourceFetchState.Working },
+            )
+        }
+    }.distinctUntilChanged()
 
     @OptIn(UnsafeOriginalMediaAccess::class)
     val flow = combine(
@@ -95,9 +100,10 @@ class MediaSelectorSummaryStateProducer(
                         )
                     }
 
-                    mediaSelectorSettings.preferKind == MediaSourceKind.WEB -> {
+                    sourceSummaries.isSearching || sourceSummaries.isPreparing -> {
                         MediaSelectorSummary.AutoSelecting(
-                            sources = sourceSummaries,
+                            sources = sourceSummaries.completed,
+                            searchStarted = sourceSummaries.isSearching,
                             estimate = if (mediaSelectorSettings.fastSelectWebKind) mediaSelectorSettings.fastSelectWebLowTierToleranceDuration
                             else 10.seconds,
                         )
@@ -105,7 +111,9 @@ class MediaSelectorSummaryStateProducer(
 
                     else -> {
                         MediaSelectorSummary.RequiresManualSelection(
-                            sources = sourceSummaries,
+                            sources = sourceSummaries.completed,
+                            statusText = if (sourceSummaries.hasEnabledSources) Lang.media_selector_summary_select_source
+                            else Lang.media_selector_no_online_sources,
                         )
                     }
                 }

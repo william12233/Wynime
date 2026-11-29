@@ -134,6 +134,7 @@ import com.wynime.utils.analytics.AnalyticsEvent.Companion.SubjectEnter
 import com.wynime.utils.analytics.AnalyticsEvent.Companion.SubjectRecommendationClick
 import com.wynime.utils.analytics.recordEvent
 import com.wynime.utils.platform.annotations.TestOnly
+import com.wynime.datasources.api.Media
 import org.jetbrains.compose.resources.stringResource
 
 @Stable
@@ -184,7 +185,9 @@ fun EpisodeDetails(
     isCheckingLocalCache: Boolean = false,
     onSelectLocalCache: (String) -> Unit = {},
     onQueryOnlineSources: () -> Unit = {},
-    onSelectOnlineSource: () -> Unit = {},
+    onSelectOnlineSource: suspend (MediaSelectorState, Media) -> Boolean = { selector, media ->
+        selector.selectAndWait(media)
+    },
 ) {
     val mediaSelectionScope = rememberCoroutineScope()
     var showSubjectDetails by rememberSaveable {
@@ -337,6 +340,8 @@ fun EpisodeDetails(
                                 fetchRequest = fetchRequest,
                                 onFetchRequestChange = onFetchRequestChange,
                                 onRestartSource = onRestartSource,
+                                preparationError = (loadError as? EpisodePageLoadError.SubjectError)?.loadError,
+                                onRetryPreparation = onRetryLoad,
                                 modifier = Modifier
                                     .padding(vertical = 12.dp, horizontal = 16.dp)
                                     .fillMaxWidth()
@@ -352,9 +357,9 @@ fun EpisodeDetails(
                                 onQueryOnlineSources = onQueryOnlineSources,
                                 onClickItem = { media ->
                                     mediaSelectionScope.launch {
-                                        onSelectOnlineSource()
-                                        selectorState?.selectAndWait(media)
-                                        showMediaSelector = false
+                                        if (selectorState != null && onSelectOnlineSource(selectorState, media)) {
+                                            showMediaSelector = false
+                                        }
                                     }
                                 },
                                 scrollable = true,
@@ -380,6 +385,8 @@ fun EpisodeDetails(
                             fetchRequest = fetchRequest,
                             onFetchRequestChange = onFetchRequestChange,
                             onRestartSource = onRestartSource,
+                            preparationError = (loadError as? EpisodePageLoadError.SubjectError)?.loadError,
+                            onRetryPreparation = onRetryLoad,
                             modifier = Modifier.padding(top = 12.dp)
                                 .padding(horizontal = 16.dp)
                                 .fillMaxWidth(),
@@ -394,9 +401,9 @@ fun EpisodeDetails(
                             onQueryOnlineSources = onQueryOnlineSources,
                             onClickItem = { media ->
                                 mediaSelectionScope.launch {
-                                    onSelectOnlineSource()
-                                    selectorState?.selectAndWait(media)
-                                    showMediaSelector = false
+                                    if (selectorState != null && onSelectOnlineSource(selectorState, media)) {
+                                        showMediaSelector = false
+                                    }
                                 }
                             },
                             scrollable = sheetState.targetValue == SheetValue.Expanded,

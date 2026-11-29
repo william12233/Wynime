@@ -10,12 +10,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -149,11 +147,11 @@ class MediaSelectorState(
     val sourceResultsPresentationFlow = MediaSourceResultListPresenter(
         resultListFlow = mediaSourceFetchResults,
         preferredWebMediaSourceIdFlow = preferredWebMediaSource,
-    ).presentationFlow.map(::MediaSourceResultListPresentation)
+    ).presentationFlow.map { MediaSourceResultListPresentation(it) }
         .stateIn(
             backgroundScope,
             started = SharingStarted.WhileSubscribed(),
-            initialValue = MediaSourceResultListPresentation.Empty,
+            initialValue = MediaSourceResultListPresentation.Placeholder,
         )
 
     fun getGroupState(groupId: MediaGroupId): MediaGroupState {
@@ -214,112 +212,60 @@ class MediaSelectorState(
     )
 
     private fun createWebSourcesFlow(): Flow<List<WebSource>> {
-
-        var isFirstCollect = true
-
-        val sortedResultsFlow = mediaSourceFetchResults.flatMapLatest { results ->
-            if (results.isEmpty()) return@flatMapLatest flowOfEmptyList()
-
-            val sorted = results.filter { it.kind == MediaSourceKind.WEB }
-
-            combine(results.map { it.state }) { states ->
-                sorted.sortedBy {
-                    val state = states.getOrNull(results.indexOf(it))
-                        ?: return@sortedBy 0
-                    if (state is MediaSourceFetchState.Failed) {
-                        1
-                    } else {
-                        -1
-                    }
-                }
-            }
+        val sourceStates = mediaSourceFetchResults.flatMapLatest { results ->
+            val webSources = results.filter { it.kind == MediaSourceKind.WEB }
+            if (webSources.isEmpty()) flowOfEmptyList()
+            else combine(webSources.map { source -> source.state.map { source to it } }) { it.toList() }
         }
-
-        return combine(
-            sortedResultsFlow.distinctUntilChanged(),
-            mediaSelector.filteredCandidates,
-            resolvingCaptchaInstanceIds,
-        ) { sources, mediaList, resolvingCaptchaInstanceIds ->
-            Triple(sources, mediaList, resolvingCaptchaInstanceIds)
-        }.flatMapLatest { (sources, allMediaList, resolvingCaptchaInstanceIds) ->
-            val showWebSources = sources.map { source ->
-
-                val myMediaList = visibleSourceMedia(allMediaList, source.mediaSourceId).asSequence()
-
-                createWebSourceFlow(
-                    source,
-                    myMediaList,
-                    delayToOvercomeCacheIssue = isFirstCollect,
-                    resolvingCaptchaInstanceIds = resolvingCaptchaInstanceIds,
-                ).also {
-                    isFirstCollect = false
+        return combine(sourceStates, mediaSelector.filteredCandidates, preferredWebMediaSource, resolvingCaptchaInstanceIds) {
+                sources, candidates, preferred, resolving ->
+            sources.sortedBy { (_, state) -> state is MediaSourceFetchState.Failed }
+                .mapNotNull { (source, state) ->
+                    val channels = visibleSourceMedia(candidates, source.mediaSourceId)
+                        .distinctBy { it.properties.alliance }
+                        .map { WebSourceChannel(it.properties.alliance, original = it) }
+                    if (shouldShowSimpleWebSource(state, channels)) {
+                        createWebSource(source, state, channels, preferred, source.instanceId in resolving)
+                    } else null
                 }
-            }
-            if (showWebSources.isEmpty()) {
-                flowOfEmptyList()
-            } else {
-                combine(
-                    showWebSources,
-                ) {
-                    it.filterNotNull()
-                }
-            }
         }
     }
 
-    private fun createWebSourceFlow(
+    private fun createWebSource(
         source: MediaSourceFetchResult,
-        myMediaList: Sequence<Media>,
-        delayToOvercomeCacheIssue: Boolean,
-        resolvingCaptchaInstanceIds: Set<String>,
-    ) = source.state.combine(preferredWebMediaSource) { a, b -> a to b }.map { (state, preferred) ->
-
-        val channels = myMediaList.distinctBy { it.properties.alliance }.map { media ->
-            WebSourceChannel(media.properties.alliance, original = media)
-        }.toList()
+        state: MediaSourceFetchState,
+        channels: List<WebSourceChannel>,
+        preferred: String?,
+        isResolvingCaptcha: Boolean,
+    ): WebSource {
         val captchaRequest = (state as? MediaSourceFetchState.CaptchaRequired)?.request
         val rateLimitedUntil = (state as? MediaSourceFetchState.RateLimited)?.retryAt
 
-        when {
-            state is MediaSourceFetchState.Disabled -> {
-
-                null
-            }
-
-            !shouldShowSimpleWebSource(state, channels) -> {
-
-                if (delayToOvercomeCacheIssue && state is MediaSourceFetchState.Succeed) {
-                    delay(1000)
-                }
-                null
-            }
-
-            else -> {
-                WebSource(
-                    instanceId = source.instanceId,
-                    mediaSourceId = source.mediaSourceId,
-                    iconUrl = source.sourceInfo.iconUrl ?: "",
-                    name = source.sourceInfo.displayName,
-                    channels = channels,
-                    isLoading = state.isWorking,
-                    isError = state.isFailedOrAbandoned || state is MediaSourceFetchState.NoMatch,
-                    isPreferred = source.mediaSourceId == preferred,
-                    captchaRequest = captchaRequest,
-                    isResolvingCaptcha = source.instanceId in resolvingCaptchaInstanceIds,
-                    rateLimitedUntilMillis = rateLimitedUntil,
-                    isCaptchaSupported = webSessionManager.isInteractiveSupported,
-                    isNoMatch = state is MediaSourceFetchState.NoMatch,
-                    sourceStatus = when (state) {
-                        is MediaSourceFetchState.NoMatch -> state.diagnostics.responseCategory
-                        is MediaSourceFetchState.Failed -> state.diagnostics?.responseCategory
-                        is MediaSourceFetchState.CaptchaRequired -> SourceResultStatus.BLOCKED_BY_CHALLENGE
-                        is MediaSourceFetchState.RateLimited -> SourceResultStatus.HTTP_ERROR
-                        else -> null
-                    },
-                )
-            }
-        }
+        return WebSource(
+            instanceId = source.instanceId,
+            mediaSourceId = source.mediaSourceId,
+            iconUrl = source.sourceInfo.iconUrl ?: "",
+            name = source.sourceInfo.displayName,
+            channels = channels,
+            isLoading = state == MediaSourceFetchState.Idle || state.isWorking,
+            isError = state.isFailedOrAbandoned || state is MediaSourceFetchState.NoMatch,
+            isPreferred = source.mediaSourceId == preferred,
+            captchaRequest = captchaRequest,
+            isResolvingCaptcha = isResolvingCaptcha,
+            rateLimitedUntilMillis = rateLimitedUntil,
+            isCaptchaSupported = webSessionManager.isInteractiveSupported,
+            isNoMatch = state is MediaSourceFetchState.NoMatch,
+            sourceStatus = when (state) {
+                is MediaSourceFetchState.NoMatch -> state.diagnostics.responseCategory
+                is MediaSourceFetchState.Failed -> state.diagnostics?.responseCategory
+                is MediaSourceFetchState.CaptchaRequired -> SourceResultStatus.BLOCKED_BY_CHALLENGE
+                is MediaSourceFetchState.RateLimited -> SourceResultStatus.HTTP_ERROR
+                else -> null
+            },
+        )
     }
+
+    fun isFor(selector: MediaSelector): Boolean = mediaSelector === selector
 
     fun select(candidate: Media) {
         backgroundScope.launch {
@@ -354,13 +300,8 @@ class MediaSelectorState(
 internal fun shouldShowSimpleWebSource(
     state: MediaSourceFetchState,
     channels: List<WebSourceChannel>,
-): Boolean = when {
-    state is MediaSourceFetchState.Disabled -> false
-    state is MediaSourceFetchState.CaptchaRequired -> true
-    state is MediaSourceFetchState.Idle || state is MediaSourceFetchState.Working -> true
-    channels.isNotEmpty() -> true
-    else -> false
-}
+): Boolean = state != MediaSourceFetchState.Disabled &&
+    (state !is MediaSourceFetchState.Succeed || channels.isNotEmpty())
 
 internal fun visibleSourceMedia(
     candidates: List<MaybeExcludedMedia>,

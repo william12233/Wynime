@@ -2,22 +2,21 @@ package com.wynime.app.domain.episode
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.distinctUntilChangedBy
-import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapLatest
-import kotlinx.coroutines.flow.onStart
-import com.wynime.app.data.models.subject.SubjectSeriesInfo
+import kotlinx.coroutines.flow.transformLatest
 import com.wynime.app.data.repository.media.EpisodePreferencesRepository
 import com.wynime.app.data.repository.user.SettingsRepository
 import com.wynime.app.domain.media.fetch.MediaFetchSession
 import com.wynime.app.domain.media.fetch.MediaSourceManager
 import com.wynime.app.domain.media.fetch.create
 import com.wynime.app.domain.media.fetch.createFetchFetchSession
+import com.wynime.app.domain.media.fetch.withRequestedNumbers
 import com.wynime.app.domain.media.selector.DefaultMediaSelector
 import com.wynime.app.domain.media.selector.MediaSelectorContextFlowProducer
 import com.wynime.app.domain.media.selector.withFetchRequestSubjectNames
@@ -25,11 +24,9 @@ import com.wynime.app.domain.usecase.UseCase
 import com.wynime.datasources.api.source.MediaFetchRequest
 import com.wynime.utils.logging.info
 import com.wynime.utils.logging.logger
-import com.wynime.utils.platform.collections.tupleOf
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import kotlin.coroutines.CoroutineContext
-import com.wynime.app.domain.media.fetch.withRequestedNumbers
 
 fun interface CreateMediaFetchSelectBundleFlowUseCase : UseCase {
 
@@ -63,89 +60,69 @@ class CreateMediaFetchSelectBundleFlowUseCaseImpl(
         fetchSessions.get(request)
     }
 
+    private class ActiveFetch(
+        val request: MediaFetchRequest,
+        val info: MutableStateFlow<SubjectEpisodeInfoBundle>,
+        val bundle: MediaFetchSelectBundle,
+    ) {
+        fun preservesQuery() = bundle.mediaSelector.selected.value != null || bundle.mediaFetchSession.hasFetchRequestOverride
+    }
+
     private fun createBundleFlow(
         subjectEpisodeInfoBundleFlow: Flow<SubjectEpisodeInfoBundle?>,
         createFetchSession: suspend (MediaFetchRequest) -> MediaFetchSession,
-    ): Flow<MediaFetchSelectBundle?> {
-        val bundleDistinct = subjectEpisodeInfoBundleFlow
-            .distinctUntilChangedBy { bundle ->
-                if (bundle == null) {
-                    null
-                } else {
+    ): Flow<MediaFetchSelectBundle?> = flow {
+        var active: ActiveFetch? = null
+        emit(null)
+        emitAll(subjectEpisodeInfoBundleFlow.transformLatest { info ->
+            if (info == null) return@transformLatest
 
-                    tupleOf(
-                        bundle.subjectInfo.subjectId,
-                        bundle.episodeInfo.episodeId,
-
-                        bundle.subjectCollectionInfo.subjectInfo.nameCn,
-                        bundle.subjectCollectionInfo.subjectInfo.name,
-                        bundle.subjectCollectionInfo.subjectInfo.allNames,
-
-                        bundle.episodeInfo.sort,
-                        bundle.episodeInfo.ep,
-
-                        bundle.episodeInfo.name,
-                        bundle.episodeInfo.nameCn,
-
-                        bundle.seriesInfo,
-                        bundle.subjectCompleted,
-
-                        bundle.subjectCollectionInfo.episodes.map { it.episodeId },
-                    )
-                }
+            val episodes = info.subjectCollectionInfo.episodes.map { it.episodeInfo }
+            val request = MediaFetchRequest.create(
+                info.subjectInfo,
+                info.episodeInfo,
+                episodes = if (episodes.any { it.episodeId == info.episodeId }) episodes else episodes + info.episodeInfo,
+            )
+            val previous = active?.takeIf { it.request.subjectId == request.subjectId && it.request.episodeId == request.episodeId }
+            if (previous != null && (previous.request == request || previous.preservesQuery())) {
+                previous.info.value = info
+                return@transformLatest
             }
 
-        val fetchRequestFlow: Flow<MediaFetchSession?> = bundleDistinct
-
-            .filterNotNull()
-            .map { bundle ->
-                MediaFetchRequest.create(
-                    bundle.subjectCollectionInfo.subjectInfo,
-                    bundle.episodeCollectionInfo.episodeInfo,
-                    episodes = bundle.subjectCollectionInfo.episodes.map { it.episodeInfo },
-                )
+            logger.info { "Creating media fetch session for $request" }
+            val fetchSession = createFetchSession(request)
+            if (previous?.preservesQuery() == true) {
+                previous.info.value = info
+                return@transformLatest
             }
-            .distinctUntilChanged()
-            .mapLatest { req ->
-                logger.info { "MediaFetchRequest changed. Creating MediaFetchSession for reqeust: $req" }
-                createFetchSession(req)
-            }
-            .onStart<MediaFetchSession?> { emit(null) }
 
-        return combine(bundleDistinct, fetchRequestFlow) { bundle, fetchSession ->
-            tupleOf(bundle, fetchSession)
-        }.mapLatest { (bundle, fetchSession) ->
-            bundle ?: return@mapLatest null
-            fetchSession ?: return@mapLatest null
-
+            val currentInfo = MutableStateFlow(info)
             val latestRequest = fetchSession.latestRequest
             val selector = DefaultMediaSelector(
                 MediaSelectorContextFlowProducer(
-
-                    flowOf(bundle.subjectCompleted ?: false),
-                    mediaSourceManager.allInstances.map { list ->
-                        list.map { it.mediaSourceId }
+                    currentInfo.map { it.subjectCompleted },
+                    mediaSourceManager.allInstances.map { list -> list.map { it.mediaSourceId } },
+                    currentInfo.map { it.seriesInfo },
+                    combine(currentInfo, latestRequest) { bundle, query ->
+                        bundle.subjectInfo.withFetchRequestSubjectNames(query)
                     },
-                    flowOf(bundle.seriesInfo ?: SubjectSeriesInfo.Fallback),
-                    combine(flowOf(bundle.subjectInfo), latestRequest) { subjectInfo, request ->
-                        subjectInfo.withFetchRequestSubjectNames(request)
+                    combine(currentInfo, latestRequest) { bundle, query ->
+                        bundle.episodeInfo.withRequestedNumbers(query)
                     },
-                    latestRequest.map { bundle.episodeInfo.withRequestedNumbers(it) },
                     mediaSourceManager.mediaSourceTiersFlow(),
                 ).flow,
                 fetchSession.cumulativeResults,
-                savedUserPreference = episodePreferencesRepository.mediaPreferenceFlow(bundle.subjectId),
+                savedUserPreference = episodePreferencesRepository.mediaPreferenceFlow(info.subjectId),
                 savedDefaultPreference = settingsRepository.defaultMediaPreference.flow,
                 mediaSelectorSettings = settingsRepository.mediaSelectorSettings.flow,
                 flowCoroutineContext = flowContext,
             )
 
-            MediaFetchSelectBundle(
-                fetchSession,
-                selector,
-            )
-        }.flowOn(flowContext)
-    }
+            val bundle = MediaFetchSelectBundle(fetchSession, selector)
+            active = ActiveFetch(request, currentInfo, bundle)
+            emit(bundle)
+        })
+    }.flowOn(flowContext)
 
     private companion object {
         private val logger = logger<CreateMediaFetchSelectBundleFlowUseCaseImpl>()

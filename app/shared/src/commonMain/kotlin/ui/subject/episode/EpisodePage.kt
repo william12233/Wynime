@@ -914,6 +914,8 @@ private fun EpisodeVideo(
                             onSelectLocalCache = vm::selectLocalCache,
                             onQueryOnlineSources = vm::queryOnlineSources,
                             onSelectOnlineSource = vm::selectOnlineSource,
+                            preparationError = (page.loadError as? EpisodePageLoadError.SubjectError)?.loadError,
+                            onRetryPreparation = { page.loadError?.let(vm::retryLoad) },
                         )
                     }
                 },

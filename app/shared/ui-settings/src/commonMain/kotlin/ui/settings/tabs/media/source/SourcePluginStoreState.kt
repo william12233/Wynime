@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import com.wynime.app.domain.sourceplugin.SourcePluginIndexEntry
 import com.wynime.app.domain.sourceplugin.SourcePluginRepositoryCache
@@ -44,10 +46,11 @@ class SourcePluginStoreState(
             _isRefreshing.value = true
             _error.value = null
             try {
-                _available.value = emptyList()
                 val cached = repositoryCache.data.first()
-                cached.index?.takeIf { it.pluginApiVersion == SOURCE_PLUGIN_API_VERSION }?.plugins?.let {
-                    _available.value = latestEntries(it)
+                if (_available.value.isEmpty()) {
+                    cached.index?.takeIf { it.pluginApiVersion == SOURCE_PLUGIN_API_VERSION }?.plugins?.let {
+                        _available.value = latestEntries(it)
+                    }
                 }
                 val result = repositoryClient.fetchIndex(cached)
                 _available.value = latestEntries(result.index.plugins)
@@ -86,7 +89,7 @@ class SourcePluginStoreState(
         }
 
     private fun runPluginOperation(pluginId: String, operation: suspend () -> Unit): Job = scope.launch {
-        _busyPluginIds.value += pluginId
+        if (pluginId in _busyPluginIds.getAndUpdate { it + pluginId }) return@launch
         _error.value = null
         try {
             operation()
@@ -95,7 +98,7 @@ class SourcePluginStoreState(
         } catch (e: Throwable) {
             _error.value = e.message ?: e::class.simpleName ?: "Unknown error"
         } finally {
-            _busyPluginIds.value -= pluginId
+            _busyPluginIds.update { it - pluginId }
         }
     }
 }

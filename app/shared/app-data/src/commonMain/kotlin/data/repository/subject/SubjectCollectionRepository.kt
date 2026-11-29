@@ -7,6 +7,8 @@ import androidx.paging.PagingData
 import androidx.paging.PagingState
 import androidx.paging.RemoteMediator
 import androidx.paging.map
+import androidx.room.immediateTransaction
+import androidx.room.useWriterConnection
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -25,6 +27,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
@@ -63,6 +66,7 @@ import com.wynime.app.data.models.subject.TmdbImage
 import com.wynime.app.data.network.EpisodeService
 import com.wynime.app.data.network.SubjectService
 import com.wynime.app.data.network.SubjectCollectionPage
+import com.wynime.app.data.persistent.database.WynimeDatabase
 import com.wynime.app.data.persistent.database.dao.EpisodeCollectionDao
 import com.wynime.app.data.persistent.database.dao.EpisodeCollectionEntity
 import com.wynime.app.data.persistent.database.dao.SubjectCollectionDao
@@ -72,6 +76,7 @@ import com.wynime.app.data.persistent.database.dao.SubjectRelationsDao
 import com.wynime.app.data.persistent.database.dao.deleteAll
 import com.wynime.app.data.persistent.database.dao.filterMostRecentUpdated
 import com.wynime.app.data.repository.Repository
+import com.wynime.app.data.repository.RepositoryAuthorizationException
 import com.wynime.app.data.repository.RepositoryException
 import com.wynime.app.data.repository.RepositoryRequestError
 import com.wynime.app.data.repository.episode.EpisodeCollectionRepository
@@ -217,6 +222,7 @@ class SubjectCollectionRepositoryImpl(
     private val collectionSyncEnqueuer: BangumiCollectionSyncEnqueuer? = null,
     private val collectionSyncCoordinator: BangumiCollectionSyncCoordinator? = null,
     private val syncCoordinator: BangumiSyncCoordinator = BangumiSyncCoordinator(),
+    private val database: WynimeDatabase? = null,
 ) : SubjectCollectionRepository(defaultDispatcher) {
     private val bangumiFullSyncMutex = Mutex()
     private val fullSyncScope = CoroutineScope(SupervisorJob() + defaultDispatcher)
@@ -254,35 +260,22 @@ class SubjectCollectionRepositoryImpl(
     override fun subjectCollectionFlow(
         subjectId: Int
     ): Flow<SubjectCollectionInfo> = getEpisodeTypeFiltersUseCase().flatMapLatest { epTypes ->
-        subjectCollectionDao.findById(subjectId)
-            .restartOnNewLogin(sessionManager)
-            .transform { existing ->
-                val cachedEpisodeCount = existing?.let {
-                    episodeCollectionDao.listIdBySubjectId(subjectId).first().size
-                }
-                val needsRefetch = existing == null || existing.isExpired() ||
-                    cachedEpisodeCount != existing.totalEpisodes ||
-                    !existing.aliasesFetched
-                if (existing != null && !existing.aliasesFetched) {
-                    // Media search uses Bangumi aliases from the hydrated entry.
-                    if (tryRefetchKeepingCachedSubject(subjectId) == null) {
-                        emit(existing)
-                    }
-                } else {
-                    if (existing != null) {
-                        emit(existing)
-                    }
-                    if (needsRefetch) {
-                        if (existing == null) {
-                            refetchSubjectCollection(subjectId)
-                        } else {
-                            tryRefetchKeepingCachedSubject(subjectId)
+        channelFlow {
+            var refresh: Job? = null
+            subjectCollectionDao.findById(subjectId).collect { existing ->
+                if (existing != null) send(existing)
+                if (refresh?.isActive != true) {
+                    val needsRefresh = existing == null || existing.isExpired() || !existing.aliasesFetched ||
+                        episodeCollectionDao.listIdBySubjectId(subjectId).first().size != existing.totalEpisodes
+                    if (needsRefresh) {
+                        refresh = launch {
+                            if (existing == null) refetchSubjectCollection(subjectId)
+                            else tryRefetchKeepingCachedSubject(subjectId)
                         }
                     }
                 }
             }
-            .filterNotNull()
-
+        }.restartOnNewLogin(sessionManager, startImmediately = true)
             .combine(
                 episodeCollectionDao
                     .filterBySubjectId(subjectId, epTypes)
@@ -370,7 +363,7 @@ class SubjectCollectionRepositoryImpl(
         limit: Int,
         types: List<UnifiedCollectionType>?,
     ): Flow<List<SubjectCollectionInfo>> = subjectCollectionDao.filterMostRecentUpdated(types, limit)
-        .restartOnNewLogin(sessionManager)
+        .restartOnNewLogin(sessionManager, startImmediately = true)
         .combine(nsfwModeSettingsFlow, getEpisodeTypeFiltersUseCase()) { list, nsfwModeSettings, episodeTypes ->
             Triple(list, nsfwModeSettings, episodeTypes)
         }
@@ -400,7 +393,7 @@ class SubjectCollectionRepositoryImpl(
     ): Flow<PagingData<SubjectCollectionInfo>> =
         combine(getEpisodeTypeFiltersUseCase(), nsfwModeSettingsFlow) { epTypes, nsfwModeSettings ->
             epTypes to nsfwModeSettings
-        }.restartOnNewLogin(sessionManager).flatMapLatest { (epTypes, nsfwModeSettings) ->
+        }.restartOnNewLogin(sessionManager, startImmediately = true).flatMapLatest { (epTypes, nsfwModeSettings) ->
             Pager(
                 config = pagingConfig,
                 initialKey = 0,
@@ -443,7 +436,8 @@ class SubjectCollectionRepositoryImpl(
             withContext(defaultDispatcher) {
 
                 updateRecentlyUpdatedSubjectCollectionsMutex.withLock {
-                    fetchAndSaveSubjectCollectionsWithEpisodes(type, limit, offset)
+                    val accountKey = trackingMetadataRepository?.accountKey()
+                    fetchAndSaveSubjectCollectionsWithEpisodes(type, limit, offset, accountKey)
                 }
             }
         } catch (e: Exception) {
@@ -455,11 +449,14 @@ class SubjectCollectionRepositoryImpl(
         type: UnifiedCollectionType?,
         limit: Int,
         offset: Int,
+        accountKey: String?,
     ): SubjectCollectionPage {
         require(type != UnifiedCollectionType.NOT_COLLECTED) { "type must not be NOT_COLLECTED" }
         require(limit > 0) { "limit must be positive" }
 
         sessionManager.checkAccessBangumiApiNow()
+        ensureCollectionAccount(accountKey)
+        val requestedAt = currentTimeMillis()
         val page = subjectService.getSubjectCollectionsPage(
             type = type?.toSubjectCollectionType(),
             offset = offset,
@@ -491,27 +488,46 @@ class SubjectCollectionRepositoryImpl(
             }
         }
 
-        val lastFetched = currentTimeMillis()
-        saveSubjectCollectionsWithEpisodes(page.items, lastFetched)
+        if (page.sourceItemCount != page.items.size || page.items.distinctBy { it.id }.size != page.items.size) {
+            throw RepositoryRequestError("收藏頁 subject ID 重複或數量不一致：offset=$offset")
+        }
+
+        ensureCollectionAccount(accountKey)
+        writeCollections {
+            saveSubjectCollectionsWithEpisodes(page.items, currentTimeMillis(), accountKey, requestedAt)
+        }
         return page
+    }
+
+    private suspend fun ensureCollectionAccount(expected: String?) {
+        if (trackingMetadataRepository?.accountKey() != expected) {
+            throw RepositoryAuthorizationException("Bangumi account changed during collection refresh")
+        }
+    }
+
+    private suspend fun <T> writeCollections(block: suspend () -> T): T {
+        val database = database ?: return block()
+        return database.useWriterConnection { writer -> writer.immediateTransaction { block() } }
     }
 
     private suspend fun saveSubjectCollectionsWithEpisodes(
         items: List<SubjectCollectionDto>,
         lastFetched: Long,
+        accountKey: String?,
+        requestedAt: Long,
     ) {
         if (items.isEmpty()) return
 
         val subjectIds = items.map { it.id.toInt() }.distinct()
         val existingSubjects = subjectCollectionDao
-            .filterByIds(subjectIds.toIntArray())
-            .first()
+            .listByIds(subjectIds)
             .associateBy { it.subjectId }
-        val entities = ArrayList<SubjectCollectionEntity>(items.size)
-        for (item in items) {
+        val applicableItems = items.filter { (existingSubjects[it.id.toInt()]?.lastFetched ?: 0) <= requestedAt }
+        val entities = ArrayList<SubjectCollectionEntity>(applicableItems.size)
+        for (item in applicableItems) {
             val remoteEntity = item.toEntity(lastFetched = lastFetched)
             val entity = existingSubjects[remoteEntity.subjectId].mergeRemoteCollectionState(remoteEntity)
-            val tombstone = trackingMetadataRepository?.find(entity.subjectId)
+            val tombstone = trackingMetadataRepository?.find(entity.subjectId, accountKey)
             if (tombstone?.localDeletedAt != null && remoteEntity.lastUpdated <= tombstone.localDeletedAt) {
 
                 entities += entity.copy(
@@ -521,7 +537,7 @@ class SubjectCollectionRepositoryImpl(
                 )
             } else {
                 if (tombstone?.localDeletedAt != null) {
-                    trackingMetadataRepository.clearTombstone(entity.subjectId, remoteEntity.lastUpdated)
+                    trackingMetadataRepository.clearTombstone(entity.subjectId, remoteEntity.lastUpdated, expectedAccountKey = accountKey)
                 }
                 entities += entity
             }
@@ -538,7 +554,7 @@ class SubjectCollectionRepositoryImpl(
         val existingEpisodes = episodeCollectionDao
             .listBySubjectIds(subjectIds)
             .associateBy { it.episodeId }
-        val episodeEntities = items
+        val episodeEntities = applicableItems
             .flatMap { it.episodes }
             .map { episode ->
                 val remoteEpisode = episode.toEntity1(
@@ -557,10 +573,11 @@ class SubjectCollectionRepositoryImpl(
             }
         }
 
-        items.forEach { item ->
+        val existingEpisodesBySubject = existingEpisodes.values.groupBy { it.subjectId }
+        applicableItems.forEach { item ->
             val subjectId = item.id.toInt()
             val newEpisodeIds = item.episodes.mapTo(HashSet()) { it.episodeId.toInt() }
-            val oldEpisodeIds = episodeCollectionDao.listIdBySubjectId(subjectId).first()
+            val oldEpisodeIds = existingEpisodesBySubject[subjectId].orEmpty().map { it.episodeId }
             val staleEpisodeIds = oldEpisodeIds.filterNot(newEpisodeIds::contains)
             if (staleEpisodeIds.isNotEmpty()) {
                 episodeCollectionDao.deleteAllByEpisodeIds(subjectId, staleEpisodeIds)
@@ -635,7 +652,9 @@ class SubjectCollectionRepositoryImpl(
         private val query: CollectionsFilterQuery,
         private val pageSize: Int,
     ) : RemoteMediator<Int, T>() {
-        private var refreshOriginalIds: Set<Int>? = null
+        private var refreshOriginalIds: Set<Int> = emptySet()
+        private var refreshAccount: String? = null
+        private var refreshAccountCaptured = false
         private val refreshSeenIds = mutableSetOf<Int>()
 
         override suspend fun initialize(): InitializeAction = withContext(defaultDispatcher) {
@@ -655,13 +674,16 @@ class SubjectCollectionRepositoryImpl(
             loadType: LoadType,
             state: PagingState<Int, T>,
         ): MediatorResult = try {
-            syncCoordinator.withExclusive(BangumiSyncOperation.COLLECTION_PAGE_REFRESH) {
-                withContext(defaultDispatcher) {
+            withContext(defaultDispatcher) {
                 val (offset, limit) = calculateIndexBasedLoadInfo(loadType, state)
                     ?: return@withContext MediatorResult.Success(endOfPaginationReached = true)
-                logger.debug { "${loadType}, Loading $offset, limit=$limit" }
+                logger.debug { "$loadType, Loading $offset, limit=$limit" }
 
-                if (loadType == LoadType.REFRESH) {
+                if (!refreshAccountCaptured || loadType == LoadType.REFRESH) {
+                    refreshAccount = trackingMetadataRepository?.accountKey()
+                    refreshAccountCaptured = true
+                }
+                if (loadType == LoadType.REFRESH || offset == 0) {
                     refreshOriginalIds = subjectCollectionDao.listAll()
                         .asSequence()
                         .filter { entity ->
@@ -672,27 +694,14 @@ class SubjectCollectionRepositoryImpl(
                         .toSet()
                     refreshSeenIds.clear()
                 }
-                val page = fetchAndSaveSubjectCollectionsWithEpisodes(
-                    type = query.type,
-                    limit = limit,
-                    offset = offset,
-                )
+                val page = fetchAndSaveSubjectCollectionsWithEpisodes(query.type, limit, offset, refreshAccount)
                 refreshSeenIds += page.items.map { it.id.toInt() }
-                val endOfPaginationReached = page.total?.let { total ->
-                    offset + page.sourceItemCount >= total
-                } ?: (page.sourceItemCount < limit)
-
-                if (endOfPaginationReached) {
-                    deleteStaleSubjectCollections(
-                        refreshOriginalIds.orEmpty().filterNot(refreshSeenIds::contains),
-                        query.type,
-                    )
-                    refreshOriginalIds = null
-                    refreshSeenIds.clear()
+                val endOfPaginationReached = page.total?.let { offset + page.sourceItemCount >= it }
+                    ?: (page.sourceItemCount < limit)
+                if (endOfPaginationReached && refreshOriginalIds.any { it !in refreshSeenIds }) {
+                    scheduleBackgroundRefresh(query, pageSize)
                 }
-
                 MediatorResult.Success(endOfPaginationReached = endOfPaginationReached)
-                }
             }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -711,39 +720,31 @@ class SubjectCollectionRepositoryImpl(
 
     private suspend fun deleteStaleSubjectCollections(
         subjectIds: Collection<Int>,
-        queryType: UnifiedCollectionType? = null,
+        queryType: UnifiedCollectionType?,
+        accountKey: String?,
+        refreshStartedAt: Long,
     ) {
         if (subjectIds.isEmpty()) return
-        val eligibleIds = subjectIds.filter { subjectId ->
-            val metadata = trackingMetadataRepository?.find(subjectId)
-            metadata == null || (
-                metadata.pendingOperation == null &&
-                    metadata.pendingType == null &&
-                    metadata.localDeletedAt == null
-                )
+        ensureCollectionAccount(accountKey)
+        val resolved = subjectIds.associateWith { subjectId ->
+            if (queryType == null) null else subjectService.getSubjectCollection(subjectId)
         }
-        if (eligibleIds.isEmpty()) return
-        val resolved: Map<Int, SubjectCollectionDto?> = if (queryType == null) {
-            eligibleIds.associateWith { null }
-        } else {
-            eligibleIds.associateWith { subjectId ->
-                subjectService.getSubjectCollection(subjectId)
+        ensureCollectionAccount(accountKey)
+        writeCollections {
+            val rows = subjectCollectionDao.listByIds(subjectIds.toList())
+            val eligible = rows.filter { row ->
+                val metadata = trackingMetadataRepository?.find(row.subjectId, accountKey)
+                row.lastUpdated <= refreshStartedAt && row.lastFetched <= refreshStartedAt &&
+                    row.collectionType != UnifiedCollectionType.NOT_COLLECTED &&
+                    (queryType == null || row.collectionType == queryType) &&
+                    metadata?.pendingOperation == null && metadata?.pendingType == null && metadata?.localDeletedAt == null
             }
-        }
-        val deletableIds = resolved.filter { (_, current) ->
-            queryType == null || current == null || current.collectionType == null
-        }.keys
-        if (deletableIds.isNotEmpty()) {
-            subjectCollectionDao.deleteByIds(deletableIds.toList())
-        }
-        if (queryType != null) {
-            resolved.forEach { (subjectId, current) ->
-                if (current != null && current.collectionType != null &&
-                    current.collectionType.toUnifiedCollectionType() != queryType
-                ) {
-                    saveSubjectCollectionsWithEpisodes(listOf(current), currentTimeMillis())
-                }
+            val deletable = eligible.filter { resolved[it.subjectId]?.collectionType == null }.map { it.subjectId }
+            if (deletable.isNotEmpty()) subjectCollectionDao.deleteByIds(deletable)
+            val moved = eligible.mapNotNull { resolved[it.subjectId] }.filter { current ->
+                current.collectionType?.toUnifiedCollectionType() != queryType && current.collectionType != null
             }
+            saveSubjectCollectionsWithEpisodes(moved, currentTimeMillis(), accountKey, refreshStartedAt)
         }
     }
 
@@ -854,6 +855,7 @@ class SubjectCollectionRepositoryImpl(
                         bangumiFullSyncSummary.value = null
                         sessionManager.checkAccessBangumiApiNow()
                         bangumiFullSyncState.value = BangumiSyncState.Preparing
+                        val accountKey = trackingMetadataRepository?.accountKey()
                         val syncStartedAt = currentTimeMillis()
                         val pageSize = 100
                         val remoteCollections = ArrayList<SubjectCollectionDto>()
@@ -925,12 +927,15 @@ class SubjectCollectionRepositoryImpl(
                             offset += page.sourceItemCount
                         }
 
+                        ensureCollectionAccount(accountKey)
                         val existing = subjectCollectionDao.listAll()
                             .associateBy { it.subjectId }
                         val remoteById = remoteCollections.associateBy { it.id.toInt() }
                         val protectedLocalIds = existing.values
                             .asSequence()
-                            .filter { it.subjectId !in remoteById && it.lastUpdated > syncStartedAt }
+                            .filter {
+                                it.subjectId !in remoteById && (it.lastUpdated > syncStartedAt || it.lastFetched > syncStartedAt)
+                            }
                             .map { it.subjectId }
                             .toSet()
                         val tombstoneIds = existing.values.asSequence()
@@ -938,7 +943,7 @@ class SubjectCollectionRepositoryImpl(
                             .map { it.subjectId }
                             .toSet()
                         val pendingSyncIds = trackingMetadataRepository?.let { metadataRepository ->
-                            metadataRepository.metadataFor(metadataRepository.accountKey())
+                            metadataRepository.metadataFor(checkNotNull(accountKey))
                                 .asSequence()
                                 .filter { metadata ->
                                     metadata.pendingOperation != null ||
@@ -992,7 +997,7 @@ class SubjectCollectionRepositoryImpl(
                                 }
                             }
                             try {
-                                val tombstone = trackingMetadataRepository?.find(subjectId)
+                                val tombstone = trackingMetadataRepository?.find(subjectId, accountKey)
                                 if (tombstone?.localDeletedAt != null &&
                                     remoteEntity.lastUpdated <= tombstone.localDeletedAt
                                 ) {
@@ -1003,10 +1008,6 @@ class SubjectCollectionRepositoryImpl(
                                         )
                                     }
                                 } else {
-                                    if (tombstone?.localDeletedAt != null) {
-                                        trackingMetadataRepository.clearTombstone(subjectId, remoteEntity.lastUpdated)
-                                    }
-
                                     if (local == null || local.lastUpdated <= remoteEntity.lastUpdated) {
                                         entitiesToUpsert += remoteEntity
                                         savedCount++
@@ -1027,10 +1028,38 @@ class SubjectCollectionRepositoryImpl(
                                 failedCount = failedSubjectIds.size,
                             )
                         }
-                        if (entitiesToUpsert.isNotEmpty()) {
-                            subjectCollectionDao.upsert(entitiesToUpsert)
+                        ensureCollectionAccount(accountKey)
+                        val committed = writeCollections {
+                            val current = subjectCollectionDao.listAll().associateBy { it.subjectId }
+                            val committed = entitiesToUpsert.mapNotNull { candidate ->
+                                val id = candidate.subjectId
+                                val latest = current[id]
+                                val remote = remoteById.getValue(id).toLightweightEntity(latest, remoteEpisodeCounts[id], lastFetched)
+                                val tombstone = trackingMetadataRepository?.find(id, accountKey)?.localDeletedAt
+                                if (tombstone != null && remote.lastUpdated <= tombstone) return@mapNotNull null
+                                if (tombstone != null) {
+                                    trackingMetadataRepository.clearTombstone(id, remote.lastUpdated, expectedAccountKey = accountKey)
+                                }
+                                latest.mergeRemoteCollectionState(remote)
+                            }
+                            if (committed.isNotEmpty()) subjectCollectionDao.upsert(committed)
+                            if (failedSubjectIds.isEmpty()) {
+                                val deletable = staleIds.filter { id ->
+                                    val row = current[id] ?: return@filter false
+                                    val metadata = trackingMetadataRepository?.find(id, accountKey)
+                                    row.lastUpdated <= syncStartedAt && row.lastFetched <= syncStartedAt &&
+                                        row.collectionType != UnifiedCollectionType.NOT_COLLECTED &&
+                                        metadata?.pendingOperation == null && metadata?.pendingType == null && metadata?.localDeletedAt == null
+                                }
+                                if (deletable.isNotEmpty()) subjectCollectionDao.deleteByIds(deletable)
+                            }
+                            committed.associateBy { it.subjectId }
                         }
-                        upstreamCollectionChanges.forEach { collectionSyncEnqueuer?.enqueueSubject(it) }
+                        for (change in upstreamCollectionChanges) {
+                            if (committed[change.subjectId]?.lastUpdated == change.modifiedAt) {
+                                collectionSyncEnqueuer?.enqueueSubject(change)
+                            }
+                        }
 
                         if (failedSubjectIds.isNotEmpty()) {
                             val detail = "${failedSubjectIds.size} 個條目同步失敗"
@@ -1055,10 +1084,6 @@ class SubjectCollectionRepositoryImpl(
                             )
                             notifyCollectionsInvalidated()
                             throw RepositoryRequestError(detail)
-                        }
-
-                        if (staleIds.isNotEmpty()) {
-                            subjectCollectionDao.deleteByIds(staleIds.toList())
                         }
 
                         bangumiFullSyncState.value = BangumiSyncState.Finishing(savedCount, remoteById.size)
@@ -1214,41 +1239,56 @@ class SubjectCollectionRepositoryImpl(
     }
 
     private suspend fun refreshCollectionsInBackground(query: CollectionsFilterQuery, pageSize: Int) {
-        syncCoordinator.withExclusive(BangumiSyncOperation.COLLECTION_PAGE_BACKGROUND_REFRESH) {
-            withContext(defaultDispatcher) {
-                val cachedSubjectIds = subjectCollectionDao.listAll()
-                    .asSequence()
-                    .filter { entity ->
-                        entity.collectionType != UnifiedCollectionType.NOT_COLLECTED &&
-                            (query.type == null || entity.collectionType == query.type)
-                    }
-                    .map { it.subjectId }
-                    .toSet()
-                val seenSubjectIds = mutableSetOf<Int>()
-                var offset = 0
-
-                while (true) {
-                    val page = fetchAndSaveSubjectCollectionsWithEpisodes(
-                        type = query.type,
-                        limit = pageSize,
-                        offset = offset,
-                    )
-                    seenSubjectIds += page.items.map { it.id.toInt() }
-                    val endOfPaginationReached = page.total?.let { total ->
-                        offset + page.sourceItemCount >= total
-                    } ?: (page.sourceItemCount < pageSize)
-                    if (endOfPaginationReached) {
-                        deleteStaleSubjectCollections(
-                            cachedSubjectIds.filterNot(seenSubjectIds::contains),
-                            query.type,
-                        )
-                        break
-                    }
-                    if (page.sourceItemCount <= 0) {
-                        throw RepositoryRequestError("收藏頁 offset=$offset 未前進")
-                    }
-                    offset += page.sourceItemCount
+        withContext(defaultDispatcher) {
+            val accountKey = trackingMetadataRepository?.accountKey()
+            val startedAt = currentTimeMillis()
+            val cachedSubjectIds = subjectCollectionDao.listAll()
+                .asSequence()
+                .filter { entity ->
+                    entity.collectionType != UnifiedCollectionType.NOT_COLLECTED &&
+                        (query.type == null || entity.collectionType == query.type)
                 }
+                .map { it.subjectId }
+                .toSet()
+            val seenSubjectIds = mutableSetOf<Int>()
+            var offset = 0
+            var expectedTotal: Int? = null
+
+            while (true) {
+                val page = fetchAndSaveSubjectCollectionsWithEpisodes(
+                    type = query.type,
+                    limit = pageSize,
+                    offset = offset,
+                    accountKey = accountKey,
+                )
+                if (page.items.any { !seenSubjectIds.add(it.id.toInt()) }) {
+                    throw RepositoryRequestError("背景收藏更新有重複的 subject ID：offset=$offset")
+                }
+                page.total?.let { total ->
+                    if (expectedTotal != null && expectedTotal != total) {
+                        throw RepositoryRequestError("背景收藏更新的總數在分頁間不一致")
+                    }
+                    expectedTotal = total
+                }
+                val endOfPaginationReached = page.total?.let { total ->
+                    offset + page.sourceItemCount >= total
+                } ?: (page.sourceItemCount < pageSize)
+                if (endOfPaginationReached) {
+                    if (expectedTotal != null && expectedTotal != seenSubjectIds.size) {
+                        throw RepositoryRequestError("背景收藏更新的分頁不完整")
+                    }
+                    deleteStaleSubjectCollections(
+                        cachedSubjectIds.filterNot(seenSubjectIds::contains),
+                        query.type,
+                        accountKey,
+                        startedAt,
+                    )
+                    break
+                }
+                if (page.sourceItemCount <= 0) {
+                    throw RepositoryRequestError("收藏頁 offset=$offset 未前進")
+                }
+                offset += page.sourceItemCount
             }
         }
     }

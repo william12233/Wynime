@@ -1,15 +1,18 @@
 package com.wynime.app.data.repository.subject
 
+import androidx.paging.LoadState
 import androidx.paging.PagingDataEvent
 import androidx.paging.PagingDataPresenter
 import app.cash.turbine.test
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.emptyFlow
@@ -68,6 +71,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -137,8 +141,9 @@ class SubjectCollectionRepositoryInvalidateTest {
             offset: Int,
             limit: Int,
         ): List<SubjectCollectionDto> {
+            val gate = collectionPageGate
             collectionPageFetches.incrementAndGet()
-            collectionPageGate?.await()
+            gate?.await()
             return serverSubjects.values
                 .filter { it.collectionType != null }
                 .sortedByDescending { it.id }
@@ -185,6 +190,7 @@ class SubjectCollectionRepositoryInvalidateTest {
         val database: WynimeDatabase,
         val service: FakeSubjectService,
         val repository: SubjectCollectionRepository,
+        val tokenRepository: TokenRepository,
         val enqueuedSubjectIds: MutableList<Int>,
     ) {
         val dao: SubjectCollectionDao get() = database.subjectCollection()
@@ -192,6 +198,7 @@ class SubjectCollectionRepositoryInvalidateTest {
 
     private fun runRepositoryTest(
         autoSync: Boolean = false,
+        sessionStateProvider: SessionStateProvider = FakeSessionStateProvider(),
         block: suspend Fixture.() -> Unit,
     ) = runBlocking {
         val database = createTestWynimeDatabase()
@@ -202,9 +209,10 @@ class SubjectCollectionRepositoryInvalidateTest {
             val trackingSettingsStore = BangumiTrackingSyncSettingsStore(createTestPreferencesDataStore())
             if (autoSync) trackingSettingsStore.setAutoSyncTracking(true)
             val enqueuedSubjectIds = mutableListOf<Int>()
+            val tokenRepository = TokenRepository(MemoryDataStore(TokenSave.Initial))
             val trackingMetadataRepository = BangumiTrackingMetadataRepository(
                 dao = database.bangumiTrackingMetadataDao(),
-                tokenRepository = TokenRepository(MemoryDataStore(TokenSave.Initial)),
+                tokenRepository = tokenRepository,
             )
             lateinit var repository: SubjectCollectionRepositoryImpl
             val episodeCollectionRepository = EpisodeCollectionRepository(
@@ -221,7 +229,7 @@ class SubjectCollectionRepositoryInvalidateTest {
                 episodeCollectionRepository = episodeCollectionRepository,
                 episodeService = episodeService,
                 episodeCollectionDao = database.episodeCollection(),
-                sessionManager = FakeSessionStateProvider(),
+                sessionManager = sessionStateProvider,
                 nsfwModeSettingsFlow = flowOf(NsfwMode.DISPLAY),
                 getEpisodeTypeFiltersUseCase = getEpisodeTypeFiltersUseCase,
                 trackingMetadataRepository = trackingMetadataRepository,
@@ -231,8 +239,9 @@ class SubjectCollectionRepositoryInvalidateTest {
                     }
                 },
                 trackingSyncSettingsStore = trackingSettingsStore,
+                database = database,
             )
-            Fixture(database, service, repository, enqueuedSubjectIds).block()
+            Fixture(database, service, repository, tokenRepository, enqueuedSubjectIds).block()
         } finally {
             database.close()
         }
@@ -904,6 +913,73 @@ class SubjectCollectionRepositoryInvalidateTest {
 
         assertEquals(0, assertNotNull(dao.findById(1).first()).lastFetched)
         assertEquals(0, dao.lastFetched(null))
+    }
+
+    @Test
+    fun `cached subject emits before account status and alias refresh`() = runRepositoryTest(
+        sessionStateProvider = object : SessionStateProvider {
+            override val stateFlow: Flow<SessionState> = MutableSharedFlow()
+            override val eventFlow: Flow<SessionEvent> = emptyFlow()
+        },
+    ) {
+        dao.upsert(subject(1, 0).copy(aliasesFetched = false))
+        service.gate = CompletableDeferred()
+        service.failingSubjectIds += 1
+
+        repository.subjectCollectionFlow(1).test {
+            assertEquals(1, awaitItem().subjectId)
+            assertEquals(1, withTimeout(10.seconds) { service.firstFetch.await() })
+            dao.updateType(1, UnifiedCollectionType.WISH)
+            assertEquals(UnifiedCollectionType.WISH, awaitItem().collectionType)
+            service.gate?.complete(Unit)
+            expectNoEvents()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `collection paging can finish while a full sync is waiting for its first page`() = runRepositoryTest {
+        val fullSyncGate = CompletableDeferred<Unit>()
+        service.collectionPageGate = fullSyncGate
+        val fullSync = CoroutineScope(coroutineContext).async { repository.performBangumiFullSync() }
+        try {
+            withTimeout(10.seconds) {
+                while (service.collectionPageFetches.get() == 0) delay(10)
+            }
+            service.serverSubjects[1] = serverSubject(1)
+            service.collectionPageGate = null
+            val (probe, paging) = collectDoingPager()
+            try {
+                probe.awaitItems { it.singleOrNull()?.subjectId == 1 }
+                assertFalse(fullSync.isCompleted)
+            } finally {
+                paging.cancel()
+            }
+        } finally {
+            fullSyncGate.complete(Unit)
+            fullSync.await()
+        }
+    }
+
+    @Test
+    fun `a page from the previous account cannot overwrite the new account cache`() = runRepositoryTest {
+        tokenRepository.setRefreshToken("first-test-account")
+        service.serverSubjects[1] = serverSubject(1)
+        val gate = CompletableDeferred<Unit>()
+        service.collectionPageGate = gate
+        val (probe, paging) = collectDoingPager()
+        try {
+            withTimeout(10.seconds) {
+                while (service.collectionPageFetches.get() == 0) delay(10)
+                tokenRepository.setRefreshToken("second-test-account")
+                gate.complete(Unit)
+                probe.loadStateFlow.first { it?.mediator?.refresh is LoadState.Error }
+            }
+            assertNull(dao.findById(1).first())
+        } finally {
+            gate.complete(Unit)
+            paging.cancel()
+        }
     }
 
     @Test

@@ -2,14 +2,19 @@ package com.wynime.app.ui.mediafetch
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
+import com.wynime.app.data.models.episode.EpisodeInfo
 import com.wynime.app.data.models.preference.MediaPreference
 import com.wynime.app.data.models.preference.MediaSelectorSettings
+import com.wynime.app.data.models.subject.SubjectInfo
+import com.wynime.app.domain.media.TestMediaList
 import com.wynime.app.domain.media.fetch.MediaSourceFetchResult
 import com.wynime.app.domain.media.fetch.MediaSourceFetchState
 import com.wynime.app.domain.media.selector.DefaultMediaSelector
@@ -18,6 +23,8 @@ import com.wynime.app.domain.mediasource.web.PageExpectation
 import com.wynime.app.domain.mediasource.web.SolveRequest
 import com.wynime.app.domain.mediasource.web.WebCaptchaKind
 import com.wynime.app.domain.mediasource.web.captcha.createTestWebSessionManager
+import com.wynime.datasources.api.EpisodeSort
+import com.wynime.datasources.api.EpisodeType
 import com.wynime.datasources.api.Media
 import com.wynime.datasources.api.source.MediaSourceInfo
 import com.wynime.datasources.api.source.MediaSourceKind
@@ -36,6 +43,35 @@ class MediaSelectorCaptchaStateTest {
         kind = kind,
         expectation = PageExpectation.AnyContent,
     )
+
+    @Test
+    fun `both selector modes expose ready media before a slow source emits any results`() = runTest {
+        val media = TestMediaList.first()
+        val ready = FakeMediaSourceFetchResult(
+            instanceId = media.mediaSourceId,
+            initialState = MediaSourceFetchState.Succeed(1),
+            initialResults = listOf(media),
+        )
+        val loading = FakeMediaSourceFetchResult("slow-source", initialState = MediaSourceFetchState.Working)
+        val slow = object : MediaSourceFetchResult by loading {
+            override val results = flow<List<Media>> { awaitCancellation() }
+        }
+        val selector = createState(
+            sourceResults = listOf(ready, slow),
+            backgroundScope = backgroundScope,
+            mediaList = listOf(media),
+            context = MediaSelectorContext.EmptyForPreview.copy(
+                subjectInfo = SubjectInfo.Empty.copy(subjectId = 1, nameCn = "孤独摇滚"),
+                episodeInfo = EpisodeInfo(1, EpisodeType.MainStory, sort = EpisodeSort(1)),
+            ),
+        )
+        val presentation = selector.presentationFlow.first { it.preferredCandidates.contains(media) }
+        assertEquals(media, presentation.webSources.first { it.instanceId == ready.instanceId }.channels.single().original)
+        assertTrue(presentation.groupedMediaListIncluded.isNotEmpty())
+        assertTrue(selector.sourceResultsPresentationFlow.first { !it.isPlaceholder }.webSources.any { it.isWorking })
+        assertTrue(selector.selectAndWait(media))
+        assertEquals(media, selector.presentationFlow.first { it.selected == media }.selected)
+    }
 
     @Test
     fun `captcha state is exposed to simple mode presentation`() = runTest {
@@ -63,7 +99,7 @@ class MediaSelectorCaptchaStateTest {
     }
 
     @Test
-    fun `rate limited source without channels is hidden from simple mode`() = runTest {
+    fun `rate limited source without channels shows status in simple mode`() = runTest {
         val stateScope = CoroutineScope(backgroundScope.coroutineContext + SupervisorJob())
         val state = createState(
             sourceResults = listOf(
@@ -75,14 +111,14 @@ class MediaSelectorCaptchaStateTest {
         )
         try {
             val presentation = state.presentationFlow.first { !it.isPlaceholder }
-            assertTrue(presentation.webSources.isEmpty())
+            assertTrue(presentation.webSources.single().isRateLimited)
         } finally {
             stateScope.cancel()
         }
     }
 
     @Test
-    fun `failed source without channels is hidden from simple mode`() = runTest {
+    fun `failed source without channels remains retryable in simple mode`() = runTest {
         val stateScope = CoroutineScope(backgroundScope.coroutineContext + SupervisorJob())
         val state = createState(
             sourceResults = listOf(
@@ -94,7 +130,7 @@ class MediaSelectorCaptchaStateTest {
         )
         try {
             val presentation = state.presentationFlow.first { !it.isPlaceholder }
-            assertTrue(presentation.webSources.isEmpty())
+            assertTrue(presentation.webSources.single().isError)
         } finally {
             stateScope.cancel()
         }
@@ -142,10 +178,11 @@ class MediaSelectorCaptchaStateTest {
         sourceResults: List<MediaSourceFetchResult>,
         backgroundScope: CoroutineScope,
         mediaList: List<Media> = emptyList(),
+        context: MediaSelectorContext = MediaSelectorContext.EmptyForPreview,
     ): MediaSelectorState {
         return MediaSelectorState(
             mediaSelector = DefaultMediaSelector(
-                mediaSelectorContextNotCached = flowOf(MediaSelectorContext.EmptyForPreview),
+                mediaSelectorContextNotCached = flowOf(context),
                 mediaListNotCached = MutableStateFlow(mediaList),
                 savedUserPreference = flowOf(MediaPreference.Empty),
                 savedDefaultPreference = flowOf(MediaPreference.Empty),
@@ -160,7 +197,7 @@ class MediaSelectorCaptchaStateTest {
     }
 }
 
-private class FakeMediaSourceFetchResult(
+internal class FakeMediaSourceFetchResult(
     override val instanceId: String = "source-1",
     override val mediaSourceId: String = instanceId,
     override val sourceInfo: MediaSourceInfo = MediaSourceInfo(displayName = instanceId),

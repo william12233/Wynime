@@ -58,7 +58,8 @@ import com.wynime.app.ui.foundation.ProvideCompositionLocalsForPreview
 import com.wynime.app.ui.foundation.animation.LocalWynimeMotionScheme
 import com.wynime.app.ui.foundation.text.ProvideTextStyleContentColor
 import com.wynime.app.ui.lang.Lang
-import com.wynime.app.ui.lang.media_selector_summary_auto_selecting
+import com.wynime.app.ui.lang.media_selector_preparing
+import com.wynime.app.ui.lang.media_selector_querying
 import com.wynime.app.ui.lang.media_selector_summary_cached_file
 import com.wynime.app.ui.lang.media_selector_summary_change
 import com.wynime.app.ui.lang.media_selector_summary_manual_select
@@ -66,6 +67,7 @@ import com.wynime.app.ui.lang.media_selector_summary_searched
 import com.wynime.app.ui.lang.media_selector_summary_select_source
 import com.wynime.app.ui.lang.media_selector_summary_source
 import com.wynime.utils.platform.annotations.TestOnly
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import kotlin.random.Random
 import kotlin.time.Duration
@@ -80,6 +82,7 @@ sealed class MediaSelectorSummary {
     data class AutoSelecting(
         val sources: List<MediaSelectorSourceSummary>,
         val estimate: Duration,
+        val searchStarted: Boolean = true,
     ) : MediaSelectorSummary() {
         override val typeId get() = 1
     }
@@ -87,6 +90,7 @@ sealed class MediaSelectorSummary {
     @Immutable
     data class RequiresManualSelection(
         val sources: List<MediaSelectorSourceSummary>,
+        val statusText: StringResource = Lang.media_selector_summary_select_source,
     ) : MediaSelectorSummary() {
         override val typeId get() = 2
     }
@@ -105,6 +109,9 @@ sealed class MediaSelectorSummary {
         override val typeId get() = 4
     }
 }
+
+internal fun MediaSelectorSummary.AutoSelecting.statusText() =
+    if (searchStarted) Lang.media_selector_querying else Lang.media_selector_preparing
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -155,8 +162,6 @@ fun MediaSelectorSummaryCard(
             ) { state ->
                 val manualSelectText = stringResource(Lang.media_selector_summary_manual_select)
                 val changeText = stringResource(Lang.media_selector_summary_change)
-                val autoSelectingText = stringResource(Lang.media_selector_summary_auto_selecting)
-                val selectSourceText = stringResource(Lang.media_selector_summary_select_source)
                 val sourceText = stringResource(Lang.media_selector_summary_source)
                 val button = @Composable {
                     val buttonLabel = when (state) {
@@ -184,7 +189,7 @@ fun MediaSelectorSummaryCard(
                     when (state) {
                         is MediaSelectorSummary.AutoSelecting -> {
                             ListItem(
-                                headlineContent = { Text(autoSelectingText) },
+                                headlineContent = { Text(stringResource(state.statusText())) },
                                 commonModifiers,
                                 leadingContent = {
                                     LoadingIndicator(
@@ -197,7 +202,7 @@ fun MediaSelectorSummaryCard(
 
                         is MediaSelectorSummary.RequiresManualSelection -> {
                             ListItem(
-                                headlineContent = { Text(selectSourceText) },
+                                headlineContent = { Text(stringResource(state.statusText)) },
                                 commonModifiers,
                                 colors = listItemColors,
                             )

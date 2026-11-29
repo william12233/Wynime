@@ -1,11 +1,15 @@
 package com.wynime.app.data.repository.episode
 
 import androidx.datastore.core.DataStore
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import com.wynime.app.data.models.episode.EpisodeInfo
@@ -27,20 +31,43 @@ class EpisodeCatalogRepository(
     private val loadPage: suspend (subjectId: Int, offset: Int) -> Paged<EpisodeInfo>,
     private val clock: Clock = Clock.System,
 ) {
-    private val refreshMutex = Mutex()
+    private val refreshLock = SynchronizedObject()
+    private val refreshes = mutableMapOf<Int, CompletableDeferred<Unit>>()
 
     fun catalogFlow(subjectId: Int) = store.data.map { it[subjectId] }.distinctUntilChanged()
 
-    suspend fun refresh(subjectId: Int, force: Boolean = false): Unit = refreshMutex.withLock {
-        val now = clock.now().toEpochMilliseconds()
-        val cached = catalogFlow(subjectId).first()
-        if (!force && cached != null && now - cached.updatedAtMillis < 1.hours.inWholeMilliseconds) {
-            return@withLock
-        }
+    suspend fun refresh(subjectId: Int, force: Boolean = false) {
+        while (true) {
+            val attempt = CompletableDeferred<Unit>()
+            val running = synchronized(refreshLock) {
+                refreshes.getOrPut(subjectId) { attempt }
+            }
+            if (running !== attempt) {
+                try {
+                    return running.await()
+                } catch (_: CancellationException) {
+                    currentCoroutineContext().ensureActive()
+                    continue
+                }
+            }
 
-        val episodes = withTimeoutOrNull(15.seconds) { loadCatalog(subjectId) }
-            ?: throw RepositoryNetworkException("Episode list timed out")
-        store.updateData { it + (subjectId to CachedEpisodeCatalog(episodes, now)) }
+            try {
+                val now = clock.now().toEpochMilliseconds()
+                val cached = catalogFlow(subjectId).first()
+                if (force || cached == null || now - cached.updatedAtMillis >= 1.hours.inWholeMilliseconds) {
+                    val episodes = withTimeoutOrNull(15.seconds) { loadCatalog(subjectId) }
+                        ?: throw RepositoryNetworkException("Episode list timed out")
+                    store.updateData { it + (subjectId to CachedEpisodeCatalog(episodes, now)) }
+                }
+            } catch (error: Throwable) {
+                synchronized(refreshLock) { refreshes.remove(subjectId) }
+                attempt.completeExceptionally(error)
+                throw error
+            }
+            synchronized(refreshLock) { refreshes.remove(subjectId) }
+            attempt.complete(Unit)
+            return
+        }
     }
 
     private suspend fun loadCatalog(subjectId: Int): List<EpisodeInfo> {

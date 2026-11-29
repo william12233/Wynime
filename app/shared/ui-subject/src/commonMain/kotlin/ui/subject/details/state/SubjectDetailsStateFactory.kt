@@ -15,9 +15,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
@@ -77,43 +78,31 @@ class DefaultSubjectDetailsStateFactory : SubjectDetailsStateFactory, KoinCompon
     private val subjectDiscussionRepository: SubjectDiscussionRepository by inject()
     private val setSubjectCollectionTypeOrDeleteUseCase: SetSubjectCollectionTypeOrDeleteUseCase by inject()
 
-    override fun create(
-        subjectInfoFlow: Flow<SubjectInfo>
-    ): Flow<SubjectDetailsState> = flow {
-        coroutineScope {
-            subjectInfoFlow.transformLatest { subjectInfo ->
-                coroutineScope {
-                    val subjectCollectionFlow = subjectCollectionRepository.subjectCollectionFlow(subjectInfo.subjectId)
-                        .shareIn(this, started = SharingStarted.Eagerly, replay = 1)
+    override fun create(subjectInfoFlow: Flow<SubjectInfo>): Flow<SubjectDetailsState> =
+        subjectInfoFlow.flatMapLatest { create(it) }
 
-                    emit(createImpl(subjectInfo, subjectCollectionFlow))
-                    awaitCancellation()
-                }
-            }.collect()
-            awaitCancellation()
-        }
-    }
-
-    override fun create(
-        subjectInfo: SubjectInfo,
-    ): Flow<SubjectDetailsState> = flow {
-        coroutineScope {
-            val subjectCollectionFlow = subjectCollectionRepository.subjectCollectionFlow(subjectInfo.subjectId)
-                .shareIn(this, started = SharingStarted.Eagerly, replay = 1)
-
-            emit(createImpl(subjectInfo, subjectCollectionFlow))
-            awaitCancellation()
-        }
-    }
+    override fun create(subjectInfo: SubjectInfo): Flow<SubjectDetailsState> =
+        create(subjectInfo.subjectId, subjectInfo)
 
     override fun create(subjectId: Int, placeholder: SubjectInfo?): Flow<SubjectDetailsState> = flow {
         coroutineScope {
-            val subjectCollectionInfoFlow = subjectCollectionRepository.subjectCollectionFlow(subjectId)
-                .stateIn(this)
-
-            emit(createImpl(subjectCollectionInfoFlow.value.subjectInfo, subjectCollectionInfoFlow))
-
-            awaitCancellation()
+            val collections = subjectCollectionRepository.subjectCollectionFlow(subjectId)
+                .shareIn(this, started = SharingStarted.Eagerly, replay = 1)
+            emitAll(
+                collections.map { it.subjectInfo }
+                    .onStart {
+                        if (placeholder?.subjectId == subjectId && placeholder.displayName.isNotBlank()) {
+                            emit(placeholder)
+                        }
+                    }
+                    .distinctUntilChanged()
+                    .transformLatest { info ->
+                        coroutineScope {
+                            emit(createImpl(info, collections))
+                            awaitCancellation()
+                        }
+                    },
+            )
         }
     }
 

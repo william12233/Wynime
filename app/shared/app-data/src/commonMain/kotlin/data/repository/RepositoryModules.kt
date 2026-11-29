@@ -95,6 +95,7 @@ fun KoinApplication.repositoryModules(
             collectionSyncEnqueuer = get<BangumiCollectionSyncEnqueuer>(),
             collectionSyncCoordinator = get<BangumiCollectionSyncCoordinator>(),
             syncCoordinator = get(),
+            database = database,
         )
     }
 
@@ -205,6 +206,7 @@ fun KoinApplication.repositoryModules(
             subjectCollectionRepository = inject(),
             getEpisodeTypeFiltersUseCase = get(),
             pendingSyncEnqueuer = getOrNull<EpisodeCollectionSyncEnqueuer>(),
+            episodeCatalogRepository = get(),
         )
     }
 

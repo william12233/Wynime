@@ -145,6 +145,40 @@ class AutoSelectExtensionTest : AbstractPlayerExtensionTest() {
     }
 
     @Test
+    fun `a ready source can play while another source is still searching`() = runTest {
+        val fast: CompletableDeferred<List<Media>>
+        val slow: CompletableDeferred<List<Media>>
+        val (testScope, suite, state) = createCase { _, suite ->
+            fast = suite.mediaSelectorTestBuilder.delayedMediaSource("fast", kind = MediaSourceKind.WEB)
+            slow = suite.mediaSelectorTestBuilder.delayedMediaSource("slow", kind = MediaSourceKind.WEB)
+        }
+        try {
+            initializeTest(suite)
+            startMediaFetcher(state, testScope)
+            val ready = suite.mediaSelectorTestBuilder.createMedia("fast", kind = MediaSourceKind.WEB)
+            val late = suite.mediaSelectorTestBuilder.createMedia("slow", kind = MediaSourceKind.WEB)
+            fast.complete(listOf(ready))
+            advanceUntilIdle()
+
+            val fetch = state.mediaFetchSessionFlow.filterNotNull().first()
+            assertFalse(fetch.hasCompleted.first().allCompleted())
+            val selector = state.mediaSelectorFlow.filterNotNull().first()
+            assertTrue(state.selectOnlineMedia(selector, ready))
+            state.assertSelected(ready, suite)
+
+            slow.complete(listOf(late))
+            advanceUntilIdle()
+            state.assertSelected(ready, suite)
+
+            state.switchEpisode(initialEpisodeId + 1)
+            state.enableMediaFetch()
+            assertFalse(state.selectOnlineMedia(selector, ready))
+        } finally {
+            testScope.cancel()
+        }
+    }
+
+    @Test
     fun `auto select progress follows active source selection`() = runTest {
         val web: CompletableDeferred<List<Media>>
         val context = createCase { _, suite ->

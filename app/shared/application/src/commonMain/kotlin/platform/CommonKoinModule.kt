@@ -2,6 +2,7 @@ package com.wynime.app.platform
 
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -482,7 +483,13 @@ fun KoinApplication.startCommonKoinModule(
     }
 
     coroutineScope.launch {
-        koin.get<SourcePluginRegistry>().loadInstalled()
+        try {
+            koin.get<SourcePluginRegistry>().loadInstalled()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            startupLogger.warn(error) { "Could not load installed source plugins" }
+        }
     }
 
     koin.get<SessionManager>().startBackgroundJob()
@@ -523,3 +530,5 @@ fun createAppRootCoroutineScope(): CoroutineScope {
         } + SupervisorJob() + Dispatchers.Default,
     )
 }
+
+private val startupLogger = logger("CommonKoinModule")

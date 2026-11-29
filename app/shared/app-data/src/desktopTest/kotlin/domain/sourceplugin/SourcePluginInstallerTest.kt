@@ -4,9 +4,14 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.jar.JarEntry
 import java.util.jar.JarOutputStream
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.files.Path
 import com.wynime.app.data.persistent.MemoryDataStore
+import com.wynime.app.domain.foundation.DefaultHttpClientProvider
+import com.wynime.app.domain.settings.NoProxyProvider
 import com.wynime.app.platform.Context
 import com.wynime.source.plugin.api.SourceHttpClient
 import com.wynime.source.plugin.api.SourceHttpRequest
@@ -27,6 +32,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.test.assertSame
 
 class SourcePluginInstallerTest {
     private val root = SystemPaths.createTempDirectory("source-plugin-installer-test")
@@ -69,6 +75,40 @@ class SourcePluginInstallerTest {
         installer.uninstall("fixture")
         assertTrue(repository.snapshot().plugins.isEmpty())
         assertFalse(root.resolve("installed").resolve("fixture").resolve("1.0.0").exists())
+    }
+
+    @Test
+    fun `search waits for the initial plugin load and reloads keep unchanged sources`() = runTest {
+        val artifact = createFixtureArtifact()
+        val entry = fixtureEntry("1.0.0")
+        val repository = InstalledSourcePluginRepository(MemoryDataStore(InstalledSourcePlugins.Empty))
+        val installer = createInstaller(repository, entry, artifact)
+        installer.install(entry)
+        val registry = SourcePluginRegistry(
+            installedRepository = repository,
+            installer = installer,
+            loader = createSourcePluginLoader(object : Context() {}),
+            contextFactory = SourcePluginContextFactory(
+                DefaultHttpClientProvider(NoProxyProvider, backgroundScope),
+                platform = SourcePluginPlatform.DESKTOP,
+            ),
+        )
+        try {
+            val waiting = async { registry.mediaSources.first() }
+            runCurrent()
+            assertFalse(waiting.isCompleted)
+
+            registry.loadInstalled()
+            val source = waiting.await().single()
+            assertEquals("fixture", source.mediaSourceId)
+            registry.loadInstalled()
+            assertSame(source, registry.mediaSources.first().single())
+
+            registry.setEnabled("fixture", enabled = false)
+            assertTrue(registry.mediaSources.first().isEmpty())
+        } finally {
+            registry.close()
+        }
     }
 
     @Test

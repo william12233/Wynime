@@ -90,11 +90,12 @@ class MediaSelectorVisibleChannelsTest {
     }
 
     @Test
-    fun `simple mode hides completed states without channels`() {
+    fun `simple mode shows source failures even without channels`() {
         val channels = emptyList<WebSourceChannel>()
 
         assertFalse(shouldShowSimpleWebSource(MediaSourceFetchState.Succeed(1), channels))
-        assertFalse(
+        assertFalse(shouldShowSimpleWebSource(MediaSourceFetchState.Disabled, channels))
+        assertTrue(
             shouldShowSimpleWebSource(
                 MediaSourceFetchState.NoMatch(
                     SourceDiagnostics(
@@ -108,9 +109,9 @@ class MediaSelectorVisibleChannelsTest {
                 channels,
             ),
         )
-        assertFalse(shouldShowSimpleWebSource(MediaSourceFetchState.Failed(IllegalStateException(), 1), channels))
-        assertFalse(shouldShowSimpleWebSource(MediaSourceFetchState.Abandoned(IllegalStateException(), 1), channels))
-        assertFalse(shouldShowSimpleWebSource(MediaSourceFetchState.RateLimited(123L, 1), channels))
+        assertTrue(shouldShowSimpleWebSource(MediaSourceFetchState.Failed(IllegalStateException(), 1), channels))
+        assertTrue(shouldShowSimpleWebSource(MediaSourceFetchState.Abandoned(IllegalStateException(), 1), channels))
+        assertTrue(shouldShowSimpleWebSource(MediaSourceFetchState.RateLimited(123L, 1), channels))
         assertTrue(
             shouldShowSimpleWebSource(
                 MediaSourceFetchState.Failed(IllegalStateException(), 1),

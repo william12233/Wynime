@@ -331,9 +331,13 @@ fun CollectionPage(
                 scrollState = state.tabRowScrollState,
             )
         },
-        isRefreshing = { state.selectedPageRefreshing || isBangumiSyncing },
+        isRefreshing = { state.selectedPageRefreshing },
+        isSyncing = isBangumiSyncing,
         onRefresh = { state.refreshSelectedPage() },
-        onFullSync = onFullSync,
+        onFullSync = {
+            hideBangumiSync = false
+            onFullSync()
+        },
         modifier,
         windowInsets,
     ) { nestedScrollConnection, contentPadding ->
@@ -347,7 +351,6 @@ fun CollectionPage(
                 isPullToRefreshing,
                 onRefresh = { items.refresh() },
                 state = pullToRefreshState,
-                enabled = !isBangumiSyncing,
                 touchOnly = true,
                 indicator = {
 
@@ -406,6 +409,7 @@ private fun CollectionPageLayout(
     avatar: @Composable (recommendedSize: DpSize) -> Unit,
     filters: @Composable CollectionPageFilters.() -> Unit,
     isRefreshing: () -> Boolean,
+    isSyncing: Boolean,
     onRefresh: () -> Unit,
     onFullSync: () -> Unit,
     modifier: Modifier = Modifier,
@@ -441,7 +445,7 @@ private fun CollectionPageLayout(
 
                         IconButton(
                             onClick = onFullSync,
-                            enabled = !isRefreshing(),
+                            enabled = !isSyncing,
                         ) {
                             Icon(
                                 Icons.Rounded.Sync,

@@ -16,6 +16,8 @@ interface MediaFetchSession {
 
     val latestRequest: Flow<MediaFetchRequest> get() = request
 
+    val hasFetchRequestOverride: Boolean get() = false
+
     val mediaSourceResults: List<MediaSourceFetchResult>
 
     val cumulativeResults: Flow<List<Media>>

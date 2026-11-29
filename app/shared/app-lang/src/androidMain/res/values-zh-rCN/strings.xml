@@ -1046,6 +1046,7 @@
     <string name="media_source_results_rate_limited">限流中</string>
     <string name="media_selector_summary_manual_select">手动选择</string>
     <string name="media_selector_summary_change">更换</string>
+    <string name="media_selector_preparing">正在准备搜索来源…</string>
     <string name="media_selector_summary_auto_selecting">正在自动选择数据源</string>
     <string name="media_selector_summary_select_source">请选择数据源</string>
     <string name="media_selector_summary_source">数据源</string>

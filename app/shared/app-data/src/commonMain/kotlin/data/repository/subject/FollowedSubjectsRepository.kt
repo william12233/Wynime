@@ -94,7 +94,7 @@ class FollowedSubjectsRepository(
             if (items.isEmpty()) sync else FollowedSubjectsState.Content(items)
         }.catch { e ->
             emit(FollowedSubjectsState.Error(LoadError.fromException(RepositoryException.wrapOrThrowCancellation(e))))
-        }.restartOnNewLogin(sessionManager).distinctUntilChanged().flowOn(defaultDispatcher)
+        }.restartOnNewLogin(sessionManager, startImmediately = true).distinctUntilChanged().flowOn(defaultDispatcher)
     }
 
     private companion object {

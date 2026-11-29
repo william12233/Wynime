@@ -404,6 +404,7 @@ class MediaSourceMediaFetcher(
                 .take(1)
 
         private val overrideFetchRequest = MutableStateFlow<MediaFetchRequest?>(null)
+        override val hasFetchRequestOverride: Boolean get() = overrideFetchRequest.value != null
 
         override val latestRequest: Flow<MediaFetchRequest> =
             combine(initialFetchRequest, overrideFetchRequest) { initial, override ->

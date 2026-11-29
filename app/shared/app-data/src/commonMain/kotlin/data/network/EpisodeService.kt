@@ -43,7 +43,13 @@ sealed interface EpisodeService {
         episodeType: BangumiEpType? = null,
     ): Paged<EpisodeCollectionInfo>
 
-    suspend fun getEpisodeCollectionById(subjectId: Int, episodeId: Int): EpisodeCollectionInfo?
+    suspend fun getEpisodeInfoById(subjectId: Int, episodeId: Int): EpisodeInfo?
+
+    suspend fun getEpisodeCollectionById(
+        subjectId: Int,
+        episodeId: Int,
+        publicInfo: EpisodeInfo? = null,
+    ): EpisodeCollectionInfo?
 
     suspend fun setEpisodeCollection(
         subjectId: Int,
@@ -116,41 +122,50 @@ class EpisodeServiceImpl(
         )
     }
 
-    override suspend fun getEpisodeCollectionById(subjectId: Int, episodeId: Int): EpisodeCollectionInfo? =
-        withContext(ioDispatcher) {
-            try {
-                val episode = try {
-                    bangumiApi.request { getEpisodeById(episodeId) }
-                } catch (e: ClientRequestException) {
-                    if (e.response.status == HttpStatusCode.NotFound) {
-                        return@withContext null
-                    }
-                    throw e
-                }
-                if (!bangumiApi.hasAccessToken()) {
-                    return@withContext episode.toEpisodeInfo().createNotCollected()
-                }
-                val collection = try {
-                    bangumiApi.request { getUserEpisodeCollection(episodeId) }
-                } catch (e: ClientRequestException) {
-                    if (e.response.status == HttpStatusCode.NotFound) null else throw e
-                }
-                collection?.toEpisodeCollectionInfo()
-                    ?: episode.toEpisodeInfo().createNotCollected()
-            } catch (e: ServerResponseException) {
-                return@withContext getEpisodeCollectionFromNextOrThrow(episodeId, e)
-            } catch (e: IOException) {
-                return@withContext getEpisodeCollectionFromNextOrThrow(episodeId, e)
-            }
+    override suspend fun getEpisodeInfoById(subjectId: Int, episodeId: Int): EpisodeInfo? = withContext(ioDispatcher) {
+        val episode = try {
+            bangumiApi.request(useAccessToken = false) { getEpisodeById(episodeId) }
+        } catch (e: ClientRequestException) {
+            if (e.response.status == HttpStatusCode.NotFound) return@withContext null
+            throw e
         }
+        if (episode.subjectId != subjectId || episode.id != episodeId) {
+            throw RepositoryRequestError("Episode $episodeId does not belong to subject $subjectId")
+        }
+        episode.toEpisodeInfo()
+    }
+
+    override suspend fun getEpisodeCollectionById(
+        subjectId: Int,
+        episodeId: Int,
+        publicInfo: EpisodeInfo?,
+    ): EpisodeCollectionInfo? = withContext(ioDispatcher) {
+        try {
+            val episode = publicInfo ?: getEpisodeInfoById(subjectId, episodeId) ?: return@withContext null
+            if (!bangumiApi.hasAccessToken()) return@withContext episode.createNotCollected()
+            val collection = try {
+                bangumiApi.request { getUserEpisodeCollection(episodeId) }
+            } catch (e: ClientRequestException) {
+                if (e.response.status == HttpStatusCode.NotFound) null else throw e
+            }
+            collection?.toEpisodeCollectionInfo()
+                ?: episode.createNotCollected()
+        } catch (e: ServerResponseException) {
+            return@withContext getEpisodeCollectionFromNextOrThrow(subjectId, episodeId, e)
+        } catch (e: IOException) {
+            return@withContext getEpisodeCollectionFromNextOrThrow(subjectId, episodeId, e)
+        }
+    }
 
     private suspend fun getEpisodeCollectionFromNextOrThrow(
+        subjectId: Int,
         episodeId: Int,
         originalError: Throwable,
     ): EpisodeCollectionInfo {
         return try {
-            bangumiApi.nextEpisodeRequest { getEpisode(episodeId) }
-                .toEpisodeCollectionInfoFromNext()
+            val episode = bangumiApi.nextEpisodeRequest { getEpisode(episodeId) }
+            if (episode.subjectID != subjectId || episode.id != episodeId) throw originalError
+            episode.toEpisodeCollectionInfoFromNext()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

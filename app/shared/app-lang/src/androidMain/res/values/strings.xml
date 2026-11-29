@@ -1013,6 +1013,7 @@
     <string name="media_source_results_rate_limited">Rate limited</string>
     <string name="media_selector_summary_manual_select">Manual select</string>
     <string name="media_selector_summary_change">Change</string>
+    <string name="media_selector_preparing">Preparing source search…</string>
     <string name="media_selector_summary_auto_selecting">Automatically selecting a data source</string>
     <string name="media_selector_summary_select_source">Please select a data source</string>
     <string name="media_selector_summary_source">Data source</string>

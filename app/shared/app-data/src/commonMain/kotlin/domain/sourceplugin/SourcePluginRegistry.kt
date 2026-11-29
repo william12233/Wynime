@@ -1,11 +1,16 @@
 package com.wynime.app.domain.sourceplugin
 
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.io.files.Path
 import com.wynime.datasources.api.source.MediaSource
 import com.wynime.source.plugin.api.SourcePlugin
@@ -14,8 +19,6 @@ import com.wynime.source.plugin.api.SourcePluginMetadata
 import com.wynime.source.plugin.api.SourceResolveRequest
 import com.wynime.source.plugin.api.ResolvedMedia
 import com.wynime.utils.io.inSystem
-import com.wynime.utils.io.isRegularFile
-import com.wynime.utils.io.exists
 import com.wynime.utils.logging.error
 import com.wynime.utils.logging.info
 import com.wynime.utils.logging.logger
@@ -33,47 +36,63 @@ class SourcePluginRegistry(
     private val loader: SourcePluginLoader,
     private val contextFactory: SourcePluginContextFactory,
 ) : AutoCloseable {
+    private data class RuntimePlugin(
+        val installed: InstalledSourcePlugin,
+        val loaded: LoadedSourcePlugin,
+        val source: MediaSource = SourcePluginMediaSource(loaded.plugin),
+    )
+
     private val logger = logger<SourcePluginRegistry>()
-    private val loaded = LinkedHashMap<String, LoadedSourcePlugin>()
+    private val reloadMutex = Mutex()
+    private val runtimeLock = SynchronizedObject()
+    private var closed = false
+    private val loaded = MutableStateFlow<Map<String, RuntimePlugin>>(emptyMap())
     private val _states = MutableStateFlow<List<SourcePluginRuntimeState>>(emptyList())
+    private val _mediaSources = MutableStateFlow<List<MediaSource>?>(null)
 
     val states: StateFlow<List<SourcePluginRuntimeState>> = _states.asStateFlow()
-    val mediaSources: Flow<List<MediaSource>> = states.map { current ->
-        current.mapNotNull { state ->
-            if (state.installed.enabled && state.metadata != null && state.errorMessage == null) {
-                loaded[state.installed.id]?.plugin?.let { plugin ->
-                    SourcePluginMediaSource(plugin)
-                }
-            } else {
-                null
-            }
-        }
-    }
+    val mediaSources: Flow<List<MediaSource>> = _mediaSources.filterNotNull()
 
-    suspend fun loadInstalled() {
-        closeLoadedPlugins()
-        removeRetiredPlugins()
-        val current = installedRepository.snapshot().plugins
-        _states.value = current.map { installed ->
-            if (installed.manifest.pluginApiVersion != SOURCE_PLUGIN_API_VERSION) {
-                SourcePluginRuntimeState(
-                    installed,
-                    errorMessage = "來源外掛 API ${installed.manifest.pluginApiVersion} 與此版本不相容，請安裝 API $SOURCE_PLUGIN_API_VERSION 套件",
-                )
-            } else if (!installed.enabled) {
-                SourcePluginRuntimeState(installed)
-            } else {
-                runCatching { load(installed) }
-                    .fold(
-                        onSuccess = { loadedPlugin ->
-                            SourcePluginRuntimeState(installed, loadedPlugin.plugin.metadata)
-                        },
-                        onFailure = { throwable ->
-                            logger.error(throwable) { "Failed to load source plugin ${installed.id}" }
-                            SourcePluginRuntimeState(installed, errorMessage = throwable.message)
-                        },
-                    )
+    suspend fun loadInstalled() = reloadMutex.withLock {
+        try {
+            removeRetiredPlugins()
+            val installedPlugins = installedRepository.snapshot().plugins
+            synchronized(runtimeLock) {
+                check(!closed) { "Source plugin registry is closed" }
+                val previous = loaded.value
+                val next = linkedMapOf<String, RuntimePlugin>()
+                val states = installedPlugins.map { installed ->
+                    when {
+                        installed.manifest.pluginApiVersion != SOURCE_PLUGIN_API_VERSION -> SourcePluginRuntimeState(
+                            installed,
+                            errorMessage = "來源外掛 API ${installed.manifest.pluginApiVersion} 與此版本不相容，請安裝 API $SOURCE_PLUGIN_API_VERSION 套件",
+                        )
+                        !installed.enabled -> SourcePluginRuntimeState(installed)
+                        else -> {
+                            try {
+                                val runtime = previous[installed.id]?.takeIf { it.installed == installed }
+                                    ?: RuntimePlugin(installed, loadUnregistered(installed))
+                                next[installed.id] = runtime
+                                SourcePluginRuntimeState(installed, runtime.loaded.plugin.metadata)
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (error: Throwable) {
+                                logger.error(error) { "Failed to load source plugin ${installed.id}" }
+                                SourcePluginRuntimeState(installed, errorMessage = error.message ?: error.toString())
+                            }
+                        }
+                    }
+                }
+                loaded.value = next
+                _states.value = states
+                _mediaSources.value = next.values.map { it.source }
+                previous.values.filter { next[it.installed.id] !== it }.forEach { close(it) }
             }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            _mediaSources.compareAndSet(null, emptyList())
+            throw error
         }
     }
 
@@ -97,32 +116,25 @@ class SourcePluginRegistry(
     }
 
     suspend fun uninstall(pluginId: String) {
-        loaded.remove(pluginId)?.close()
-        try {
-            installer.uninstall(pluginId)
-        } finally {
-
-            loadInstalled()
-        }
+        installer.uninstall(pluginId)
+        loadInstalled()
     }
 
     suspend fun resolve(request: SourceResolveRequest): ResolvedMedia {
-        val plugin = loaded[requestPluginId(request)]?.plugin
+        val plugin = plugin(requestPluginId(request))
             ?: throw IllegalStateException("Source plugin is not loaded: ${requestPluginId(request)}")
         return plugin.resolve(request)
     }
 
-    fun plugin(pluginId: String): SourcePlugin? = loaded[pluginId]?.plugin
+    fun plugin(pluginId: String): SourcePlugin? = loaded.value[pluginId]?.loaded?.plugin
 
     override fun close() {
-        closeLoadedPlugins()
-    }
-
-    private fun load(installed: InstalledSourcePlugin): LoadedSourcePlugin {
-        val loadedPlugin = loadUnregistered(installed)
-        loaded[installed.id]?.close()
-        loaded[installed.id] = loadedPlugin
-        return loadedPlugin
+        synchronized(runtimeLock) {
+            closed = true
+            loaded.getAndUpdate { emptyMap() }.values.forEach { close(it) }
+            _mediaSources.value = emptyList()
+            _states.value = emptyList()
+        }
     }
 
     private fun loadUnregistered(installed: InstalledSourcePlugin): LoadedSourcePlugin {
@@ -203,9 +215,10 @@ class SourcePluginRegistry(
             ?: error("SourceResolveRequest does not carry a plugin id")
     }
 
-    private fun closeLoadedPlugins() {
-        loaded.values.forEach { runCatching { it.close() } }
-        loaded.clear()
+    private fun close(runtime: RuntimePlugin) {
+        runCatching { runtime.loaded.close() }.onFailure { error ->
+            logger.warn(error) { "Failed to close source plugin ${runtime.installed.id}" }
+        }
     }
 
     private companion object {

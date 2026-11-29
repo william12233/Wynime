@@ -1,10 +1,13 @@
 package com.wynime.app.data.repository.episode
 
 import androidx.paging.*
+import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -46,6 +49,7 @@ class EpisodeCollectionRepository(
     defaultDispatcher: CoroutineContext = Dispatchers.Default,
     private val cacheExpiry: Duration = 1.hours,
     private val pendingSyncEnqueuer: EpisodeCollectionSyncEnqueuer? = null,
+    private val episodeCatalogRepository: EpisodeCatalogRepository? = null,
 ) : Repository(defaultDispatcher) {
 
     private val subjectCollectionRepository by subjectCollectionRepository
@@ -71,34 +75,56 @@ class EpisodeCollectionRepository(
         return (currentTimeMillis() - lastFetched).milliseconds > cacheExpiry
     }
 
-    fun episodeCollectionInfoFlow(subjectId: Int, episodeId: Int): Flow<EpisodeCollectionInfo> {
-        return episodeCollectionDao.findByEpisodeId(episodeId).map { entity ->
-            val cached = entity?.toEpisodeCollectionInfo()
-            if (cached != null && !entity.isExpired()) return@map cached
-
-            try {
-                episodeService.getEpisodeCollectionById(subjectId, episodeId)
-                    ?.let { remote ->
-                        episodeChangeMutex.withLock {
-                            val local = episodeCollectionDao.findByEpisodeId(episodeId).first()
-                            val updated = remote.copy(collectionType = local?.selfCollectionType ?: remote.collectionType)
-                            episodeCollectionDao.upsert(updated.toEntity(subjectId))
-                            updated
-                        }
-                    }
-                    ?: cached
-                    ?: throw NoSuchElementException("Episode $episodeId not found")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                if (cached == null) throw e
-                logger.warn(e) {
-                    "Failed to refresh episode $episodeId; continuing with local data"
-                }
-                cached
+    fun episodeCollectionInfoFlow(subjectId: Int, episodeId: Int): Flow<EpisodeCollectionInfo> = channelFlow {
+        var refresh: Job? = null
+        val hasUsableEpisode = atomic(false)
+        val catalog = episodeCatalogRepository?.catalogFlow(subjectId) ?: flowOf(null)
+        combine(episodeCollectionDao.findByEpisodeId(episodeId), catalog) { entity, catalogSnapshot ->
+            entity?.takeIf { it.subjectId == subjectId } to catalogSnapshot?.episodes?.firstOrNull { it.episodeId == episodeId }
+        }.collect { (local, publicInfo) ->
+            val cached = local?.toEpisodeCollectionInfo()
+                ?: publicInfo?.let { EpisodeCollectionInfo(it, UnifiedCollectionType.NOT_COLLECTED) }
+            if (cached != null) {
+                hasUsableEpisode.value = true
+                send(cached)
             }
-        }.flowOn(defaultDispatcher)
-    }
+            if ((local == null || local.isExpired()) && refresh?.isActive != true) {
+                refresh = launch {
+                    try {
+                        val publicEpisode = if (!hasUsableEpisode.value) {
+                            try {
+                                episodeService.getEpisodeInfoById(subjectId, episodeId)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                null
+                            }?.also { info ->
+                                val initial = EpisodeCollectionInfo(info, UnifiedCollectionType.NOT_COLLECTED)
+                                hasUsableEpisode.value = true
+                                send(initial)
+                            }
+                        } else null
+                        val remote = episodeService.getEpisodeCollectionById(subjectId, episodeId, publicEpisode)
+                        if (remote == null) {
+                            if (!hasUsableEpisode.value) throw NoSuchElementException("Episode $episodeId not found")
+                            return@launch
+                        }
+                        episodeChangeMutex.withLock {
+                            val current = episodeCollectionDao.findByEpisodeId(episodeId).first()
+                            if (current != null && current.subjectId != subjectId) return@withLock
+                            val updated = remote.copy(collectionType = current?.selfCollectionType ?: remote.collectionType)
+                            episodeCollectionDao.upsert(updated.toEntity(subjectId))
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (!hasUsableEpisode.value) throw e
+                        logger.warn(e) { "Failed to refresh episode $episodeId; continuing with local data" }
+                    }
+                }
+            }
+        }
+    }.distinctUntilChanged().flowOn(defaultDispatcher)
 
     fun subjectEpisodeCollectionInfosFlow(
         subjectId: Int,

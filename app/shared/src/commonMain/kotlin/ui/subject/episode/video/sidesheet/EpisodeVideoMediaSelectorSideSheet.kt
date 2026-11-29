@@ -17,6 +17,7 @@ import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import com.wynime.app.ui.foundation.ProvideCompositionLocalsForPreview
+import com.wynime.app.domain.foundation.LoadError
 import com.wynime.app.ui.lang.Lang
 import com.wynime.app.ui.lang.subject_episode_close_selector
 import com.wynime.app.ui.lang.subject_episode_select_media_source
@@ -30,6 +31,7 @@ import com.wynime.app.ui.subject.episode.video.components.EpisodeVideoSideSheets
 import com.wynime.app.ui.subject.episode.video.settings.SideSheetLayout
 import com.wynime.datasources.api.source.MediaFetchRequest
 import com.wynime.utils.platform.annotations.TestOnly
+import com.wynime.datasources.api.Media
 import org.jetbrains.compose.resources.stringResource
 
 @Suppress("UnusedReceiverParameter")
@@ -46,8 +48,12 @@ fun EpisodeVideoSideSheets.MediaSelectorSheet(
     isCheckingLocalCache: Boolean = false,
     onSelectLocalCache: (String) -> Unit = {},
     onQueryOnlineSources: () -> Unit = {},
-    onSelectOnlineSource: () -> Unit = {},
+    onSelectOnlineSource: suspend (MediaSelectorState, Media) -> Boolean = { selector, media ->
+        selector.selectAndWait(media)
+    },
     modifier: Modifier = Modifier,
+    preparationError: LoadError? = null,
+    onRetryPreparation: () -> Unit = {},
 ) {
     val selectMediaSourceText = stringResource(Lang.subject_episode_select_media_source)
     val closeSelectorText = stringResource(Lang.subject_episode_close_selector)
@@ -69,6 +75,8 @@ fun EpisodeVideoSideSheets.MediaSelectorSheet(
             fetchRequest = fetchRequest,
             onFetchRequestChange = onFetchRequestChange,
             onRestartSource = onRestartSource,
+            preparationError = preparationError,
+            onRetryPreparation = onRetryPreparation,
             modifier = modifier.padding(horizontal = 16.dp)
                 .fillMaxWidth()
                 .weight(1f)
@@ -81,9 +89,9 @@ fun EpisodeVideoSideSheets.MediaSelectorSheet(
             onQueryOnlineSources = onQueryOnlineSources,
             onClickItem = { media ->
                 scope.launch {
-                    onSelectOnlineSource()
-                    selectorState?.selectAndWait(media)
-                    onDismissRequest()
+                    if (selectorState != null && onSelectOnlineSource(selectorState, media)) {
+                        onDismissRequest()
+                    }
                 }
             },
         )

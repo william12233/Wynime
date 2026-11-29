@@ -1,14 +1,28 @@
 package com.wynime.app.data.repository.subject
 
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import com.wynime.utils.logging.warn
 import com.wynime.app.data.models.subject.CharacterInfo
 import com.wynime.app.data.models.subject.PersonInfo
 import com.wynime.app.data.models.subject.RelatedCharacterInfo
@@ -107,58 +121,57 @@ class DefaultSubjectRelationsRepository(
         it
     }.flowOn(defaultDispatcher)
 
-    override fun subjectRelatedPersonsFlow(subjectId: Int): Flow<List<RelatedPersonInfo>> {
-        return subjectCollectionRepository.subjectCollectionFlow(subjectId)
-            .autoRefresh()
-            .flatMapLatest { subjectCollection ->
-                if ((currentTimeMillis() - subjectCollection.cachedCharactersUpdated).milliseconds > cacheExpiry) {
-                    fetchAndSaveSubjectRelations(subjectId)
-                }
+    override fun subjectRelatedPersonsFlow(subjectId: Int): Flow<List<RelatedPersonInfo>> =
+        subjectRelationsDao.subjectRelatedPersonsFlow(subjectId).map { list ->
+            list.map { it.toRelatedPersonInfo() }.sortedWith(RelatedPersonInfo.ImportanceOrder)
+        }.withRelationsRefresh(subjectId)
 
-                subjectRelationsDao.subjectRelatedPersonsFlow(subjectId).map { list ->
-                    list.mapTo(ArrayList(list.size)) {
-                        it.toRelatedPersonInfo()
-                    }.apply {
-                        sortWith(RelatedPersonInfo.ImportanceOrder)
-                    }
-                }
-            }.flowOn(defaultDispatcher)
-    }
+    override fun subjectRelatedCharactersFlow(subjectId: Int): Flow<List<RelatedCharacterInfo>> =
+        subjectRelationsDao.subjectRelatedCharactersFlow(subjectId).flatMapLatest { list ->
+            subjectRelationsDao.characterActorsFlow(list.mapToIntArray { it.character.characterId }).map { actors ->
+                val actorsByCharacter = actors.groupBy { it.characterId }
+                list.map { character ->
+                    character.toRelatedCharacterInfo(
+                        actorsByCharacter[character.character.characterId].orEmpty().map { it.person.toPersonInfo() },
+                    )
+                }.sortedWith(RelatedCharacterInfo.ImportanceOrder)
+            }
+        }.withRelationsRefresh(subjectId)
 
-    override fun subjectRelatedCharactersFlow(subjectId: Int): Flow<List<RelatedCharacterInfo>> {
-        return subjectCollectionRepository.subjectCollectionFlow(subjectId)
-            .autoRefresh()
-            .flatMapLatest { subjectCollection ->
-                if ((currentTimeMillis() - subjectCollection.cachedCharactersUpdated).milliseconds > cacheExpiry) {
-                    fetchAndSaveSubjectRelations(subjectId)
-                }
+    private val refreshScope = CoroutineScope(SupervisorJob() + defaultDispatcher)
+    private val relationsLock = SynchronizedObject()
+    private val relationsRefreshes = mutableMapOf<Int, Deferred<Unit>>()
 
-                subjectRelationsDao.subjectRelatedCharactersFlow(subjectId).flatMapLatest { list ->
-                    subjectRelationsDao.characterActorsFlow(list.mapToIntArray { it.character.characterId })
-                        .map { actors ->
-                            list.mapTo(ArrayList(list.size)) { relatedCharacterView ->
-                                val characterId = relatedCharacterView.character.characterId
-                                relatedCharacterView.toRelatedCharacterInfo(
-                                    actors = actors
-                                        .asSequence()
-                                        .filter { it.characterId == characterId }
-                                        .map { it.person.toPersonInfo() }
-                                        .toList(),
-                                )
-                            }.apply {
-                                sortWith(RelatedCharacterInfo.ImportanceOrder)
-                            }
-                        }
-                }
-            }.flowOn(defaultDispatcher)
-    }
-
-    private fun <T> Flow<T>.autoRefresh() = refreshTicker().flatMapLatest { this@autoRefresh }
-
-    private fun refreshTicker() = flow {
+    private fun <T> Flow<T>.withRelationsRefresh(subjectId: Int): Flow<T> = channelFlow {
+        launch { this@withRelationsRefresh.collect { send(it) } }
         while (true) {
-            emit(Unit)
+            try {
+                val subject = subjectCollectionDao.findById(subjectId).filterNotNull().first()
+                if ((currentTimeMillis() - subject.cachedCharactersUpdated).milliseconds > cacheExpiry) {
+                    refreshRelations(subjectId).await()
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                logger.warn(error) { "Failed to refresh relations for subject $subjectId" }
+            }
             delay(autoRefreshPeriod)
+        }
+    }.flowOn(defaultDispatcher)
+
+    private fun refreshRelations(subjectId: Int): Deferred<Unit> = synchronized(relationsLock) {
+        relationsRefreshes[subjectId] ?: refreshScope.async(start = CoroutineStart.LAZY) {
+            val subject = subjectCollectionDao.findById(subjectId).first()
+            if (subject != null && (currentTimeMillis() - subject.cachedCharactersUpdated).milliseconds > cacheExpiry) {
+                fetchAndSaveSubjectRelations(subjectId)
+            }
+        }.also { refresh ->
+            relationsRefreshes[subjectId] = refresh
+            refresh.invokeOnCompletion {
+                synchronized(relationsLock) {
+                    if (relationsRefreshes[subjectId] === refresh) relationsRefreshes.remove(subjectId)
+                }
+            }
         }
     }
 

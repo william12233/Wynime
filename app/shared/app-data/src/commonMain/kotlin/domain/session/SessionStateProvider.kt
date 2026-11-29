@@ -3,6 +3,8 @@ package com.wynime.app.domain.session
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import com.wynime.app.data.repository.RepositoryAuthorizationException
 
 interface SessionStateProvider {
@@ -71,7 +73,10 @@ suspend fun SessionStateProvider.checkAccessBangumiApiNow() {
     }
 }
 
-fun <T> Flow<T>.restartOnNewLogin(sessionStateProvider: SessionStateProvider): Flow<T> =
-    sessionStateProvider.stateFlow.flatMapLatest {
-        this
-    }
+fun <T> Flow<T>.restartOnNewLogin(
+    sessionStateProvider: SessionStateProvider,
+    startImmediately: Boolean = false,
+): Flow<T> = sessionStateProvider.stateFlow
+    .map { Unit }
+    .onStart { if (startImmediately) emit(Unit) }
+    .flatMapLatest { this }

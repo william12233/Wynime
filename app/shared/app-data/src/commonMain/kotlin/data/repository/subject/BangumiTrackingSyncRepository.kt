@@ -131,7 +131,8 @@ class BangumiTrackingMetadataRepository(
             ?: GUEST_ACCOUNT_KEY
     }
 
-    suspend fun find(subjectId: Int): BangumiTrackingMetadataEntity? = dao.find(accountKey(), subjectId)
+    suspend fun find(subjectId: Int, expectedAccountKey: String? = null): BangumiTrackingMetadataEntity? =
+        dao.find(expectedAccountKey ?: accountKey(), subjectId)
 
     suspend fun markLocalChange(
         subjectId: Int,
@@ -195,8 +196,9 @@ class BangumiTrackingMetadataRepository(
         subjectId: Int,
         remoteUpdatedAt: Long? = null,
         remoteType: UnifiedCollectionType? = null,
+        expectedAccountKey: String? = null,
     ) {
-        val key = accountKey()
+        val key = expectedAccountKey ?: accountKey()
         val old = dao.find(key, subjectId) ?: return
         dao.upsert(
             old.copy(

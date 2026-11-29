@@ -210,6 +210,9 @@ interface SubjectCollectionDao {
     @Query("""SELECT * FROM subject_collection WHERE subjectId IN (:subjectIds)""")
     fun filterByIds(subjectIds: IntArray): Flow<List<SubjectCollectionEntity>>
 
+    @Query("SELECT * FROM subject_collection WHERE subjectId IN (:subjectIds)")
+    suspend fun listByIds(subjectIds: List<Int>): List<SubjectCollectionEntity>
+
     @Query(
         """
         SELECT EXISTS(

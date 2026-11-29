@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import com.wynime.app.data.models.preference.MediaSelectorSettings
 import com.wynime.app.domain.media.TestMediaList
@@ -68,6 +69,7 @@ data class MediaSourceResultPresentation(
 @Immutable
 data class MediaSourceResultListPresentation(
     val list: List<MediaSourceResultPresentation>,
+    val isPlaceholder: Boolean = false,
 ) {
     val anyLoading: Boolean = list.any { it.isWorking }
     val webSources: List<MediaSourceResultPresentation> = list.filter { it.kind == MediaSourceKind.WEB }
@@ -76,6 +78,7 @@ data class MediaSourceResultListPresentation(
 
     companion object {
         val Empty = MediaSourceResultListPresentation(emptyList())
+        val Placeholder = MediaSourceResultListPresentation(emptyList(), isPlaceholder = true)
     }
 }
 
@@ -95,7 +98,7 @@ class MediaSourceResultListPresenter(
                         included.filter { it.mediaSourceId == source.mediaSourceId }.countPlaybackLines()
                     }
                     ?: source.results.map { it.countPlaybackLines() }
-                combine(source.state, countFlow) { state, count ->
+                combine(source.state, countFlow.onStart { emit(0) }) { state, count ->
                     source.toPresentation(
                         state,
                         count,

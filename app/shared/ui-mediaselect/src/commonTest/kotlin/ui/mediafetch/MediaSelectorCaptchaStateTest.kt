@@ -197,7 +197,7 @@ class MediaSelectorCaptchaStateTest {
     }
 }
 
-internal class FakeMediaSourceFetchResult(
+private class FakeMediaSourceFetchResult(
     override val instanceId: String = "source-1",
     override val mediaSourceId: String = instanceId,
     override val sourceInfo: MediaSourceInfo = MediaSourceInfo(displayName = instanceId),

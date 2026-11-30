@@ -238,10 +238,12 @@ fun KoinApplication.repositoryModules(
 
     single<RecommendationRepository> {
         RecommendationRepository(
-            dataSource = get(),
             trendsRepository = get(),
             settingsRepository = get(),
             calendarRepository = get(),
+            tokenRepository = get(),
+            trackingMetadata = get(),
+            subjectCollectionDao = database.subjectCollection(),
         )
     }
 

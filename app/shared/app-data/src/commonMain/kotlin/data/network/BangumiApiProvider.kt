@@ -14,12 +14,15 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import com.wynime.app.data.repository.user.AccessTokenSession
 import com.wynime.app.data.repository.user.TokenRepository
 import com.wynime.datasources.bangumi.apis.DefaultApi
 import com.wynime.datasources.bangumi.infrastructure.HttpResponse
 import com.wynime.datasources.bangumi.models.BangumiUser
-import com.wynime.datasources.bangumi.models.BangumiSubjectType
 import com.wynime.datasources.bangumi.next.apis.EpisodeBangumiNextApi
 import com.wynime.datasources.bangumi.next.apis.SubjectBangumiNextApi
 import com.wynime.datasources.bangumi.next.infrastructure.HttpResponse as NextHttpResponse
@@ -127,37 +130,6 @@ class BangumiApiProvider(
         }
     }
 
-    override suspend fun getCollectionPreferences(): List<BangumiCollectionPreference> {
-        val username = currentUsername() ?: return emptyList()
-        val result = ArrayList<BangumiCollectionPreference>()
-        var offset = 0
-        val limit = 100
-        while (true) {
-            val page = request {
-                getUserCollectionsByUsername(
-                    username = username,
-                    subjectType = BangumiSubjectType.Anime,
-                    limit = limit,
-                    offset = offset,
-                )
-            }
-            val data = page.data.orEmpty()
-            result += data.map { collection ->
-                BangumiCollectionPreference(
-                    subjectId = collection.subjectId,
-                    collectionType = collection.type.value,
-                    tags = collection.tags,
-                    subjectTags = collection.subject?.tags.orEmpty().map { it.name },
-                    score = collection.rate,
-                    nsfw = false,
-                )
-            }
-            if (data.isEmpty() || data.size < limit || result.size >= (page.total ?: result.size)) break
-            offset += data.size
-        }
-        return result
-    }
-
     private suspend fun <T> withApi(useAccessToken: Boolean, block: suspend DefaultApi.() -> T): T {
         return withHttpClient { httpClient ->
             val api = DefaultApi(
@@ -257,6 +229,7 @@ private data class RawTrendingSubject(
     @SerialName("nameCN") val nameCn: String? = null,
     @SerialName("nsfw") val nsfw: Boolean = false,
     @SerialName("rating") val rating: RawRating? = null,
+    @SerialName("tags") val tags: List<JsonElement>? = null,
     @SerialName("images") val images: RawImages? = null,
 )
 
@@ -316,10 +289,18 @@ private fun RawTrendingPage.toBangumiTrendingPage(): BangumiTrendingPage {
                 score = subject.rating?.score ?: 0.0,
                 scoreCount = subject.rating?.total ?: 0,
                 rank = subject.rating?.rank ?: 0,
+                tags = subject.tags.orEmpty().mapNotNull { tag ->
+                    when (tag) {
+                        is JsonObject -> (tag["name"] as? JsonPrimitive)?.contentOrNull
+                        is JsonPrimitive -> tag.contentOrNull
+                        else -> null
+                    }
+                },
                 trendingCount = item.count,
             )
         },
         total = total,
+        receivedCount = data.size,
     )
 }
 

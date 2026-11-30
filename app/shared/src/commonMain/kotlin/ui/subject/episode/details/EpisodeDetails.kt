@@ -48,6 +48,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -69,6 +70,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.paging.LoadState
+import androidx.paging.PagingData
+import androidx.paging.compose.collectAsLazyPagingItemsWithLifecycle
+import androidx.paging.compose.itemKey
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import com.wynime.app.data.models.episode.preferredDisplayName
 import com.wynime.app.data.models.subject.SubjectInfo
@@ -141,9 +148,8 @@ import org.jetbrains.compose.resources.stringResource
 class EpisodeDetailsState(
     val subjectInfo: State<SubjectInfo>,
     val airingLabelState: AiringLabelState,
-    val recommendations: State<EpisodeRecommendationsState>,
+    val recommendations: Flow<PagingData<SubjectRecommendation>>,
     val subjectDetailsStateLoader: SubjectDetailsStateLoader,
-    val onRetryRecommendations: () -> Unit = {},
     val episodeCatalogStatus: State<EpisodeCatalogStatus> = stateOf(EpisodeCatalogStatus()),
     val onRetryEpisodeCatalog: () -> Unit = {},
 ) {
@@ -153,12 +159,6 @@ class EpisodeDetailsState(
 
     var showEpisodes: Boolean by mutableStateOf(false)
 }
-
-data class EpisodeRecommendationsState(
-    val items: List<SubjectRecommendation> = emptyList(),
-    val isLoading: Boolean = true,
-    val error: LoadError? = null,
-)
 
 @Composable
 fun EpisodeDetails(
@@ -226,7 +226,12 @@ fun EpisodeDetails(
 
     var expandEpisodeList by rememberSaveable { mutableStateOf(false) }
 
-    val subjectRecommendations by remember(state) { state.recommendations }
+    var showRecommendations by remember(state) { mutableStateOf(false) }
+    val recommendations = if (showRecommendations) {
+        state.recommendations.collectAsLazyPagingItemsWithLifecycle()
+    } else {
+        null
+    }
     val atLeastMedium = currentWindowAdaptiveInfo1().isWidthAtLeastMedium
 
     EditableSubjectCollectionTypeDialogsHost(editableSubjectCollectionTypeState)
@@ -443,24 +448,17 @@ fun EpisodeDetails(
         },
         subjectRecommendations = { horizontalPadding ->
             item("subject_recommendation_header") {
+                LaunchedEffect(state) { showRecommendations = true }
                 SectionTitle {
                     Text(stringResource(Lang.subject_episode_related_recommendations))
                 }
             }
-            if (subjectRecommendations.items.isEmpty()) {
-                item("subject_recommendation_status") {
-                    Box(Modifier.fillMaxWidth().padding(horizontalPadding).padding(vertical = 8.dp)) {
-                        val error = subjectRecommendations.error
-                        when {
-                            error != null -> LoadErrorCard(error, state.onRetryRecommendations)
-                            subjectRecommendations.isLoading -> LinearProgressIndicator()
-                            else -> Text(stringResource(Lang.recommendations_empty))
-                        }
-                    }
-                }
-            }
-            for (recommendation in subjectRecommendations.items) {
-                item("subject_recommendation_${recommendation.uniqueId}") {
+            if (recommendations != null) {
+                items(
+                    recommendations.itemCount,
+                    key = recommendations.itemKey { it.subjectId ?: it.uniqueId },
+                ) { index ->
+                    val recommendation = recommendations[index] ?: return@items
                     SubjectRecommendationCard(
                         {
                             val uri = recommendation.uri
@@ -494,6 +492,21 @@ fun EpisodeDetails(
                             .padding(horizontalPadding)
                             .padding(bottom = 12.dp),
                     )
+                }
+
+                val isEmpty = recommendations.itemCount == 0
+                val loadState = if (isEmpty) recommendations.loadState.refresh else recommendations.loadState.append
+                if (isEmpty || loadState !is LoadState.NotLoading) {
+                    item("subject_recommendation_status") {
+                        Box(Modifier.fillMaxWidth().padding(horizontalPadding).padding(vertical = 8.dp)) {
+                            when (loadState) {
+                                is LoadState.Error ->
+                                    LoadErrorCard(LoadError.fromException(loadState.error), recommendations::retry)
+                                is LoadState.Loading -> LinearProgressIndicator()
+                                is LoadState.NotLoading -> Text(stringResource(Lang.recommendations_empty))
+                            }
+                        }
+                    }
                 }
             }
         },
@@ -753,7 +766,7 @@ private fun rememberTestEpisodeDetailsState(
         EpisodeDetailsState(
             subjectInfo = mutableStateOf(subjectInfo),
             airingLabelState = createTestAiringLabelState(),
-            recommendations = mutableStateOf(EpisodeRecommendationsState(PreviewSubjectRecommendations, isLoading = false)),
+            recommendations = flowOf(PagingData.from(PreviewSubjectRecommendations)),
             subjectDetailsStateLoader = createTestSubjectDetailsLoader(scope),
         )
     }

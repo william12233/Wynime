@@ -12,7 +12,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
@@ -21,6 +20,7 @@ import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemContentType
+import androidx.paging.compose.itemKey
 import com.wynime.app.data.models.recommend.RecommendedItemInfo
 import com.wynime.app.data.models.recommend.RecommendedSubjectInfo
 import com.wynime.app.data.models.recommend.TestRecommendedItemInfos
@@ -33,12 +33,10 @@ import com.wynime.app.ui.foundation.ProvideCompositionLocalsForPreview
 import com.wynime.app.ui.foundation.animation.LocalWynimeMotionScheme
 import com.wynime.app.ui.foundation.layout.CarouselItemDefaults
 import com.wynime.app.ui.foundation.layout.currentWindowAdaptiveInfo1
-import com.wynime.app.ui.foundation.layout.minimumHairlineSize
 import com.wynime.app.ui.lang.Lang
 import com.wynime.app.ui.lang.recommendations_empty
 import com.wynime.app.ui.search.LoadErrorCard
 import com.wynime.app.ui.search.createTestPager
-import com.wynime.app.ui.search.rememberLoadErrorState
 import com.wynime.app.ui.subject.SubjectCoverCard
 import com.wynime.app.ui.subject.SubjectGridDefaults
 import com.wynime.app.ui.subject.SubjectGridLayoutParams
@@ -47,55 +45,40 @@ import org.jetbrains.compose.resources.stringResource
 
 fun LazyGridScope.recommendationItems(
     data: LazyPagingItems<RecommendedItemInfo>,
-    loadError: LoadError?,
     onClick: (RecommendedItemInfo) -> Unit,
     layoutParams: RecommendationLayoutParams,
 ) {
-    if (loadError != null) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Box(Modifier.minimumHairlineSize()) {
-                LoadErrorCard(loadError, { data.retry() })
-            }
-        }
-    } else if (data.itemCount == 0) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Box(Modifier.padding(vertical = 8.dp)) {
-                if (data.loadState.refresh is LoadState.Loading) {
-                    LinearProgressIndicator()
-                } else {
-                    Text(stringResource(Lang.recommendations_empty))
-                }
-            }
-        }
-    }
     items(
         data.itemCount,
-        key = { index ->
-            val item = data.peek(index)
-            if (item == null) {
-                "recommendation-placeholder-$index"
-            } else {
-                "recommendation-$index-${item.id}"
-            }
-        },
+        key = data.itemKey { it.id },
         contentType = data.itemContentType { it.type },
     ) { index ->
         val wynimeMotionScheme = LocalWynimeMotionScheme.current
         when (val item = data[index]) {
-            null,
-            is RecommendedSubjectInfo -> {
-                val animateItem = Modifier
-                    .animateItem(
-                        fadeInSpec = wynimeMotionScheme.feedItemFadeInSpec,
-                        fadeOutSpec = wynimeMotionScheme.feedItemFadeOutSpec,
-                        placementSpec = wynimeMotionScheme.feedItemPlacementSpec,
-                    )
-                RecommendedSubjectCard(
-                    item = item,
-                    onClick = { item?.let { onClick(it) } },
-                    modifier = animateItem,
-                    shape = layoutParams.cardShape,
-                )
+            is RecommendedSubjectInfo -> RecommendedSubjectCard(
+                item = item,
+                onClick = { onClick(item) },
+                modifier = Modifier.animateItem(
+                    fadeInSpec = wynimeMotionScheme.feedItemFadeInSpec,
+                    fadeOutSpec = wynimeMotionScheme.feedItemFadeOutSpec,
+                    placementSpec = wynimeMotionScheme.feedItemPlacementSpec,
+                ),
+                shape = layoutParams.cardShape,
+            )
+            null -> Unit
+        }
+    }
+
+    val isEmpty = data.itemCount == 0
+    val loadState = if (isEmpty) data.loadState.refresh else data.loadState.append
+    if (isEmpty || loadState !is LoadState.NotLoading) {
+        item(key = "recommendation_status", span = { GridItemSpan(maxLineSpan) }) {
+            Box(Modifier.padding(vertical = 8.dp)) {
+                when (loadState) {
+                    is LoadState.Error -> LoadErrorCard(LoadError.fromException(loadState.error), data::retry)
+                    is LoadState.Loading -> LinearProgressIndicator()
+                    is LoadState.NotLoading -> Text(stringResource(Lang.recommendations_empty))
+                }
             }
         }
     }
@@ -103,16 +86,16 @@ fun LazyGridScope.recommendationItems(
 
 @Composable
 private fun RecommendedSubjectCard(
-    item: RecommendedSubjectInfo?,
+    item: RecommendedSubjectInfo,
     onClick: () -> Unit,
     shape: Shape = CarouselItemDefaults.shape,
     modifier: Modifier = Modifier,
 ) {
     val useOriginalTitle = LocalSubjectAppearanceSettings.current.useOriginalTitle
     SubjectCoverCard(
-        name = item?.preferredDisplayName(useOriginalTitle),
-        image = item?.imageLarge,
-        isPlaceholder = item == null,
+        name = item.preferredDisplayName(useOriginalTitle),
+        image = item.imageLarge,
+        isPlaceholder = false,
         onClick = onClick,
         modifier = modifier,
         shape = shape,
@@ -138,7 +121,6 @@ private fun PreviewRecommendationVerticalGrid() {
     ProvideCompositionLocalsForPreview {
         val layoutParams = RecommendationDefaults.layoutParameters()
         val data = createTestPager(TestRecommendedItemInfos).collectAsLazyPagingItems()
-        val loadError by data.rememberLoadErrorState()
         LazyVerticalGrid(
             layoutParams.gridCells,
             contentPadding = PaddingValues(0.dp),
@@ -147,7 +129,6 @@ private fun PreviewRecommendationVerticalGrid() {
         ) {
             recommendationItems(
                 data = data,
-                loadError = loadError,
                 onClick = {},
                 layoutParams = layoutParams,
             )

@@ -1,18 +1,17 @@
 package com.wynime.app.data.network
 
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import com.wynime.app.data.models.trending.TrendingSubjectInfo
 import com.wynime.app.data.models.trending.TrendsInfo
 import com.wynime.app.data.repository.Repository
 import com.wynime.app.data.repository.RepositoryException
 import com.wynime.app.data.repository.RepositoryNetworkException
+import com.wynime.app.data.repository.RepositoryRateLimitedException
+import com.wynime.app.data.repository.RepositoryServiceUnavailableException
 import com.wynime.utils.coroutines.IO_
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Clock
@@ -28,57 +27,52 @@ class TrendsRepository(
     private val cacheDuration: Duration = 10.minutes,
 ) : Repository() {
     private val cacheMutex = Mutex()
-    private val requestScope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private var cachedFirstPage: CachedTrendingPage? = null
-    private var inFlightFirstPage: CompletableDeferred<BangumiTrendingPage>? = null
 
     suspend fun getTrendsInfo(forceRefresh: Boolean = false): TrendsInfo {
         return loadFirstPage(forceRefresh).toTrendsInfo()
     }
 
-    private suspend fun loadFirstPage(forceRefresh: Boolean): BangumiTrendingPage {
-        val request = cacheMutex.withLock {
-            val now = clock.now()
-            if (!forceRefresh) {
-                cachedFirstPage
-                    ?.takeIf { now - it.cachedAt < cacheDuration }
-                    ?.page
-                    ?.let { return@withLock TrendingRequest.completed(it) }
-            }
+    internal suspend fun getRecommendationPage(offset: Int): RecommendationPage<TrendingSubjectInfo> {
+        val page = if (offset == 0) {
+            loadFirstPage(forceRefresh = false)
+        } else {
+            withContext(ioDispatcher) { requestPage(offset) }
+        }
+        val end = offset + page.receivedCount
+        return RecommendationPage(
+            items = page.subjects.map { it.toTrendingSubjectInfo() },
+            nextOffset = end.takeIf { page.receivedCount > 0 && end < page.total },
+        )
+    }
 
-            inFlightFirstPage?.let { return@withLock TrendingRequest(it, started = false) }
+    private suspend fun requestPage(offset: Int): BangumiTrendingPage = try {
+        dataSource.getTrendingSubjects(limit = PAGE_SIZE, offset = offset)
+    } catch (e: BangumiExploreRequestException) {
+        when (e.statusCode) {
+            429 -> throw RepositoryRateLimitedException(e.message, e)
+            in 500..599 -> throw RepositoryServiceUnavailableException(e.message, e)
+            else -> throw e
+        }
+    }
 
-            val deferred = CompletableDeferred<BangumiTrendingPage>()
-            inFlightFirstPage = deferred
-            TrendingRequest(deferred, started = true)
+    private suspend fun loadFirstPage(forceRefresh: Boolean): BangumiTrendingPage = cacheMutex.withLock {
+        if (!forceRefresh) {
+            cachedFirstPage
+                ?.takeIf { clock.now() - it.cachedAt < cacheDuration }
+                ?.let { return@withLock it.page }
         }
 
-        if (request.started) {
-            requestScope.launch {
-                try {
-                    val page = withTimeoutOrNull(15.seconds) {
-                        dataSource.getTrendingSubjects(limit = FIRST_PAGE_SIZE, offset = 0)
-                    } ?: throw RepositoryNetworkException("Bangumi trending timed out")
-                    cacheMutex.withLock {
-                        cachedFirstPage = CachedTrendingPage(page = page, cachedAt = clock.now())
-                        if (inFlightFirstPage === request.deferred) inFlightFirstPage = null
-                    }
-                    request.deferred.complete(page)
-                } catch (throwable: Throwable) {
-                    val error = try {
-                        RepositoryException.wrapOrThrowCancellation(throwable)
-                    } catch (cancelled: Throwable) {
-                        cancelled
-                    }
-                    cacheMutex.withLock {
-                        if (inFlightFirstPage === request.deferred) inFlightFirstPage = null
-                    }
-                    request.deferred.completeExceptionally(error)
-                }
+        val page = try {
+            withContext(ioDispatcher) {
+                withTimeoutOrNull(15.seconds) { requestPage(offset = 0) }
+                    ?: throw RepositoryNetworkException("Bangumi trending timed out")
             }
+        } catch (e: Exception) {
+            throw RepositoryException.wrapOrThrowCancellation(e)
         }
-
-        return request.deferred.await()
+        cachedFirstPage = CachedTrendingPage(page, clock.now())
+        page
     }
 
     private data class CachedTrendingPage(
@@ -86,20 +80,8 @@ class TrendsRepository(
         val cachedAt: Instant,
     )
 
-    private data class TrendingRequest(
-        val deferred: CompletableDeferred<BangumiTrendingPage>,
-        val started: Boolean,
-    ) {
-        companion object {
-            fun completed(page: BangumiTrendingPage) = TrendingRequest(
-                deferred = CompletableDeferred<BangumiTrendingPage>().apply { complete(page) },
-                started = false,
-            )
-        }
-    }
-
     private companion object {
-        const val FIRST_PAGE_SIZE = 50
+        const val PAGE_SIZE = 12
     }
 }
 

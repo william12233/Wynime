@@ -3,6 +3,7 @@ package com.wynime.app.data.network
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.datetime.DatePeriod
@@ -40,9 +41,44 @@ class BangumiExploreFeedTest {
         val second = repository.getTrendsInfo()
 
         assertEquals(1, source.trendingRequests)
-        assertEquals(listOf(50 to 0), source.trendingRequestParameters)
+        assertEquals(listOf(12 to 0), source.trendingRequestParameters)
         assertEquals("Original title", first.subjects.single().nameCn)
         assertEquals(first, second)
+    }
+
+    @Test
+    fun `trending recommendation pages advance past every received row`() = runTest {
+        val source = FakeExploreDataSource(
+            trending = BangumiTrendingPage(
+                subjects = listOf(BangumiExploreSubject(42, "Name", "", "")),
+                total = 20,
+                receivedCount = 12,
+            ),
+        )
+        val repository = TrendsRepository(source, ioDispatcher = UnconfinedTestDispatcher(testScheduler))
+
+        val first = repository.getRecommendationPage(0)
+        assertEquals(12, first.nextOffset)
+        assertEquals(listOf(12 to 0), source.trendingRequestParameters)
+
+        val last = repository.getRecommendationPage(checkNotNull(first.nextOffset))
+        assertEquals(null, last.nextOffset)
+        assertEquals(listOf(12 to 0, 12 to 12), source.trendingRequestParameters)
+    }
+
+    @Test
+    fun `cancelling the first trending page releases it for another visit`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val source = FakeExploreDataSource(trendingGate = gate)
+        val repository = TrendsRepository(source, ioDispatcher = UnconfinedTestDispatcher(testScheduler))
+
+        val first = backgroundScope.async { repository.getRecommendationPage(0) }
+        source.trendingStarted.await()
+        first.cancelAndJoin()
+        gate.complete(Unit)
+
+        assertTrue(repository.getRecommendationPage(0).items.isEmpty())
+        assertEquals(listOf(12 to 0, 12 to 0), source.trendingRequestParameters)
     }
 
     @Test
@@ -122,16 +158,7 @@ class BangumiExploreFeedTest {
 
         val ranked = rankBangumiRecommendations(
             candidates = candidates,
-            preferences = listOf(
-                BangumiCollectionPreference(
-                    subjectId = 1,
-                    collectionType = 2,
-                    tags = listOf("action"),
-                    subjectTags = emptyList(),
-                    score = 8,
-                    nsfw = false,
-                ),
-            ),
+            preferences = RecommendationPreferences(collectedIds = setOf(1), tags = setOf("action")),
             nsfwMode = NsfwMode.HIDE,
             limit = 10,
         )
@@ -228,17 +255,21 @@ class BangumiExploreFeedTest {
         private val episodes: Map<Int, List<BangumiExploreEpisode>> = emptyMap(),
         private val calendarFailure: Throwable? = null,
         private val calendarGate: CompletableDeferred<Unit>? = null,
+        private val trendingGate: CompletableDeferred<Unit>? = null,
     ) : BangumiExploreDataSource {
         var trendingRequests = 0
         val trendingRequestParameters = mutableListOf<Pair<Int, Int>>()
         var calendarRequests = 0
         var episodeRequests = 0
         val calendarStarted = CompletableDeferred<Unit>()
+        val trendingStarted = CompletableDeferred<Unit>()
         val calendarDays = listOf(BangumiCalendarDay(weekdayId = 1, items = calendar))
 
         override suspend fun getTrendingSubjects(limit: Int, offset: Int): BangumiTrendingPage {
             trendingRequests++
             trendingRequestParameters += limit to offset
+            trendingStarted.complete(Unit)
+            trendingGate?.await()
             return trending
         }
 
@@ -254,7 +285,5 @@ class BangumiExploreFeedTest {
             episodeRequests++
             return episodes[subjectId].orEmpty()
         }
-
-        override suspend fun getCollectionPreferences(): List<BangumiCollectionPreference> = emptyList()
     }
 }

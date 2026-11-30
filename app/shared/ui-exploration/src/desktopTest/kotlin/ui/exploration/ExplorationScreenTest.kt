@@ -4,7 +4,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.paging.LoadState
 import androidx.paging.PagingData
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -15,10 +14,9 @@ import kotlin.test.Test
 
 class ExplorationScreenTest {
     @Test
-    fun `startup progress waits for every section and stays hidden during retry`() = runWynimeComposeUiTest {
+    fun `startup progress follows the first two sections and stays hidden during retry`() = runWynimeComposeUiTest {
         val today = MutableStateFlow<TodayUpdatesUiState>(TodayUpdatesUiState.InitialLoading)
         val followed = MutableStateFlow<FollowedSubjectsState>(FollowedSubjectsState.Loading)
-        val recommendations = MutableStateFlow<LoadState>(LoadState.Loading)
         val state = ExplorationPageState(
             todayUpdatesState = today,
             onRetryTodayUpdates = {},
@@ -34,8 +32,6 @@ class ExplorationScreenTest {
                     state,
                     today.collectAsState().value,
                     followed.collectAsState().value,
-                    recommendations.collectAsState().value,
-                    hasRecommendations = false,
                 )
             }
         }
@@ -46,9 +42,6 @@ class ExplorationScreenTest {
         progress.assertIsDisplayed()
 
         runOnIdle { followed.value = FollowedSubjectsState.Error(LoadError.NetworkError) }
-        progress.assertIsDisplayed()
-
-        runOnIdle { recommendations.value = LoadState.NotLoading(true) }
         progress.assertDoesNotExist()
 
         runOnIdle { followed.value = FollowedSubjectsState.Loading }

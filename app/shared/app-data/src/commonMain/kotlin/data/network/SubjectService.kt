@@ -75,11 +75,13 @@ interface SubjectService {
 
     suspend fun getSubjectRecommendations(subjectId: Int, limit: Int): List<SubjectRecommendationDto>
 
-    suspend fun getSubjectRecommendations(
-        subjectId: Int,
-        relatedTags: List<String>,
+    suspend fun getSubjectRecommendationTags(subjectId: Int): List<String> = emptyList()
+
+    suspend fun searchSubjectRecommendations(
+        tags: List<String>,
         limit: Int,
-    ): List<SubjectRecommendationDto> = getSubjectRecommendations(subjectId, limit)
+        offset: Int,
+    ): RecommendationPage<SubjectRecommendationDto> = RecommendationPage(emptyList())
 
     fun subjectCollectionCountsFlow(): Flow<SubjectCollectionCounts>
 

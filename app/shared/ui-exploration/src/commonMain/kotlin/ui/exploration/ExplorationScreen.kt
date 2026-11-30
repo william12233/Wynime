@@ -34,6 +34,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -51,7 +52,6 @@ import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import androidx.paging.LoadState
 import androidx.paging.PagingData
 import androidx.paging.compose.collectAsLazyPagingItemsWithLifecycle
 import kotlinx.coroutines.flow.Flow
@@ -104,7 +104,6 @@ import com.wynime.app.ui.lang.exploration_settings
 import com.wynime.app.ui.lang.exploration_title
 import com.wynime.app.ui.lang.exploration_today_updates
 import com.wynime.app.ui.search.createTestPager
-import com.wynime.app.ui.search.rememberLoadErrorState
 import com.wynime.app.ui.user.SelfInfoUiState
 import com.wynime.app.ui.user.TestSelfInfoUiState
 import com.wynime.utils.analytics.Analytics
@@ -159,8 +158,12 @@ fun ExplorationScreen(
     }
     val todayUpdatesState by state.todayUpdatesState.collectAsState()
     val followedSubjectsState by state.followedSubjectsState.collectAsState()
-    val recommendationPager = state.recommendationPager.collectAsLazyPagingItemsWithLifecycle()
-    val recommendationPagerLoadError by recommendationPager.rememberLoadErrorState()
+    var showRecommendations by remember(state) { mutableStateOf(false) }
+    val recommendationPager = if (showRecommendations) {
+        state.recommendationPager.collectAsLazyPagingItemsWithLifecycle()
+    } else {
+        null
+    }
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = WynimeThemeDefaults.pageContentBackgroundColor,
@@ -171,8 +174,6 @@ fun ExplorationScreen(
                         state,
                         todayUpdatesState,
                         followedSubjectsState,
-                        recommendationPager.loadState.refresh,
-                        hasRecommendations = recommendationPager.itemCount > 0,
                     )
                 },
                 Modifier.fillMaxWidth(),
@@ -354,16 +355,18 @@ fun ExplorationScreen(
                             lazyListState = state.followedSubjectsLazyRowState,
                         )
                     }
-
-                    NavTitleHeader(
-                        title = { Text(stringResource(Lang.exploration_recommendations), softWrap = false) },
-                    )
                 }
             }
 
-            recommendationItems(
+            item(key = "recommendation_header", span = { GridItemSpan(maxLineSpan) }) {
+                LaunchedEffect(state) { showRecommendations = true }
+                NavTitleHeader(
+                    title = { Text(stringResource(Lang.exploration_recommendations), softWrap = false) },
+                )
+            }
+
+            if (recommendationPager != null) recommendationItems(
                 recommendationPager,
-                loadError = recommendationPagerLoadError,
                 onClick = { info ->
                     when (info) {
                         is RecommendedSubjectInfo -> {
@@ -389,12 +392,9 @@ internal fun ExplorationTitle(
     state: ExplorationPageState,
     todayUpdates: TodayUpdatesUiState,
     followedSubjects: FollowedSubjectsState,
-    recommendationsRefresh: LoadState,
-    hasRecommendations: Boolean,
 ) {
     val isLoading = todayUpdates is TodayUpdatesUiState.InitialLoading ||
-        followedSubjects is FollowedSubjectsState.Loading ||
-        (!hasRecommendations && recommendationsRefresh is LoadState.Loading)
+        followedSubjects is FollowedSubjectsState.Loading
     SideEffect {
         if (!isLoading) state.initialLoadCompleted = true
     }

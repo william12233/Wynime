@@ -3,7 +3,6 @@ package com.wynime.app.data.network
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
-import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.runBlocking
@@ -59,12 +58,16 @@ class BangumiApiProviderCalendarTest {
     }
 
     @Test
-    fun `trending request remains a bounded first page`() = runBlocking {
-        val requests = mutableListOf<Pair<HttpMethod, String>>()
+    fun `trending request uses the requested offset and preserves tags`() = runBlocking {
+        val requests = mutableListOf<Triple<String, String, String>>()
         val httpClient = HttpClient(MockEngine { request ->
-            requests += request.method to request.url.encodedPath
+            requests += Triple(
+                request.url.encodedPath,
+                request.url.parameters["limit"].orEmpty(),
+                request.url.parameters["offset"].orEmpty(),
+            )
             respond(
-                """{"data": [], "total": 1000}""",
+                """{"data":[{"subject":{"id":101,"tags":[{"name":"科幻"},"冒險"]}},{}],"total":100}""",
                 HttpStatusCode.OK,
                 headersOf("Content-Type", "application/json"),
             )
@@ -74,9 +77,11 @@ class BangumiApiProviderCalendarTest {
                 client = httpClient.asScopedHttpClient(),
                 tokenRepository = TokenRepository(MemoryDataStore(TokenSave.Initial)),
             )
-            provider.getTrendingSubjects(limit = 50, offset = 0)
+            val page = provider.getTrendingSubjects(limit = 12, offset = 24)
 
-            assertEquals(listOf(HttpMethod.Get to "/p1/trending/subjects"), requests)
+            assertEquals(listOf(Triple("/p1/trending/subjects", "12", "24")), requests)
+            assertEquals(2, page.receivedCount)
+            assertEquals(listOf("科幻", "冒險"), page.subjects.single().tags)
         } finally {
             httpClient.close()
         }

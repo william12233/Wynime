@@ -1,155 +1,176 @@
 package com.wynime.app.data.network
 
-import androidx.paging.Pager
 import androidx.paging.PagingData
-import androidx.paging.PagingSource
-import androidx.paging.PagingState
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.datetime.LocalDate
 import com.wynime.app.data.models.preference.NsfwMode
 import com.wynime.app.data.models.recommend.RecommendedItemInfo
 import com.wynime.app.data.models.recommend.RecommendedSubjectInfo
+import com.wynime.app.data.models.recommend.id
 import com.wynime.app.data.models.trending.TrendingSubjectInfo
-import com.wynime.app.data.repository.Repository
+import com.wynime.app.data.persistent.database.dao.SubjectCollectionDao
 import com.wynime.app.data.repository.RepositoryException
-import com.wynime.app.data.repository.RepositoryNetworkException
-import com.wynime.app.data.repository.runWrappingExceptionAsLoadResult
+import com.wynime.app.data.repository.subject.BangumiTrackingMetadataRepository
 import com.wynime.app.data.repository.user.SettingsRepository
+import com.wynime.app.data.repository.user.TokenRepository
+import com.wynime.datasources.api.topic.UnifiedCollectionType
+import com.wynime.datasources.bangumi.models.BangumiSubjectType
 import com.wynime.utils.coroutines.IO_
-import com.wynime.utils.logging.error
+import com.wynime.utils.logging.logger
+import com.wynime.utils.logging.warn
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import kotlinx.datetime.LocalDate
 import kotlin.coroutines.CoroutineContext
 import kotlin.math.ln
-import kotlin.time.Duration.Companion.seconds
 
 class RecommendationRepository(
-    private val dataSource: BangumiExploreDataSource,
     private val trendsRepository: TrendsRepository,
     private val settingsRepository: SettingsRepository,
+    private val calendarRepository: BangumiCalendarRepository,
+    private val tokenRepository: TokenRepository,
+    private val trackingMetadata: BangumiTrackingMetadataRepository,
+    private val subjectCollectionDao: SubjectCollectionDao,
     private val ioDispatcher: CoroutineContext = Dispatchers.IO_,
-    private val calendarRepository: BangumiCalendarRepository = BangumiCalendarRepository(dataSource),
-) : Repository() {
+) {
+    private val logger = logger<RecommendationRepository>()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun recommendedSubjectsPager(): Flow<PagingData<RecommendedItemInfo>> {
-        return Pager(defaultPagingConfig, initialKey = 0) {
-            BangumiRecommendationPagingSource()
-        }.flow
-    }
-
-    private inner class BangumiRecommendationPagingSource : PagingSource<Int, RecommendedItemInfo>() {
-        override fun getRefreshKey(state: PagingState<Int, RecommendedItemInfo>): Int? = state.anchorPosition
-
-        override suspend fun load(params: LoadParams<Int>): LoadResult<Int, RecommendedItemInfo> {
-            return runWrappingExceptionAsLoadResult {
-                val recommendations = withContext(ioDispatcher) { loadRecommendations() }
-                val data: List<RecommendedItemInfo> = recommendations.map { it.toRecommendedSubjectInfo() }
-
-                PagingSource.LoadResult.Page<Int, RecommendedItemInfo>(
-                    data = data,
-                    prevKey = null,
-                    nextKey = null,
-                )
-            }.also {
-                if (it is LoadResult.Error) {
-                    logger.error(it.throwable) {
-                        "Failed to load Bangumi recommendations (operation=trending plus local ranking)."
-                    }
+        val account = combine(tokenRepository.refreshToken, tokenRepository.session) { _, _ ->
+            trackingMetadata.accountKey()
+        }.distinctUntilChanged()
+        val nsfw = settingsRepository.uiSettings.flow.map { it.searchSettings.nsfwMode }.distinctUntilChanged()
+        return combine(account, nsfw, ::Pair).flatMapLatest { (accountKey, nsfwMode) ->
+            flow {
+                val preferences = try {
+                    withContext(ioDispatcher) { localPreferences(accountKey) }
+                } catch (e: Exception) {
+                    val failure = RepositoryException.wrapOrThrowCancellation(e)
+                    logger.warn(failure) { "Could not read cached Bangumi collection preferences" }
+                    RecommendationPreferences()
                 }
-            }
-        }
-    }
-
-    private suspend fun loadRecommendations(): List<BangumiRecommendationCandidate> = coroutineScope {
-        val trendingRequest = async { loadSource("trending") { trendsRepository.getTrendsInfo().subjects } }
-        val calendarRequest = async { loadSource("calendar") { calendarRepository.getCalendarDays().flatMap { it.items } } }
-        val preferencesRequest = async {
-            loadSource("collection preferences") {
-                withTimeoutOrNull(15.seconds) { dataSource.getCollectionPreferences() }
-                    ?: throw RepositoryNetworkException("Recommendation preferences timed out")
-            }
-        }
-        val trending = trendingRequest.await()
-        val calendar = calendarRequest.await()
-        if (trending.isFailure && calendar.isFailure) trending.getOrThrow()
-        val nsfwMode = settingsRepository.uiSettings.flow.first().searchSettings.nsfwMode
-        rankBangumiRecommendations(
-            candidates = mergeCandidates(trending.getOrDefault(emptyList()), calendar.getOrDefault(emptyList())),
-            preferences = preferencesRequest.await().getOrDefault(emptyList()),
-            nsfwMode = nsfwMode,
-            limit = RECOMMENDATION_LIMIT,
-        )
-    }
-
-    private suspend fun <T> loadSource(source: String, load: suspend () -> T): Result<T> =
-        try {
-            Result.success(load())
-        } catch (e: Exception) {
-            val failure = RepositoryException.wrapOrThrowCancellation(e)
-            logger.error(failure) { "Could not load $source for Bangumi recommendations" }
-            Result.failure(failure)
-        }
-
-    private fun mergeCandidates(
-        trending: List<TrendingSubjectInfo>,
-        calendar: List<BangumiCalendarEntry>,
-    ): List<BangumiRecommendationCandidate> {
-        val merged = LinkedHashMap<Int, BangumiRecommendationCandidate>()
-        trending.forEachIndexed { index, subject ->
-            merged[subject.bangumiId] = BangumiRecommendationCandidate(
-                id = subject.bangumiId,
-                name = subject.name,
-                nameCn = subject.nameCn,
-                imageLarge = subject.imageLarge,
-                nsfw = subject.nsfw,
-                score = subject.score,
-                scoreCount = subject.scoreCount,
-                rank = subject.rank,
-                tags = subject.tags,
-                airDate = subject.airDate,
-                trendingCount = subject.trendingCount,
-                sourceOrder = index,
-            )
-        }
-        calendar.forEach { entry ->
-            val existing = merged[entry.id]
-            if (existing == null) {
-                merged[entry.id] = BangumiRecommendationCandidate(
-                    id = entry.id,
-                    name = entry.name,
-                    nameCn = entry.nameCn,
-                    imageLarge = entry.imageLarge,
-                    nsfw = entry.nsfw,
-                    airDate = entry.airDate,
-                    sourceOrder = merged.size,
+                var calendar: List<RecommendedSubjectInfo>? = null
+                emitAll(
+                    recommendationPagingFlow<RecommendedItemInfo>(
+                        PAGE_SIZE,
+                        RECOMMENDATION_LIMIT,
+                        { it.id },
+                        { offset ->
+                            val page = trendsRepository.getRecommendationPage(offset)
+                            RecommendationPage(
+                                rank(page.items.mapIndexed { index, item -> item.toCandidate(index) }, preferences, nsfwMode),
+                                page.nextOffset?.takeIf { it < TRENDING_CANDIDATE_LIMIT },
+                            )
+                        },
+                        { offset ->
+                            val items = calendar ?: rank(
+                                calendarRepository.getCalendarDays()
+                                    .flatMap { it.items }
+                                    .filter { it.type == BangumiSubjectType.Anime.value }
+                                    .mapIndexed { index, item -> item.toCandidate(index) },
+                                preferences,
+                                nsfwMode,
+                            ).also { calendar = it }
+                            val end = minOf(offset + PAGE_SIZE, items.size)
+                            RecommendationPage(items.subList(offset, end), end.takeIf { it < items.size })
+                        },
+                    ),
                 )
-            } else if (existing.airDate == null && entry.airDate != null) {
-                merged[entry.id] = existing.copy(airDate = entry.airDate)
             }
         }
-        return merged.values.toList()
     }
 
-    private fun BangumiRecommendationCandidate.toRecommendedSubjectInfo(): RecommendedSubjectInfo {
-        return RecommendedSubjectInfo(
-            bangumiId = id,
-            nameCn = nameCn,
-            name = name,
-            imageLarge = imageLarge,
-            nsfw = nsfw,
-            score = score,
-            scoreCount = scoreCount,
-            airDate = airDate,
+    private suspend fun localPreferences(accountKey: String): RecommendationPreferences {
+        val ids = trackingMetadata.metadataFor(accountKey).asSequence()
+            .filter {
+                it.localDeletedAt == null &&
+                    (it.pendingType ?: it.lastSyncedType) != UnifiedCollectionType.NOT_COLLECTED.name
+            }
+            .sortedByDescending { maxOf(it.lastLocalModifiedAt, it.remoteUpdatedAt ?: 0L) }
+            .map { it.subjectId }
+            .toList()
+        if (ids.isEmpty()) return RecommendationPreferences()
+
+        val recent = subjectCollectionDao.listByIds(ids.take(PREFERENCE_TAG_LIMIT))
+        val collectedIds = ids.toMutableSet()
+        val preferredTags = mutableSetOf<String>()
+        for (entry in recent) {
+            if (entry.collectionType == UnifiedCollectionType.NOT_COLLECTED) {
+                collectedIds.remove(entry.subjectId)
+            } else {
+                preferredTags.addAll(entry.selfRatingInfo.tags)
+                entry.tags.mapTo(preferredTags) { it.name }
+            }
+        }
+        return RecommendationPreferences(
+            collectedIds = collectedIds,
+            tags = preferredTags.map(String::trim).filter(String::isNotEmpty).toSet(),
         )
     }
+
+    private fun rank(
+        candidates: List<BangumiRecommendationCandidate>,
+        preferences: RecommendationPreferences,
+        nsfwMode: NsfwMode,
+    ): List<RecommendedSubjectInfo> =
+        rankBangumiRecommendations(candidates, preferences, nsfwMode, RECOMMENDATION_LIMIT)
+            .map { candidate ->
+                RecommendedSubjectInfo(
+                    bangumiId = candidate.id,
+                    nameCn = candidate.nameCn,
+                    name = candidate.name,
+                    imageLarge = candidate.imageLarge,
+                    nsfw = candidate.nsfw,
+                    score = candidate.score,
+                    scoreCount = candidate.scoreCount,
+                    airDate = candidate.airDate,
+                )
+            }
+
+    private fun TrendingSubjectInfo.toCandidate(sourceOrder: Int) = BangumiRecommendationCandidate(
+        id = bangumiId,
+        name = name,
+        nameCn = nameCn,
+        imageLarge = imageLarge,
+        nsfw = nsfw,
+        score = score,
+        scoreCount = scoreCount,
+        rank = rank,
+        tags = tags,
+        airDate = airDate,
+        trendingCount = trendingCount,
+        sourceOrder = sourceOrder,
+    )
+
+    private fun BangumiCalendarEntry.toCandidate(sourceOrder: Int) = BangumiRecommendationCandidate(
+        id = id,
+        name = name,
+        nameCn = nameCn,
+        imageLarge = imageLarge,
+        nsfw = nsfw,
+        airDate = airDate,
+        sourceOrder = sourceOrder,
+    )
 
     private companion object {
+        const val PAGE_SIZE = 12
         const val RECOMMENDATION_LIMIT = 50
+        const val PREFERENCE_TAG_LIMIT = 100
+        const val TRENDING_CANDIDATE_LIMIT = 60
     }
 }
+
+internal data class RecommendationPreferences(
+    val collectedIds: Set<Int> = emptySet(),
+    val tags: Set<String> = emptySet(),
+)
 
 internal data class BangumiRecommendationCandidate(
     val id: Int,
@@ -168,30 +189,23 @@ internal data class BangumiRecommendationCandidate(
 
 internal fun rankBangumiRecommendations(
     candidates: List<BangumiRecommendationCandidate>,
-    preferences: List<BangumiCollectionPreference>,
+    preferences: RecommendationPreferences,
     nsfwMode: NsfwMode,
     limit: Int,
 ): List<BangumiRecommendationCandidate> {
-    val preferenceById = preferences.associateBy { it.subjectId }
-    val preferredTags = preferences
-        .flatMap { it.tags + it.subjectTags }
-        .map(String::trim)
-        .filter(String::isNotEmpty)
-        .toSet()
-
     return candidates
         .asSequence()
         .filter { nsfwMode != NsfwMode.HIDE || !it.nsfw }
-        .filterNot { preferenceById.containsKey(it.id) }
+        .filterNot { it.id in preferences.collectedIds }
         .distinctBy { it.id }
         .map { candidate ->
-            val tagOverlap = candidate.tags.count { it in preferredTags }
+            val tagOverlap = candidate.tags.count { it in preferences.tags }
             val airingBonus = if (candidate.airDate != null) 4.0 else 0.0
             val ratingBonus = candidate.score.coerceIn(0.0, 10.0) * 2.0
             val ratingConfidence = ln((candidate.scoreCount + 1).toDouble()).coerceAtMost(8.0)
             val rankBonus = if (candidate.rank > 0) 2.0 / candidate.rank.coerceAtLeast(1) else 0.0
             val trendingBonus = ln((candidate.trendingCount + 1).toDouble())
-            val personalizationBonus = tagOverlap * 5.0 + preferenceById[candidate.id]?.score.orZero() * 0.2
+            val personalizationBonus = tagOverlap * 5.0
             ScoredBangumiRecommendation(
                 candidate = candidate,
                 score = ratingBonus + ratingConfidence + rankBonus + trendingBonus + airingBonus + personalizationBonus,
@@ -211,10 +225,3 @@ private data class ScoredBangumiRecommendation(
     val candidate: BangumiRecommendationCandidate,
     val score: Double,
 )
-
-private fun Int?.orZero(): Int = this ?: 0
-
-private fun throwIfCancellation(throwable: Throwable) {
-    if (throwable is kotlinx.coroutines.CancellationException) throw throwable
-    RepositoryException.wrapOrThrowCancellation(throwable)
-}

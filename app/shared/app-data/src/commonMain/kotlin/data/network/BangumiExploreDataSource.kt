@@ -8,13 +8,12 @@ interface BangumiExploreDataSource {
     suspend fun getCalendarDays(): List<BangumiCalendarDay>
 
     suspend fun getEpisodes(subjectId: Int): List<BangumiExploreEpisode>
-
-    suspend fun getCollectionPreferences(): List<BangumiCollectionPreference>
 }
 
 data class BangumiTrendingPage(
     val subjects: List<BangumiExploreSubject>,
     val total: Int,
+    val receivedCount: Int = subjects.size,
 )
 
 data class BangumiCalendarDay(
@@ -55,13 +54,4 @@ data class BangumiExploreEpisode(
     val sort: String,
     val ep: String?,
     val airDate: LocalDate?,
-)
-
-data class BangumiCollectionPreference(
-    val subjectId: Int,
-    val collectionType: Int,
-    val tags: List<String>,
-    val subjectTags: List<String>,
-    val score: Int,
-    val nsfw: Boolean,
 )

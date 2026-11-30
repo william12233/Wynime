@@ -1,7 +1,6 @@
 package com.wynime.app.ui.exploration
 
 import androidx.compose.runtime.Stable
-import androidx.paging.cachedIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -101,7 +100,7 @@ open class ExplorationPageViewModel(private val koin: Koin = GlobalKoin) : Abstr
             .restartable(followedSubjectsRestarter)
             .stateIn(backgroundScope, SharingStarted.Eagerly, FollowedSubjectsState.Loading),
         onRetryFollowedSubjects = followedSubjectsRestarter::restart,
-        recommendationPager = recommendationRepository.recommendedSubjectsPager().cachedIn(backgroundScope),
+        recommendationPager = recommendationRepository.recommendedSubjectsPager(),
         horizontalScrollTipFlow = horizontalScrollTipFlow,
         onSetDisableHorizontalScrollTip = {
             backgroundScope.launch {

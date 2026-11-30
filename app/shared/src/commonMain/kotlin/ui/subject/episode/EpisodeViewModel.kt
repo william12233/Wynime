@@ -29,7 +29,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -52,7 +51,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import com.wynime.app.data.models.comment.CommentReportTargetType
 import com.wynime.app.data.models.episode.displayName
 import com.wynime.app.data.models.episode.nameOrNameCn
@@ -67,7 +65,6 @@ import com.wynime.app.data.models.subject.nameOrNameCn
 import com.wynime.app.data.models.player.playProgressByEpisodeId
 import com.wynime.app.data.network.WynimeCommentReportService
 import com.wynime.app.data.repository.RepositoryException
-import com.wynime.app.data.repository.RepositoryNetworkException
 import com.wynime.app.data.repository.RepositoryServiceUnavailableException
 import com.wynime.app.data.repository.episode.EpisodeCatalogRepository
 import com.wynime.app.data.repository.episode.EpisodeCollectionRepository
@@ -146,7 +143,6 @@ import com.wynime.app.ui.subject.details.state.SubjectDetailsStateFactory
 import com.wynime.app.ui.subject.details.state.SubjectDetailsStateLoader
 import com.wynime.app.ui.subject.episode.details.EpisodeCarouselState
 import com.wynime.app.ui.subject.episode.details.EpisodeDetailsState
-import com.wynime.app.ui.subject.episode.details.EpisodeRecommendationsState
 import com.wynime.app.ui.subject.episode.statistics.VideoStatistics
 import com.wynime.app.ui.subject.episode.statistics.VideoStatisticsCollector
 import com.wynime.app.ui.subject.episode.video.PlayerSkipOpEdState
@@ -490,33 +486,6 @@ open class EpisodeViewModel(
 
     private val selfInfoFlow = SelfInfoStateProducer(koin = getKoin()).flow
 
-    private val recommendationRestarter = FlowRestarter()
-    private val recommendations = MutableStateFlow(EpisodeRecommendationsState())
-
-    @OptIn(UnsafeEpisodeSessionApi::class)
-    private suspend fun loadRecommendations() {
-        remoteSubject.map { it?.subjectInfo?.takeIf { info -> info.tags.isNotEmpty() } }
-            .distinctUntilChangedBy { it?.tags }
-            .restartable(recommendationRestarter)
-            .collectLatest { subject ->
-                val previous = recommendations.value.items
-                recommendations.value = EpisodeRecommendationsState(items = previous)
-                try {
-                    val items = withTimeoutOrNull(15.seconds) {
-                        if (subject == null) getSubjectRecommendations(subjectId) else getSubjectRecommendations(subject)
-                    } ?: throw RepositoryNetworkException("Episode recommendations timed out")
-                    recommendations.value = EpisodeRecommendationsState(items = items.ifEmpty { previous }, isLoading = false)
-                } catch (e: Exception) {
-                    val failure = RepositoryException.wrapOrThrowCancellation(e)
-                    recommendations.value = EpisodeRecommendationsState(
-                        items = previous,
-                        isLoading = false,
-                        error = LoadError.fromException(failure),
-                    )
-                }
-            }
-    }
-
     @OptIn(UnsafeEpisodeSessionApi::class)
     val episodeDetailsState: EpisodeDetailsState = run {
         EpisodeDetailsState(
@@ -530,9 +499,10 @@ open class EpisodeViewModel(
                 }
                     .produceState(null),
             ),
-            recommendations = recommendations.produceState(),
+            recommendations = getSubjectRecommendations(subjectId) {
+                remoteSubject.value?.subjectInfo?.tags.orEmpty().map { it.name }
+            },
             subjectDetailsStateLoader = SubjectDetailsStateLoader(subjectDetailsStateFactory, backgroundScope),
-            onRetryRecommendations = recommendationRestarter::restart,
             episodeCatalogStatus = episodeCatalogStatus,
             onRetryEpisodeCatalog = ::retryEpisodeCatalog,
         )
@@ -1099,7 +1069,6 @@ open class EpisodeViewModel(
 
     init {
         refreshEpisodeCatalog()
-        launchInBackground { loadRecommendations() }
         backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
             var isInitialSession = true
             fetchPlayState.episodeSessionFlow.collect { session ->

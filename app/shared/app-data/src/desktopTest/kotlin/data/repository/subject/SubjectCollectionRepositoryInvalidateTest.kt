@@ -163,7 +163,7 @@ class SubjectCollectionRepositoryInvalidateTest {
             patchedSubjectIds += subjectId
         }
 
-        override suspend fun getSubjectRecommendations(subjectId: Int, limit: Int): List<SubjectRecommendationDto> =
+        override suspend fun getSubjectRecommendationRelations(subjectId: Int): List<SubjectRecommendationDto> =
             throw UnsupportedOperationException()
 
         override fun subjectCollectionCountsFlow(): Flow<SubjectCollectionCounts> =

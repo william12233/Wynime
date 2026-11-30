@@ -73,14 +73,19 @@ interface SubjectService {
         throw RepositoryRequestError("Subject collection deletion is not available")
     }
 
-    suspend fun getSubjectRecommendations(subjectId: Int, limit: Int): List<SubjectRecommendationDto>
+    suspend fun getSubjectRecommendationRelations(subjectId: Int): List<SubjectRecommendationDto>
 
-    suspend fun getSubjectRecommendationTags(subjectId: Int): List<String> = emptyList()
+    suspend fun getSubjectRecommendationMetadata(subjectId: Int): SubjectRecommendationMetadata? = null
 
     suspend fun searchSubjectRecommendations(
         tags: List<String>,
         limit: Int,
         offset: Int,
+    ): RecommendationPage<SubjectRecommendationDto> = RecommendationPage(emptyList())
+
+    suspend fun browseSubjectRecommendations(
+        tag: String,
+        page: Int,
     ): RecommendationPage<SubjectRecommendationDto> = RecommendationPage(emptyList())
 
     fun subjectCollectionCountsFlow(): Flow<SubjectCollectionCounts>
@@ -89,6 +94,12 @@ interface SubjectService {
 
     suspend fun getBangumiFullSyncState(): BangumiSyncState?
 }
+
+data class SubjectRecommendationMetadata(
+    val name: String,
+    val nameCn: String,
+    val tags: List<String>,
+)
 
 data class SubjectCollectionPage(
     val items: List<SubjectCollectionDto>,

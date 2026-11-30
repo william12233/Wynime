@@ -535,7 +535,7 @@ class BangumiTrackingSyncRepositoryTest {
             api.removeRemote(subjectId)
         }
 
-        override suspend fun getSubjectRecommendations(subjectId: Int, limit: Int): List<SubjectRecommendationDto> =
+        override suspend fun getSubjectRecommendationRelations(subjectId: Int): List<SubjectRecommendationDto> =
             error("not needed")
 
         override fun subjectCollectionCountsFlow(): Flow<SubjectCollectionCounts> = error("not needed")

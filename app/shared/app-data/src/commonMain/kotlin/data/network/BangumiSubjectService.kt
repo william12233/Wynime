@@ -32,6 +32,7 @@ import com.wynime.app.data.repository.RepositoryAuthorizationException
 import com.wynime.app.data.repository.RepositoryException
 import com.wynime.app.data.repository.RepositoryRateLimitedException
 import com.wynime.app.data.repository.RepositoryRequestError
+import com.wynime.app.data.repository.RepositoryServiceUnavailableException
 import com.wynime.utils.platform.currentTimeMillis
 import com.wynime.models.CollectionTypeDto
 import com.wynime.models.EpisodeCollectionDto
@@ -301,9 +302,8 @@ class BangumiSubjectService(
         return RepositoryException.wrapOrThrowCancellation(throwable)
     }
 
-    override suspend fun getSubjectRecommendations(
+    override suspend fun getSubjectRecommendationRelations(
         subjectId: Int,
-        limit: Int,
     ): List<SubjectRecommendationDto> = withContext(ioDispatcher) {
         val relations = try {
             bangumiApi.request(useAccessToken = false) { getRelatedSubjectsBySubjectId(subjectId) }
@@ -312,19 +312,19 @@ class BangumiSubjectService(
             throw e
         }
         relations.filter { it.type == BangumiSubjectType.Anime.value }
-            .sortedByDescending { it.relation.isSequelRelation() }
-            .take(limit)
             .map { it.toWynimeRecommendation() }
     }
 
-    override suspend fun getSubjectRecommendationTags(subjectId: Int): List<String> = withContext(ioDispatcher) {
+    override suspend fun getSubjectRecommendationMetadata(
+        subjectId: Int,
+    ): SubjectRecommendationMetadata? = withContext(ioDispatcher) {
         val subject = try {
             bangumiApi.request(useAccessToken = false) { getSubjectById(subjectId) }
         } catch (e: ResponseException) {
-            if (e.response.status == HttpStatusCode.NotFound) return@withContext emptyList()
+            if (e.response.status == HttpStatusCode.NotFound) return@withContext null
             throw e
         }
-        subject.tags.map { it.name }
+        SubjectRecommendationMetadata(subject.name, subject.nameCn, subject.tags.map { it.name })
     }
 
     override suspend fun searchSubjectRecommendations(
@@ -347,13 +347,22 @@ class BangumiSubjectService(
                 ),
             )
         }
-        val items = response.data.orEmpty()
+        val items = response.data ?: throw RepositoryServiceUnavailableException(
+            "Bangumi tag search returned no results field",
+        )
         val end = offset + items.size
         val hasMore = items.isNotEmpty() && (response.total?.let { end < it } ?: (items.size == limit))
         RecommendationPage(
-            items.map { it.toWynimeRecommendation() },
+            items.map { it.toWynimeRecommendation().copy(desc1 = tags.joinToString(" · ")) },
             nextOffset = end.takeIf { hasMore },
         )
+    }
+
+    override suspend fun browseSubjectRecommendations(
+        tag: String,
+        page: Int,
+    ): RecommendationPage<SubjectRecommendationDto> = withContext(ioDispatcher) {
+        bangumiApi.browseAnimeByTag(tag, page)
     }
 
     override fun subjectCollectionCountsFlow(): Flow<SubjectCollectionCounts> = flow {
@@ -822,7 +831,5 @@ private fun com.wynime.datasources.bangumi.models.BangumiSearchSubjects200Respon
     subjectId = id.toLong(),
     uri = null,
 )
-
-private fun String.isSequelRelation(): Boolean = trim().lowercase() in setOf("续集", "續集", "sequel")
 
 private typealias BangumiSubjectRelation = BangumiV0SubjectRelation

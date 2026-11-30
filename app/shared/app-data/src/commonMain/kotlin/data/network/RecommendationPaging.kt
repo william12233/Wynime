@@ -128,7 +128,7 @@ private class RecommendationPagingSource<T : Any>(
         }
 
         val failure = sources.firstNotNullOfOrNull { it.failure }
-        if (batch.isEmpty() && failure != null && (!receivedResponse || delivered.isNotEmpty())) {
+        if (batch.isEmpty() && failure != null && (sources.size == 1 || !receivedResponse || delivered.isNotEmpty())) {
             retrying = true
             return LoadResult.Error(failure)
         }

@@ -7,6 +7,7 @@ import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.parameter
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.appendPathSegments
 import io.ktor.http.isSuccess
 import kotlinx.datetime.LocalDate
 import kotlinx.coroutines.flow.first
@@ -18,6 +19,8 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import com.wynime.app.data.repository.RepositoryRateLimitedException
+import com.wynime.app.data.repository.RepositoryServiceUnavailableException
 import com.wynime.app.data.repository.user.AccessTokenSession
 import com.wynime.app.data.repository.user.TokenRepository
 import com.wynime.datasources.bangumi.apis.DefaultApi
@@ -25,6 +28,7 @@ import com.wynime.datasources.bangumi.infrastructure.HttpResponse
 import com.wynime.datasources.bangumi.models.BangumiUser
 import com.wynime.datasources.bangumi.next.apis.EpisodeBangumiNextApi
 import com.wynime.datasources.bangumi.next.apis.SubjectBangumiNextApi
+import com.wynime.models.SubjectRecommendationDto
 import com.wynime.datasources.bangumi.next.infrastructure.HttpResponse as NextHttpResponse
 import com.wynime.utils.ktor.ScopedHttpClient
 import com.wynime.utils.ktor.UnsafeScopedHttpClientApi
@@ -128,6 +132,25 @@ class BangumiApiProvider(
                 airDate = episode.airdate.toLocalDateOrNull(),
             )
         }
+    }
+
+    internal suspend fun browseAnimeByTag(
+        tag: String,
+        page: Int,
+    ): RecommendationPage<SubjectRecommendationDto> = withHttpClient { httpClient ->
+        val response = httpClient.get("https://bgm.tv") {
+            expectSuccess = false
+            url { appendPathSegments("anime", "tag", tag, encodeSlash = true) }
+            parameter("sort", "collects")
+            parameter("page", page)
+        }
+        if (response.status == HttpStatusCode.TooManyRequests) {
+            throw RepositoryRateLimitedException("Bangumi tag page returned HTTP 429")
+        }
+        if (!response.status.isSuccess()) {
+            throw RepositoryServiceUnavailableException("Bangumi tag page returned HTTP ${response.status.value}")
+        }
+        parseBangumiTagPage(response.bodyAsText(), tag, page)
     }
 
     private suspend fun <T> withApi(useAccessToken: Boolean, block: suspend DefaultApi.() -> T): T {

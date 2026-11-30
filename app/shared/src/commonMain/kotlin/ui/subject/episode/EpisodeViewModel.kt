@@ -500,7 +500,7 @@ open class EpisodeViewModel(
                     .produceState(null),
             ),
             recommendations = getSubjectRecommendations(subjectId) {
-                remoteSubject.value?.subjectInfo?.tags.orEmpty().map { it.name }
+                remoteSubject.value
             },
             subjectDetailsStateLoader = SubjectDetailsStateLoader(subjectDetailsStateFactory, backgroundScope),
             episodeCatalogStatus = episodeCatalogStatus,

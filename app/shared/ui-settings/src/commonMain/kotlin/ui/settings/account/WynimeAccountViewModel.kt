@@ -9,7 +9,7 @@ import com.wynime.app.domain.session.AccountSessionManager
 import com.wynime.app.domain.session.GoogleAccountConfig
 import com.wynime.app.domain.session.auth.OAuthCallbackRegistry
 import com.wynime.app.ui.foundation.AbstractViewModel
-import com.wynime.app.domain.session.AccountDeviceInfoInfo
+import com.wynime.app.domain.session.AccountDeviceInfo
 import com.wynime.utils.platform.Uuid
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject

@@ -32,6 +32,7 @@ data class MatureCoverTransform(
 }
 
 /** 首頁、分類、搜尋與收藏共用的作品卡片資料。 */
+@Serializable
 data class MatureSubjectCard(
     val ref: MatureSubjectRef,
     val title: String,
@@ -48,6 +49,10 @@ data class MatureHomeSection(
     val id: String,
     val title: String,
     val subjects: List<MatureSubjectCard>,
+    val pageSize: Int = subjects.size.coerceAtLeast(1),
+    val categoryId: String? = null,
+    val nextCursor: String? = null,
+    val failed: Boolean = false,
 )
 
 data class MatureCategory(
@@ -131,6 +136,8 @@ data class MatureChannel(
 data class MatureSubjectDetail(
     val card: MatureSubjectCard,
     val channels: List<MatureChannel>,
+    val description: String? = null,
+    val tags: List<String> = emptyList(),
 )
 
 enum class MatureMediaFormat {

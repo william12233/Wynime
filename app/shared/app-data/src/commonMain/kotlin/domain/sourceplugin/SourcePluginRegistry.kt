@@ -40,10 +40,8 @@ class SourcePluginRegistry(
     private val loader: SourcePluginLoader,
     private val contextFactory: SourcePluginContextFactory,
     private val appMode: StateFlow<AppMode> = MutableStateFlow(AppMode.General),
-    builtInPlugins: List<SourcePlugin> = emptyList(),
 ) : AutoCloseable {
-    private val builtInById: Map<String, SourcePlugin> =
-        builtInPlugins.associateBy { it.metadata.id }
+    val currentMode get() = appMode.value
     private data class RuntimePlugin(
         val installed: InstalledSourcePlugin,
         val loaded: LoadedSourcePlugin,
@@ -86,7 +84,7 @@ class SourcePluginRegistry(
                 val next = linkedMapOf<String, RuntimePlugin>()
                 val states = installedPlugins.map { installed ->
                     when {
-                        installed.manifest.pluginApiVersion != SOURCE_PLUGIN_API_VERSION -> SourcePluginRuntimeState(
+                        installed.manifest.pluginApiVersion !in SUPPORTED_SOURCE_PLUGIN_APIS -> SourcePluginRuntimeState(
                             installed,
                             errorMessage = "來源外掛 API ${installed.manifest.pluginApiVersion} 與此版本不相容，請安裝 API $SOURCE_PLUGIN_API_VERSION 套件",
                         )
@@ -120,6 +118,7 @@ class SourcePluginRegistry(
     }
 
     suspend fun install(entry: SourcePluginIndexEntry): InstalledSourcePlugin {
+        require(isPluginVisibleInMode(entry.mature, currentMode))
         val validate: suspend (InstalledSourcePlugin) -> Unit = { candidate ->
             val loadedCandidate = loadUnregistered(candidate)
             try {
@@ -133,12 +132,32 @@ class SourcePluginRegistry(
         return installed
     }
 
+    suspend fun installPreview(bytes: ByteArray) {
+        require(currentMode == AppMode.Mature)
+        installer.installBundled(PreviewCatalog.manifest, { bytes }) { candidate ->
+            val loaded = loadUnregistered(candidate)
+            try {
+                validateRuntimeContract(loaded.plugin, candidate)
+            } finally {
+                loaded.close()
+            }
+        }
+        loadInstalled()
+    }
+
+    private suspend fun requireVisible(id: String) {
+        val plugin = installedRepository.snapshot().plugins.single { it.id == id }
+        require(isPluginVisibleInMode(plugin.manifest.mature, currentMode))
+    }
+
     suspend fun setEnabled(pluginId: String, enabled: Boolean) {
+        requireVisible(pluginId)
         installedRepository.setEnabled(pluginId, enabled)
         loadInstalled()
     }
 
     suspend fun uninstall(pluginId: String) {
+        requireVisible(pluginId)
         installer.uninstall(pluginId)
         loadInstalled()
     }
@@ -150,17 +169,14 @@ class SourcePluginRegistry(
     }
 
     fun plugin(pluginId: String): SourcePlugin? =
-        loaded.value[pluginId]?.loaded?.plugin ?: builtInById[pluginId]
+        loaded.value[pluginId]?.loaded?.plugin
 
     /** 已載入且符合 mature 標記的插件 ID，依安裝順序。 */
     fun loadedPluginIds(mature: Boolean): List<String> {
         val installedIds = loaded.value.values
             .filter { it.installed.manifest.mature == mature }
             .map { it.installed.id }
-        val builtInIds = builtInById.values
-            .filter { it.metadata.mature == mature && it.metadata.id !in installedIds }
-            .map { it.metadata.id }
-        return installedIds + builtInIds
+        return installedIds
     }
 
     override fun close() {
@@ -173,7 +189,7 @@ class SourcePluginRegistry(
     }
 
     private fun loadUnregistered(installed: InstalledSourcePlugin): LoadedSourcePlugin {
-        check(installed.manifest.pluginApiVersion == SOURCE_PLUGIN_API_VERSION) {
+        check(installed.manifest.pluginApiVersion in SUPPORTED_SOURCE_PLUGIN_APIS) {
             "Incompatible source plugin API ${installed.manifest.pluginApiVersion}"
         }
         val context: SourcePluginContext = contextFactory.create(installed.id)
@@ -184,6 +200,7 @@ class SourcePluginRegistry(
         )
         return try {
             loadedPlugin.also { loaded ->
+                check(loaded.plugin.metadata.mature == installed.manifest.mature)
                 check(loaded.plugin.metadata.id == installed.id) {
                     "Plugin metadata id ${loaded.plugin.metadata.id} does not match ${installed.id}"
                 }
@@ -194,7 +211,7 @@ class SourcePluginRegistry(
                     "Plugin metadata API ${loaded.plugin.metadata.pluginApiVersion} does not match " +
                         "manifest API ${installed.manifest.pluginApiVersion}"
                 }
-                check(loaded.plugin.metadata.pluginApiVersion == SOURCE_PLUGIN_API_VERSION) {
+                check(loaded.plugin.metadata.pluginApiVersion in SUPPORTED_SOURCE_PLUGIN_APIS) {
                     "Plugin ${installed.id} requires unsupported plugin API " +
                         loaded.plugin.metadata.pluginApiVersion
                 }

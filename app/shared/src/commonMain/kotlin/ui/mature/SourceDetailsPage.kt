@@ -7,11 +7,9 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -27,37 +25,42 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import com.wynime.app.domain.mature.MatureBrowseProvider
 import com.wynime.app.domain.mature.MatureChannel
 import com.wynime.app.domain.mature.MatureEpisode
 import com.wynime.app.domain.mature.MatureLibraryRepository
 import com.wynime.app.domain.mature.MatureSubjectCard
 import com.wynime.app.domain.mature.MatureSubjectDetail
+import com.wynime.app.domain.mature.SourceDownload
+import com.wynime.app.domain.mature.SourceDownloads
+import com.wynime.app.platform.LocalContext
 import com.wynime.app.ui.foundation.AbstractViewModel
-import com.wynime.app.ui.foundation.AsyncImage
-import com.wynime.app.ui.foundation.layout.WynimeWindowInsets
 import com.wynime.app.ui.foundation.launchInBackground
+import com.wynime.app.ui.foundation.layout.WynimeWindowInsets
+import com.wynime.app.ui.foundation.layout.currentWindowAdaptiveInfo1
+import com.wynime.app.ui.foundation.layout.isWidthAtLeastMedium
 import com.wynime.app.ui.lang.Lang
 import com.wynime.app.ui.lang.mature_detail_favorite
 import com.wynime.app.ui.lang.mature_detail_favorited
 import com.wynime.app.ui.lang.mature_detail_load_failed
 import com.wynime.app.ui.lang.mature_detail_no_episodes
+import com.wynime.app.ui.subject.details.components.SubjectDetailsHeaderCompact
+import com.wynime.app.ui.subject.details.components.SubjectDetailsHeaderWide
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.jetbrains.compose.resources.stringResource
 import org.koin.mp.KoinPlatform
 
@@ -76,6 +79,8 @@ class MatureDetailViewModel(
     private val browseProvider: MatureBrowseProvider = KoinPlatform.getKoin().get(),
     private val libraryRepository: MatureLibraryRepository = KoinPlatform.getKoin().get(),
 ) : AbstractViewModel() {
+    val downloads = KoinPlatform.getKoin().get<SourceDownloads>()
+    val history = libraryRepository.history
     private val _isFavorite = MutableStateFlow(false)
     val isFavorite: StateFlow<Boolean> = _isFavorite.asStateFlow()
 
@@ -111,7 +116,7 @@ class MatureDetailViewModel(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun MatureDetailScreen(
+fun SourceDetailsPage(
     viewModel: MatureDetailViewModel,
     onNavigateBack: () -> Unit,
     onClickEpisode: (channel: MatureChannel, episode: MatureEpisode) -> Unit,
@@ -119,9 +124,14 @@ fun MatureDetailScreen(
     windowInsets: WindowInsets = WynimeWindowInsets.forPageContent(),
 ) {
     val card = viewModel.card
+    val context = LocalContext.current
+    val history by viewModel.history.collectAsStateWithLifecycle(emptyList())
+    val last = history.firstOrNull { it.ref == card.ref }
+    val transfers by viewModel.downloads.transfers.collectAsStateWithLifecycle(emptyList())
+    val queued = transfers.map { Triple(it.item.card.ref, it.item.channel, it.item.episode) }.toSet()
     val isFavorite by viewModel.isFavorite.collectAsStateWithLifecycle()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    var selectedChannelId by androidx.compose.runtime.remember { mutableStateOf<String?>(null) }
+    var selectedChannelId by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
         modifier = modifier,
@@ -142,60 +152,25 @@ fun MatureDetailScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Surface(
-                    modifier = Modifier.width(140.dp).aspectRatio(3f / 4f),
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                ) {
-                    Box(Modifier.fillMaxSize()) {
-                        val coverUrl = state.detail?.card?.coverUrl ?: card.coverUrl
-                        if (coverUrl != null) {
-                            AsyncImage(
-                                model = coverUrl,
-                                contentDescription = card.title,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop,
-                            )
-                        }
-                    }
+            val subject = state.detail?.card ?: card
+            val title: @Composable () -> Unit = { Text(subject.title) }
+            val cover: @Composable () -> Unit = { SourceCover(subject) }
+            val favorite: @Composable () -> Unit = {
+                OutlinedButton(onClick = viewModel::toggleFavorite, modifier = Modifier.testTag("mature_detail_favorite_button")) {
+                    Icon(if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null)
+                    Text(stringResource(if (isFavorite) Lang.mature_detail_favorited else Lang.mature_detail_favorite))
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        state.detail?.card?.title ?: card.title,
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                    card.episodeText?.let { episodeText ->
-                        Text(
-                            episodeText,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (isFavorite) {
-                        OutlinedButton(
-                            onClick = viewModel::toggleFavorite,
-                            modifier = Modifier.testTag("mature_detail_favorite_button"),
-                        ) {
-                            Icon(Icons.Rounded.Favorite, null)
-                            Text(
-                                stringResource(Lang.mature_detail_favorited),
-                                modifier = Modifier.padding(start = 8.dp),
-                            )
-                        }
-                    } else {
-                        Button(
-                            onClick = viewModel::toggleFavorite,
-                            modifier = Modifier.testTag("mature_detail_favorite_button"),
-                        ) {
-                            Icon(Icons.Rounded.FavoriteBorder, null)
-                            Text(
-                                stringResource(Lang.mature_detail_favorite),
-                                modifier = Modifier.padding(start = 8.dp),
-                            )
-                        }
-                    }
-                }
+            }
+            val info: @Composable () -> Unit = { Text(subject.episodeText ?: subject.ref.pluginId) }
+            val tags = state.detail?.tags.orEmpty().joinToString(" · ")
+            if (currentWindowAdaptiveInfo1().isWidthAtLeastMedium) {
+                SubjectDetailsHeaderWide(
+                    subject.coverUrl, title, { Text(tags) }, info, favorite, {}, {}, {}, cover = cover,
+                )
+            } else {
+                SubjectDetailsHeaderCompact(
+                    subject.coverUrl, title, title, { Text(tags) }, info, favorite, {}, {}, {}, cover = cover,
+                )
             }
 
             when {
@@ -218,6 +193,7 @@ fun MatureDetailScreen(
                 }
 
                 else -> {
+                    state.detail?.description?.takeIf { it.isNotBlank() }?.let { Text(it) }
                     val channels = state.detail?.channels.orEmpty()
                     val selectedChannel = channels.firstOrNull { it.id == selectedChannelId }
                         ?: channels.firstOrNull()
@@ -242,17 +218,52 @@ fun MatureDetailScreen(
                             modifier = Modifier.testTag("mature_detail_no_episodes"),
                         )
                     } else {
+                        var selecting by remember(selectedChannel.id) { mutableStateOf(false) }
+                        var reversed by remember { mutableStateOf(false) }
+                        var chosen by remember(selectedChannel.id) { mutableStateOf(emptySet<String>()) }
+                        fun download(ep: MatureEpisode) = SourceDownload(
+                            state.detail?.card ?: card, selectedChannel.id, ep.id, ep.name,
+                        )
+                        fun queuedEpisode(ep: MatureEpisode) = Triple(card.ref, selectedChannel.id, ep.id) in queued
+                        val resume = episodes.firstOrNull { it.id == last?.episodeId }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { onClickEpisode(selectedChannel, resume ?: episodes.first()) }) {
+                                Text(if (resume == null) "開始播放" else "繼續播放 · ${resume.name}")
+                            }
+                            OutlinedButton(onClick = { reversed = !reversed }) { Text(if (reversed) "正序" else "倒序") }
+                            OutlinedButton(onClick = { selecting = !selecting }) { Text(if (selecting) "取消" else "下載") }
+                        }
+                        if (selecting) {
+                            val available = episodes.filterNot { queuedEpisode(it) }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { chosen = available.map { it.id }.toSet() }) { Text("全選") }
+                                Button(enabled = chosen.isNotEmpty(), onClick = {
+                                    available.filter { it.id in chosen }.forEach { supportTransfer(context, viewModel.downloads.enqueue(download(it))) }
+                                    selecting = false
+                                    chosen = emptySet()
+                                }) { Text("下載所選 (${chosen.size})") }
+                            }
+                        }
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.testTag("mature_episode_list"),
                         ) {
-                            episodes.forEach { episode ->
+                            (if (reversed) episodes.asReversed() else episodes).forEach { episode ->
                                 OutlinedButton(
-                                    onClick = { onClickEpisode(selectedChannel, episode) },
+                                    enabled = !selecting || !queuedEpisode(episode),
+                                    onClick = {
+                                        if (!selecting) onClickEpisode(selectedChannel, episode)
+                                        else chosen = if (episode.id in chosen) chosen - episode.id else chosen + episode.id
+                                    },
                                     modifier = Modifier.testTag("mature_episode_${episode.id}"),
                                 ) {
-                                    Text(episode.name)
+                                    Text(episode.name + when {
+                                        selecting && episode.id in chosen -> " ✓"
+                                        queuedEpisode(episode) -> " ↓"
+                                        episode.id == last?.episodeId -> " ▶"
+                                        else -> ""
+                                    })
                                 }
                             }
                         }

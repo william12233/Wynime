@@ -5,6 +5,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -46,6 +47,7 @@ fun SubjectDownloadGroupCard(
     modifier: Modifier = Modifier,
 
     showChevron: Boolean = true,
+    cover: (@Composable (SubjectDownloadGroup) -> Unit)? = null,
 
     shape: Shape = MaterialTheme.shapes.large,
 ) {
@@ -76,7 +78,9 @@ fun SubjectDownloadGroupCard(
                 )
             }
 
-            AsyncImage(
+            if (cover != null) {
+                Box(Modifier.width(44.dp).height(59.dp).clip(MaterialTheme.shapes.small)) { cover(group) }
+            } else AsyncImage(
                 group.imageUrl,
                 contentDescription = null,
                 modifier = Modifier

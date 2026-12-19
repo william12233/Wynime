@@ -16,7 +16,7 @@ object SourcePluginCompatibilityResolver {
         if (platform !in manifest.platforms) {
             return SourcePluginCompatibilityResult(false, "Plugin does not support platform $platform")
         }
-        if (manifest.pluginApiVersion != SOURCE_PLUGIN_API_VERSION) {
+        if (manifest.pluginApiVersion !in SUPPORTED_SOURCE_PLUGIN_APIS) {
             return SourcePluginCompatibilityResult(
                 false,
                 "Plugin API ${manifest.pluginApiVersion} is incompatible with host API $SOURCE_PLUGIN_API_VERSION",

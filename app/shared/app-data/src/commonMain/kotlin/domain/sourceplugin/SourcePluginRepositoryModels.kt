@@ -2,11 +2,13 @@ package com.wynime.app.domain.sourceplugin
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import com.wynime.source.plugin.api.SourcePluginApi
 import com.wynime.source.plugin.api.SourcePluginMetadata
 import com.wynime.source.plugin.api.SourcePluginPlatform
 
 const val SOURCE_PLUGIN_REPOSITORY_SCHEMA_VERSION = 2
-const val SOURCE_PLUGIN_API_VERSION = 3
+const val SOURCE_PLUGIN_API_VERSION = SourcePluginApi.CURRENT_VERSION
+val SUPPORTED_SOURCE_PLUGIN_APIS = SourcePluginApi.MIN_SUPPORTED_VERSION..SOURCE_PLUGIN_API_VERSION
 
 object SourcePluginRepositoryDefaults {
     const val owner = "william12233"
@@ -73,6 +75,7 @@ data class SourcePluginManifest(
         pluginApiVersion = pluginApiVersion,
         minHostVersion = minHostVersion,
         supportedPlatforms = platforms,
+        mature = mature,
     )
 }
 

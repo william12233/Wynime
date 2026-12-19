@@ -12,6 +12,9 @@ import kotlin.random.Random
 class SourcePluginStorage(
     private val root: SystemPath,
 ) {
+    fun forManifest(manifest: SourcePluginManifest): SourcePluginStorage =
+        if (manifest.mature) SourcePluginStorage(root.resolve("mature")) else this
+
     private val installedRoot = root.resolve("installed")
     private val stagingRoot = root.resolve("staging")
 

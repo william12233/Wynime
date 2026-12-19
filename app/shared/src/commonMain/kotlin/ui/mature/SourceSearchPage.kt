@@ -8,8 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
@@ -21,33 +19,39 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import com.wynime.app.domain.mature.MatureBrowseProvider
 import com.wynime.app.domain.mature.MatureLibraryRepository
 import com.wynime.app.domain.mature.MatureSubjectCard
+import com.wynime.app.ui.adaptive.AdaptiveSearchBar
 import com.wynime.app.ui.foundation.AbstractViewModel
-import com.wynime.app.ui.foundation.layout.WynimeWindowInsets
 import com.wynime.app.ui.foundation.launchInBackground
+import com.wynime.app.ui.foundation.layout.WynimeWindowInsets
+import com.wynime.app.ui.foundation.navigation.BackHandler
 import com.wynime.app.ui.lang.Lang
 import com.wynime.app.ui.lang.exploration_search
 import com.wynime.app.ui.lang.mature_empty_no_source_description
 import com.wynime.app.ui.lang.mature_empty_no_source_title
 import com.wynime.app.ui.lang.mature_search_empty
 import com.wynime.app.ui.lang.mature_search_history
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.jetbrains.compose.resources.stringResource
 import org.koin.mp.KoinPlatform
 
@@ -85,13 +89,17 @@ class MatureSearchViewModel(
         _uiState.value = _uiState.value.copy(keyword = keyword)
     }
 
+    private var search: Job? = null
+
     fun submit(keyword: String = _uiState.value.keyword) {
         val trimmed = keyword.trim()
         if (trimmed.isEmpty()) return
         _uiState.value = _uiState.value.copy(keyword = trimmed, isSearching = true)
-        launchInBackground {
+        search?.cancel()
+        search = launchInBackground {
             libraryRepository.addSearchHistory(trimmed)
             val results = runCatching { browseProvider.search(trimmed) }.getOrDefault(emptyList())
+            currentCoroutineContext().ensureActive()
             _uiState.value = _uiState.value.copy(
                 isSearching = false,
                 hasSearched = true,
@@ -109,7 +117,7 @@ class MatureSearchViewModel(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MatureSearchScreen(
+fun SourceSearchPage(
     viewModel: MatureSearchViewModel,
     onNavigateBack: () -> Unit,
     onClickSubject: (MatureSubjectCard) -> Unit,
@@ -123,25 +131,49 @@ fun MatureSearchScreen(
         modifier = modifier,
         contentWindowInsets = windowInsets,
         topBar = {
-            TopAppBar(
-                title = {
-                    OutlinedTextField(
-                        value = state.keyword,
-                        onValueChange = viewModel::onKeywordChange,
+            var expanded by remember { mutableStateOf(false) }
+            BackHandler(expanded) { expanded = false }
+            AdaptiveSearchBar(
+                inputField = {
+                    SearchBarDefaults.InputField(
+                        query = state.keyword,
+                        onQueryChange = viewModel::onKeywordChange,
+                        expanded = expanded,
+                        onExpandedChange = { expanded = it },
                         placeholder = { Text(stringResource(Lang.exploration_search)) },
-                        leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { viewModel.submit() }),
+                        leadingIcon = {
+                            IconButton(onClick = { if (expanded) expanded = false else onNavigateBack() }) {
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回")
+                            }
+                        },
+                        trailingIcon = {
+                            IconButton(onClick = { expanded = false; viewModel.submit() }) {
+                                Icon(Icons.Rounded.Search, "搜尋")
+                            }
+                        },
+                        onSearch = { expanded = false; viewModel.submit(it) },
                         modifier = Modifier.fillMaxWidth().testTag("mature_search_input"),
                     )
                 },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, null)
+                expanded = expanded,
+                onExpandedChange = { expanded = it },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                LazyColumn {
+                    items(searchHistory.filter { it.contains(state.keyword, ignoreCase = true) }, key = { it }) { keyword ->
+                        ListItem(
+                            headlineContent = { Text(keyword) },
+                            leadingContent = { Icon(Icons.Rounded.History, null) },
+                            trailingContent = {
+                                IconButton(onClick = { viewModel.removeSearchHistory(keyword) }) {
+                                    Icon(Icons.Rounded.Close, "刪除")
+                                }
+                            },
+                            modifier = Modifier.clickable { expanded = false; viewModel.submit(keyword) },
+                        )
                     }
-                },
-            )
+                }
+            }
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {

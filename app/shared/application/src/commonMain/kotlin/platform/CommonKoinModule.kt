@@ -76,7 +76,7 @@ import com.wynime.app.domain.foundation.withValue
 import com.wynime.app.domain.mature.DataStoreMatureLibraryRepository
 import com.wynime.app.domain.mature.SourcePluginMatureBrowseProvider
 import com.wynime.app.domain.mature.MatureBrowseProvider
-import com.wynime.app.domain.mature.createBuiltInMaturePlugins
+import com.wynime.app.domain.mature.SourceDownloads
 import com.wynime.app.domain.mature.MatureLibraryRepository
 import com.wynime.app.domain.media.download.DownloadOperations
 import com.wynime.app.mode.AppModeController
@@ -333,7 +333,10 @@ private fun KoinApplication.otherModules(
         SourcePluginStorage.defaultRoot(getContext().files.dataDir)
     }
     single<InstalledSourcePluginRepository> {
-        InstalledSourcePluginRepository(getContext().dataStores.installedSourcePluginsStore)
+        InstalledSourcePluginRepository(
+            getContext().dataStores.installedSourcePluginsStore,
+            getContext().dataStores.installedMaturePluginsStore,
+        )
     }
     single<SourceHttpClient> {
         SourcePluginHttpClient(
@@ -369,9 +372,16 @@ private fun KoinApplication.otherModules(
         AppModeController()
     }
 
-    // 成熟模式內容來源：首頁/分類/搜尋/詳情/解析走 mature 插件（含內建黃果）。
+    // 成熟模式內容來源：首頁/分類/搜尋/詳情/解析走 mature 插件。
     single<MatureBrowseProvider> {
         SourcePluginMatureBrowseProvider(registry = get())
+    }
+
+    single<SourceDownloads> {
+        SourceDownloads(
+            getContext().dataStores.sourceDownloads, get(), get<HttpClientProvider>().get(),
+            getContext().files.dataDir.resolve("mature").resolve("downloads").path, coroutineScope,
+        )
     }
 
     single<MatureLibraryRepository> {
@@ -387,7 +397,6 @@ private fun KoinApplication.otherModules(
             loader = get(),
             contextFactory = get(),
             appMode = get<AppModeController>().mode,
-            builtInPlugins = createBuiltInMaturePlugins(contextFactory = get()),
         )
     }
 

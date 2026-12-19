@@ -105,7 +105,7 @@ private class LoaderFixturePlugin(
         displayName = "Fixture plugin",
         version = "1.0.0",
         website = "https://fixture.invalid",
-        pluginApiVersion = SOURCE_PLUGIN_API_VERSION,
+        pluginApiVersion = 3,
         minHostVersion = "0",
         supportedPlatforms = setOf(SourcePluginPlatform.DESKTOP),
     )

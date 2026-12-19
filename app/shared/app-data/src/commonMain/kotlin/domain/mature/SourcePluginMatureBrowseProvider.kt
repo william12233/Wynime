@@ -39,11 +39,28 @@ class SourcePluginMatureBrowseProvider(
                 MatureHomeSection(
                     id = pluginId + ":" + section.id,
                     title = section.title,
+                    categoryId = section.categoryId,
+                    nextCursor = section.nextCursor,
                     subjects = section.items.map { it.toCard(pluginId) },
                 )
             }
         }
         return sections
+    }
+
+    override suspend fun append(section: MatureHomeSection): MatureHomeSection {
+        val pluginId = section.id.substringBefore(':')
+        require(pluginId in registry.loadedPluginIds(mature = true))
+        val cursor = section.nextCursor ?: return section
+        val page = checkNotNull(registry.plugin(pluginId)).browse(
+            SourceBrowseRequest(section.categoryId, cursor, section.pageSize),
+        ) ?: error("分類暫時無法載入")
+        val cards = (section.subjects + page.items.map { it.toCard(pluginId) }).distinctBy { it.ref }
+        return section.copy(
+            subjects = cards,
+            nextCursor = page.nextCursor?.takeIf { it != cursor && cards.size > section.subjects.size },
+            failed = false,
+        )
     }
 
     override suspend fun categories(): List<MatureCategory> {
@@ -95,6 +112,7 @@ class SourcePluginMatureBrowseProvider(
     }
 
     override suspend fun subjectDetail(ref: MatureSubjectRef): MatureSubjectDetail? {
+        if (ref.pluginId !in registry.loadedPluginIds(mature = true)) return null
         val plugin = registry.plugin(ref.pluginId) ?: return null
         val details = try {
             plugin.getSubject(ref.subjectId)
@@ -104,6 +122,8 @@ class SourcePluginMatureBrowseProvider(
             return null
         }
         return MatureSubjectDetail(
+            description = details.description,
+            tags = details.tags,
             card = details.subject.toCard(ref.pluginId),
             channels = details.channels.map { channelEpisodes ->
                 MatureChannel(
@@ -122,6 +142,7 @@ class SourcePluginMatureBrowseProvider(
         channelId: String,
         episodeId: String,
     ): MatureResolvedMedia? {
+        if (ref.pluginId !in registry.loadedPluginIds(mature = true)) return null
         val plugin = registry.plugin(ref.pluginId) ?: return null
         val resolved = try {
             plugin.resolve(

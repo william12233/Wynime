@@ -228,6 +228,37 @@ class SourcePluginInstallerTest {
         assertFalse(root.resolve("installed").resolve("fixture").resolve("1.0.1").exists())
     }
 
+    @Test
+    fun previewArtifactsMatchManifestAndDesktopLoads() = runTest {
+        val rootDir = generateSequence(File(".").canonicalFile) { it.parentFile }
+            .first { it.resolve("source/plugins/artifacts").isDirectory }
+        val artifacts = rootDir.resolve("source/plugins/artifacts")
+        val manifest = PreviewCatalog.manifest
+        for ((platform, artifact) in manifest.artifacts) {
+            val suffix = if (platform == SourcePluginPlatform.ANDROID) "-android" else ""
+            val jar = artifacts.resolve("source-${manifest.id}$suffix.jar")
+            assertEquals(artifact.sha256, sha256Hex(jar.readBytes()))
+        }
+        val bytes = artifacts.resolve("source-${manifest.id}.jar").readBytes()
+        val repo = InstalledSourcePluginRepository(MemoryDataStore(InstalledSourcePlugins.Empty))
+        val installer = createInstaller(repo, fixtureEntry("1.0.0"), bytes)
+        val installed = installer.installBundled(manifest, { bytes }) { candidate ->
+            val loaded = createSourcePluginLoader(object : Context() {}).load(
+                Path(candidate.artifactPath).inSystem, candidate.manifest.entryClass, fixtureContext(manifest.id),
+            )
+            try {
+                assertTrue(loaded.plugin.metadata.mature)
+                assertEquals(manifest.pluginApiVersion, loaded.plugin.metadata.pluginApiVersion)
+                assertTrue(loaded.plugin.listCategories().isNotEmpty())
+            } finally {
+                loaded.close()
+            }
+        }
+        assertTrue(File(installed.artifactPath).isFile)
+        installer.uninstall(installed.id)
+        assertFalse(File(installed.artifactPath).exists())
+    }
+
     private fun createInstaller(
         repository: InstalledSourcePluginRepository,
         entry: SourcePluginIndexEntry,
@@ -297,8 +328,8 @@ class SourcePluginInstallerTest {
         return File(artifact.absolutePath).readBytes()
     }
 
-    private fun fixtureContext() = object : SourcePluginContext {
-        override val pluginId = "fixture"
+    private fun fixtureContext(id: String = "fixture") = object : SourcePluginContext {
+        override val pluginId = id
         override val hostVersion = "1.0.0"
         override val platform = SourcePluginPlatform.DESKTOP
         override val http: SourceHttpClient = object : SourceHttpClient {

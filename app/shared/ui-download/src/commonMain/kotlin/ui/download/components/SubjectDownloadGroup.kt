@@ -17,8 +17,9 @@ data class SubjectDownloadGroup(
     val imageUrl: String? = null,
 
     val totalEpisodeCount: Int? = null,
+    val sourceKey: String? = null,
 ) {
-    val key = subjectId.toString()
+    val key = sourceKey ?: subjectId.toString()
 
     val finishedCount: Int = entries.filter { it.isFinished }.map { it.episodeId }.distinct().size
     val downloadingCount: Int = entries.count { !it.isFinished }

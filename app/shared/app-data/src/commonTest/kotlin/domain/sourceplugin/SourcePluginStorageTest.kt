@@ -22,6 +22,15 @@ class SourcePluginStorageTest {
     private val root = SystemPaths.createTempDirectory("source-plugin-storage-test")
     private val storage = SourcePluginStorage(root)
 
+    @Test
+    fun separateStorageRoots() {
+        val manifest = PreviewCatalog.manifest
+        val general = storage.forManifest(manifest.copy(mature = false)).installedDirectory("demo", "1.0.0")
+        val mature = storage.forManifest(manifest).installedDirectory("demo", "1.0.0")
+        assertEquals(root.resolve("installed/demo/1.0.0"), general)
+        assertEquals(root.resolve("mature/installed/demo/1.0.0"), mature)
+    }
+
     @AfterTest
     fun cleanup() {
         root.deleteRecursively()

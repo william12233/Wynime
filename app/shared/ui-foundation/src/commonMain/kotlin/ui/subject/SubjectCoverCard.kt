@@ -24,6 +24,7 @@ fun SubjectCoverCard(
     imageModifier: Modifier = Modifier,
     brushLayerModifier: Modifier = Modifier,
     sizeToDisplay: Boolean = false,
+    cover: (@Composable () -> Unit)? = null,
 ) {
     BasicCarouselItem(
         label = { CarouselItemDefaults.Text(name ?: "", maxLines = 2) },
@@ -33,7 +34,9 @@ fun SubjectCoverCard(
     ) {
         if (!isPlaceholder) {
             val image = @Composable {
-                AsyncImage(
+                if (cover != null) {
+                    Box(imageModifier.aspectRatio(9f / 16).fillMaxWidth()) { cover() }
+                } else AsyncImage(
                     image,
                     modifier = imageModifier.aspectRatio(9f / 16).fillMaxWidth(),
                     contentDescription = name,

@@ -173,7 +173,7 @@ open class KtorHttpDownloader(
         options: DownloadOptions,
     ): DownloadState? {
         val mediaType = getMediaTypeFromUrl(url) ?: MediaType.MP4
-        logger.info { "Preparing to download with id=$downloadId, url=$url, mediaType=$mediaType" }
+        logger.info { "Preparing to download with id=$downloadId, mediaType=$mediaType" }
 
         stateMutex.withLock {
             val currentMap = _downloadStatesFlow.value.toMutableMap()
@@ -632,7 +632,7 @@ open class KtorHttpDownloader(
         if (depth >= 5) {
             throw M3u8Exception(DownloadErrorCode.NO_MEDIA_LIST)
         }
-        logger.info { "Resolving M3U8 playlist from $url (depth=$depth)" }
+        logger.info { "Resolving M3U8 playlist (depth=$depth)" }
         val response = httpGet(url, options) { it.body<String>() }
         return when (val playlist = m3u8Parser.parse(response, url)) {
             is M3u8Playlist.MasterPlaylist -> {
@@ -643,7 +643,7 @@ open class KtorHttpDownloader(
             }
 
             is M3u8Playlist.MediaPlaylist -> {
-                logger.info { "Media playlist resolved at depth=$depth for $url" }
+                logger.info { "Media playlist resolved at depth=$depth" }
                 val transformedResponse = m3u8PlaylistTransformer?.transform(response, url) ?: response
                 m3u8Parser.parseResolvedMediaPlaylist(transformedResponse, url)
             }

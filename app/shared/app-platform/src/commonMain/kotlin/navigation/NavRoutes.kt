@@ -137,7 +137,7 @@ sealed class NavRoutes : NavKey {
     @SerialName("com.wynime.app.navigation.NavRoutes.MatureMain")
     @Serializable
     data class MatureMain(
-        val initialPage: MatureMainPage = MatureMainPage.Home,
+        val initialPage: MainScreenPage = MainScreenPage.Exploration,
     ) : NavRoutes()
 
     @SerialName("com.wynime.app.navigation.NavRoutes.MatureSearch")
@@ -225,38 +225,6 @@ enum class SettingsTab {
 
         val Default = APPEARANCE
     }
-}
-
-/** 成熟模式底部欄分頁。 */
-@Serializable
-enum class MatureMainPage {
-    Home,
-    Category,
-    Favorites,
-    Cache,
-    ;
-
-    companion object {
-        @Stable
-        val visibleEntries get() = entries
-    }
-}
-
-@Stable
-fun MatureMainPage.getIcon() = when (this) {
-    MatureMainPage.Home -> Icons.Rounded.Home
-    MatureMainPage.Category -> Icons.Rounded.Category
-    MatureMainPage.Favorites -> Icons.Rounded.Favorite
-    MatureMainPage.Cache -> Icons.Rounded.DownloadDone
-}
-
-@Stable
-@Composable
-fun MatureMainPage.getText(): String = when (this) {
-    MatureMainPage.Home -> stringResource(Lang.mature_main_page_home)
-    MatureMainPage.Category -> stringResource(Lang.mature_main_page_category)
-    MatureMainPage.Favorites -> stringResource(Lang.mature_main_page_favorites)
-    MatureMainPage.Cache -> stringResource(Lang.mature_main_page_cache)
 }
 
 @Stable

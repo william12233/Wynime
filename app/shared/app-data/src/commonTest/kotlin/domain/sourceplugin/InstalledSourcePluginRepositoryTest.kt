@@ -11,6 +11,21 @@ import kotlin.test.assertNull
 
 class InstalledSourcePluginRepositoryTest {
     @Test
+    fun separateStoresKeepGeneralPluginsUntouched() = runTest {
+        val general = MemoryDataStore(InstalledSourcePlugins(listOf(plugin("one"))))
+        val mature = MemoryDataStore(InstalledSourcePlugins.Empty)
+        val repository = InstalledSourcePluginRepository(general, mature)
+        val source = plugin("huangguo").copy(manifest = PreviewCatalog.manifest)
+        repository.upsert(source)
+        assertEquals(listOf(source), mature.data.first().plugins)
+        repository.setEnabled(source.id, false)
+        assertFalse(mature.data.first().plugins.single().enabled)
+        repository.remove(source.id)
+        assertEquals(emptyList(), mature.data.first().plugins)
+        assertEquals(listOf(plugin("one")), general.data.first().plugins)
+    }
+
+    @Test
     fun `upsert replaces by id and preserves other plugins`() = runTest {
         val repository = InstalledSourcePluginRepository(
             MemoryDataStore(

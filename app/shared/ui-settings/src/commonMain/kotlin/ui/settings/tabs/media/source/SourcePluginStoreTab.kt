@@ -54,13 +54,16 @@ fun SettingsScope.SourcePluginStoreTab(state: SourcePluginStoreState) {
     val isRefreshing by state.isRefreshing.collectAsStateWithLifecycle()
     val error by state.error.collectAsStateWithLifecycle()
 
-    LaunchedEffect(state) {
+    val pickPlugin = rememberPluginPicker(state)
+    LaunchedEffect(state, appMode) {
         state.refresh()
     }
 
     Group(
         title = { Text("來源插件商店") },
-        description = { Text("從官方索引安裝可執行的影片來源插件；播放器與下載器會在使用時重新解析短期媒體網址。") },
+        description = {
+            Text(if (appMode.isMature) "選取預覽版隨附的獨立來源套件，驗證通過後即可使用。" else "從官方索引安裝影片來源套件。")
+        },
         actions = {
             IconButton(
                 onClick = { state.refresh() },
@@ -121,12 +124,13 @@ fun SettingsScope.SourcePluginStoreTab(state: SourcePluginStoreState) {
                 },
                 action = {
                     TextButton(
-                        onClick = { state.install(entry) },
+                        onClick = { if (entry.mature) pickPlugin() else state.install(entry) },
                         enabled = !busy && (current == null || updateAvailable || repairNeeded),
                         modifier = Modifier.testTag(SourcePluginStoreTestTags.INSTALL_PREFIX + entry.id),
                     ) {
                         Text(
                             when {
+                                current == null && entry.mature -> "選取套件安裝"
                                 current == null -> "安裝"
                                 repairNeeded -> "重新安裝"
                                 updateAvailable -> "更新"
@@ -210,3 +214,6 @@ private fun SettingsScope.InstalledSourcePluginItem(
         },
     )
 }
+
+@Composable
+internal expect fun rememberPluginPicker(state: SourcePluginStoreState): () -> Unit

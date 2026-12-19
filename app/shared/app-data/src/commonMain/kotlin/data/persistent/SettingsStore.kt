@@ -1,5 +1,6 @@
 package com.wynime.app.data.persistent
 
+import com.wynime.app.domain.mature.SourceDownloadStore
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.DataStoreFactory
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
@@ -123,6 +124,14 @@ abstract class PlatformDataStoreManager {
         )
     }
 
+    val installedMaturePluginsStore by lazy {
+        DataStoreFactory.create(
+            serializer = InstalledSourcePlugins.serializer().asDataStoreSerializer({ InstalledSourcePlugins.Empty }),
+            produceFile = { resolveDataStoreFile("installedMaturePlugins") },
+            corruptionHandler = ReplaceFileCorruptionHandler { InstalledSourcePlugins.Empty },
+        )
+    }
+
     val sourcePluginRepositoryCacheStore by lazy {
         DataStoreFactory.create(
             serializer = SourcePluginRepositoryCache.serializer()
@@ -132,7 +141,14 @@ abstract class PlatformDataStoreManager {
         )
     }
 
-    /** 成熟模式收藏、歷史與搜尋紀錄，與一般模式資料分開存放。 */
+    val sourceDownloads by lazy {
+        DataStoreFactory.create(
+            serializer = SourceDownloadStore.serializer().asDataStoreSerializer({ SourceDownloadStore() }),
+            produceFile = { resolveDataStoreFile("matureDownloads") },
+            corruptionHandler = null,
+        )
+    }
+
     val matureLibraryStore by lazy {
         DataStoreFactory.create(
             serializer = MatureLibraryData.serializer()

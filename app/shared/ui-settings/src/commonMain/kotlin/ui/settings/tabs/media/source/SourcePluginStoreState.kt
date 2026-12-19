@@ -15,7 +15,11 @@ import com.wynime.app.domain.sourceplugin.SourcePluginIndexEntry
 import com.wynime.app.domain.sourceplugin.SourcePluginRepositoryCache
 import com.wynime.app.domain.sourceplugin.SourcePluginRegistry
 import com.wynime.app.domain.sourceplugin.SourcePluginRepositoryClient
-import com.wynime.app.domain.sourceplugin.SOURCE_PLUGIN_API_VERSION
+import com.wynime.app.domain.sourceplugin.SUPPORTED_SOURCE_PLUGIN_APIS
+import com.wynime.app.domain.sourceplugin.PreviewCatalog
+import com.wynime.app.mode.AppMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.wynime.app.domain.sourceplugin.compareSourcePluginVersions
 
 class SourcePluginStoreState(
@@ -46,9 +50,13 @@ class SourcePluginStoreState(
             _isRefreshing.value = true
             _error.value = null
             try {
+                if (registry.currentMode == AppMode.Mature) {
+                    _available.value = listOf(PreviewCatalog.entry)
+                    return@launch
+                }
                 val cached = repositoryCache.data.first()
                 if (_available.value.isEmpty()) {
-                    cached.index?.takeIf { it.pluginApiVersion == SOURCE_PLUGIN_API_VERSION }?.plugins?.let {
+                    cached.index?.takeIf { it.pluginApiVersion in SUPPORTED_SOURCE_PLUGIN_APIS }?.plugins?.let {
                         _available.value = latestEntries(it)
                     }
                 }
@@ -65,6 +73,10 @@ class SourcePluginStoreState(
                 _isRefreshing.value = false
             }
         }.also { refreshJob = it }
+    }
+
+    fun importPreview(read: () -> ByteArray): Job = runPluginOperation(PreviewCatalog.entry.id) {
+        withContext(Dispatchers.IO) { registry.installPreview(read()) }
     }
 
     fun install(entry: SourcePluginIndexEntry): Job = runPluginOperation(entry.id) {

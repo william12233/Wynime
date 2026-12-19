@@ -15,8 +15,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.wynime.app.domain.mature.MatureSubjectCard
+import com.wynime.app.domain.mature.MatureHomeSection
 import com.wynime.app.domain.mature.MatureSubjectRef
-import com.wynime.app.navigation.MatureMainPage
+import com.wynime.app.navigation.MainScreenPage
 import com.wynime.app.ui.foundation.animation.ProvideWynimeMotionCompositionLocals
 import com.wynime.app.ui.framework.assertScreenshot
 import com.wynime.app.ui.framework.runWynimeComposeUiTest
@@ -25,6 +26,36 @@ import kotlin.test.assertEquals
 
 class MatureMainContentTest {
     @Test
+    fun sectionOpensAndRequestsAnotherPage() = runWynimeComposeUiTest {
+        val item = MatureSubjectCard(MatureSubjectRef("plugin", "one"), "作品一")
+        val section = MatureHomeSection("plugin:latest", "最新上線", listOf(item), nextCursor = "2")
+        var requested: String? = null
+        setContent {
+            MaterialTheme {
+                ProvideWynimeMotionCompositionLocals {
+                    Box(Modifier.size(400.dp, 800.dp)) {
+                        MatureMainContent(
+                            state = MatureMainUiState(isLoading = false, hasSource = true, homeSections = listOf(section)),
+                            page = MainScreenPage.Exploration,
+                            onNavigateToPage = {},
+                            onNavigateToSearch = {},
+                            onNavigateToSettings = {},
+                            onClickSubject = {},
+                            onSelectCategory = { requested = it },
+                            cacheContent = {},
+                            navigationLayoutType = NavigationSuiteType.NavigationBar,
+                        )
+                    }
+                }
+            }
+        }
+        onNodeWithText("最新上線").performClick()
+        waitForIdle()
+        assertEquals(section.id, requested)
+        onNodeWithText("作品一").assertIsDisplayed()
+    }
+
+    @Test
     fun `home shows empty state without source plugin`() = runWynimeComposeUiTest {
         setContent {
             MaterialTheme {
@@ -32,7 +63,7 @@ class MatureMainContentTest {
                     Box(Modifier.size(400.dp, 800.dp).testTag("mature_root")) {
                         MatureMainContent(
                             state = MatureMainUiState(isLoading = false, hasSource = false),
-                            page = MatureMainPage.Home,
+                            page = MainScreenPage.Exploration,
                             onNavigateToPage = {},
                             onNavigateToSearch = {},
                             onNavigateToSettings = {},
@@ -51,7 +82,7 @@ class MatureMainContentTest {
 
     @Test
     fun `bottom bar switches pages and favorites grid shows cards`() = runWynimeComposeUiTest {
-        var page by mutableStateOf(MatureMainPage.Home)
+        var page by mutableStateOf(MainScreenPage.Exploration)
         val favorites = listOf(
             MatureSubjectCard(
                 ref = MatureSubjectRef("plugin-a", "subject-1"),
@@ -90,7 +121,7 @@ class MatureMainContentTest {
         }
         onNodeWithText("收藏").performClick()
         waitForIdle()
-        assertEquals(MatureMainPage.Favorites, page)
+        assertEquals(MainScreenPage.Collection, page)
         onNodeWithTag("mature_favorites_grid").assertIsDisplayed()
         onNodeWithText("作品一").assertIsDisplayed()
         onNodeWithText("作品二").assertIsDisplayed()

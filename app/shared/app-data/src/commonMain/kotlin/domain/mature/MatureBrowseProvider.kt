@@ -15,6 +15,8 @@ interface MatureBrowseProvider {
 
     suspend fun homeSections(): List<MatureHomeSection>
 
+    suspend fun append(section: MatureHomeSection): MatureHomeSection = section.copy(nextCursor = null)
+
     suspend fun categories(): List<MatureCategory>
 
     suspend fun categorySubjects(categoryId: String): List<MatureSubjectCard>

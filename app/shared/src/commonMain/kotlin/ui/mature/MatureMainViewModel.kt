@@ -1,25 +1,26 @@
 package com.wynime.app.ui.mature
 
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
 import com.wynime.app.domain.mature.MatureBrowseProvider
-import com.wynime.app.domain.mature.MatureCategory
 import com.wynime.app.domain.mature.MatureHomeSection
 import com.wynime.app.domain.mature.MatureLibraryRepository
 import com.wynime.app.domain.mature.MatureSubjectCard
 import com.wynime.app.domain.mature.MatureSubjectRef
+import com.wynime.app.domain.sourceplugin.SourcePluginRuntimeState
 import com.wynime.app.ui.foundation.AbstractViewModel
 import com.wynime.app.ui.foundation.launchInBackground
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import org.koin.mp.KoinPlatform
 
 data class MatureMainUiState(
     val isLoading: Boolean = true,
     val hasSource: Boolean = false,
     val homeSections: List<MatureHomeSection> = emptyList(),
-    val categories: List<MatureCategory> = emptyList(),
-    val selectedCategoryId: String? = null,
-    val categorySubjects: List<MatureSubjectCard> = emptyList(),
     val favorites: List<MatureSubjectCard> = emptyList(),
     val continueWatching: List<MatureSubjectCard> = emptyList(),
 )
@@ -32,9 +33,6 @@ class MatureMainViewModel(
         val isLoading: Boolean = true,
         val hasSource: Boolean = false,
         val homeSections: List<MatureHomeSection> = emptyList(),
-        val categories: List<MatureCategory> = emptyList(),
-        val selectedCategoryId: String? = null,
-        val categorySubjects: List<MatureSubjectCard> = emptyList(),
     )
 
     private val browseData = MutableStateFlow(BrowseData())
@@ -48,54 +46,49 @@ class MatureMainViewModel(
             isLoading = browse.isLoading,
             hasSource = browse.hasSource,
             homeSections = browse.homeSections,
-            categories = browse.categories,
-            selectedCategoryId = browse.selectedCategoryId,
-            categorySubjects = browse.categorySubjects,
-            favorites = favorites.map { it.toCard() },
+            favorites = favorites.map { fav -> history.firstOrNull { it.ref == fav.ref }?.toCard() ?: fav.toCard() },
             continueWatching = history.map { it.toCard() },
         )
     }.stateInBackground(MatureMainUiState())
 
-    init {
+    private var loading: Job? = null
+    private var previous: List<SourcePluginRuntimeState>? = null
+
+    fun refreshIfChanged(installed: List<SourcePluginRuntimeState>) {
+        if (installed == previous) return
+        previous = installed
         refresh()
+    }
+
+    fun removeHistory(card: MatureSubjectCard?) {
         launchInBackground {
-            runCatching { libraryRepository.syncFromRemote() }
+            if (card == null) libraryRepository.history.first().forEach { libraryRepository.removeHistory(it.ref) }
+            else libraryRepository.removeHistory(card.ref)
         }
     }
 
     fun refresh() {
-        launchInBackground {
-            browseData.value = browseData.value.copy(isLoading = true)
-            val hasSource = runCatching { browseProvider.hasSource() }.getOrDefault(false)
-            val sections = if (hasSource) {
-                runCatching { browseProvider.homeSections() }.getOrDefault(emptyList())
-            } else {
-                emptyList()
-            }
-            val categories = if (hasSource) {
-                runCatching { browseProvider.categories() }.getOrDefault(emptyList())
-            } else {
-                emptyList()
-            }
-            browseData.value = browseData.value.copy(
-                isLoading = false,
-                hasSource = hasSource,
-                homeSections = sections,
-                categories = categories,
-            )
+        loading?.cancel()
+        browseData.update { it.copy(isLoading = true) }
+        loading = launchInBackground {
+            val hasSource = browseProvider.hasSource()
+            val sections = if (hasSource) browseProvider.homeSections() else emptyList()
+            browseData.value = BrowseData(isLoading = false, hasSource = hasSource, homeSections = sections)
         }
     }
 
-    fun selectCategory(categoryId: String) {
+    fun more(id: String) {
+        val current = browseData.value.homeSections.firstOrNull { it.id == id } ?: return
         launchInBackground {
-            browseData.value = browseData.value.copy(
-                selectedCategoryId = categoryId,
-                categorySubjects = emptyList(),
-            )
-            val subjects = runCatching { browseProvider.categorySubjects(categoryId) }
-                .getOrDefault(emptyList())
-            if (browseData.value.selectedCategoryId == categoryId) {
-                browseData.value = browseData.value.copy(categorySubjects = subjects)
+            val next = try {
+                browseProvider.append(current)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                current.copy(failed = true)
+            }
+            browseData.update { data ->
+                data.copy(homeSections = data.homeSections.map { if (it === current) next else it })
             }
         }
     }

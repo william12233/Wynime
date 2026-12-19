@@ -130,6 +130,7 @@ fun SubjectDetailsHeaderCompact(
     onSuccess: (WynimeImageLoadSuccess) -> Unit,
     modifier: Modifier = Modifier,
     onClickCover: (() -> Unit)? = null,
+    cover: (@Composable () -> Unit)? = null,
 ) {
     Column(modifier) {
         Row(Modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.Top) {
@@ -141,7 +142,9 @@ fun SubjectDetailsHeaderCompact(
                     .ifThen(onClickCover != null) { clickable(onClick = checkNotNull(onClickCover)) }
                     .testTag(SUBJECT_COVER_IMAGE_TEST_TAG),
             ) {
-                AsyncImage(
+                if (cover != null) {
+                    Box(Modifier.width(imageWidth).height(imageWidth / COVER_WIDTH_TO_HEIGHT_RATIO)) { cover() }
+                } else AsyncImage(
                     model = coverImageUrl,
                     contentDescription = null,
                     modifier = Modifier
@@ -219,6 +222,7 @@ fun SubjectDetailsHeaderWide(
     onCoverImageSuccess: (WynimeImageLoadSuccess) -> Unit,
     modifier: Modifier = Modifier,
     onClickCover: (() -> Unit)? = null,
+    cover: (@Composable () -> Unit)? = null,
 ) {
     Column(modifier) {
         Row(
@@ -233,7 +237,9 @@ fun SubjectDetailsHeaderWide(
                     .ifThen(onClickCover != null) { clickable(onClick = checkNotNull(onClickCover)) }
                     .testTag(SUBJECT_COVER_IMAGE_TEST_TAG),
             ) {
-                AsyncImage(
+                if (cover != null) {
+                    Box(Modifier.width(imageWidth).height(imageWidth / COVER_WIDTH_TO_HEIGHT_RATIO)) { cover() }
+                } else AsyncImage(
                     model = coverImageUrl,
                     contentDescription = null,
                     modifier = Modifier

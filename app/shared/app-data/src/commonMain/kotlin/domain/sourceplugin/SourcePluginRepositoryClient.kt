@@ -27,7 +27,7 @@ class SourcePluginRepositoryClient(
             val index = cache.index ?: throw SourcePluginRepositoryException(
                 "Plugin repository returned 304 without a cached index",
             )
-            if (index.pluginApiVersion != SOURCE_PLUGIN_API_VERSION ||
+            if (index.pluginApiVersion !in SUPPORTED_SOURCE_PLUGIN_APIS ||
                 index.schemaVersion > SOURCE_PLUGIN_REPOSITORY_SCHEMA_VERSION
             ) {
                 throw UnsupportedSourcePluginException("Cached plugin repository is incompatible with this host")
@@ -44,7 +44,7 @@ class SourcePluginRepositoryClient(
                 "Plugin repository schema ${index.schemaVersion} requires a newer host",
             )
         }
-        if (index.pluginApiVersion != SOURCE_PLUGIN_API_VERSION) {
+        if (index.pluginApiVersion !in SUPPORTED_SOURCE_PLUGIN_APIS) {
             throw UnsupportedSourcePluginException(
                 "Plugin repository plugin API ${index.pluginApiVersion} requires a newer host",
             )
@@ -142,7 +142,7 @@ class SourcePluginRepositoryClient(
             artifact.sha256.requireSha256()
             resolveUrl(artifact.url)
         }
-        if (manifest.pluginApiVersion != SOURCE_PLUGIN_API_VERSION) {
+        if (manifest.pluginApiVersion !in SUPPORTED_SOURCE_PLUGIN_APIS) {
             throw UnsupportedSourcePluginException(
                 "Plugin ${manifest.id} requires plugin API ${manifest.pluginApiVersion}",
             )

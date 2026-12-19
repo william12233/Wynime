@@ -49,6 +49,7 @@ class SourcePluginInstaller(
             ?: throw UnsupportedSourcePluginException("Plugin ${manifest.id} has no $platform artifact")
 
         val existing = installedRepository.snapshot().plugins.firstOrNull { it.id == manifest.id }
+        require(existing == null || existing.manifest.mature == manifest.mature)
         val existingArtifact = existing?.manifest?.artifacts?.get(platform)
         if (existing != null && existing.version == manifest.version &&
             existingArtifact != null && existingArtifact.sha256.lowercase() != artifact.sha256.lowercase()
@@ -76,6 +77,7 @@ class SourcePluginInstaller(
             }
         }
 
+        val storage = this.storage.forManifest(manifest)
         storage.ensureRootDirectories()
         val staging = storage.newStagingDirectory(manifest.id, manifest.version)
         var committed: SystemPath? = null
@@ -138,7 +140,7 @@ class SourcePluginInstaller(
     suspend fun uninstall(pluginId: String) {
         val installed = installedRepository.snapshot().plugins.firstOrNull { it.id == pluginId } ?: return
 
-        storage.deleteInstalled(installed)
+        storage.forManifest(installed.manifest).deleteInstalled(installed)
         installedRepository.remove(pluginId)
     }
 

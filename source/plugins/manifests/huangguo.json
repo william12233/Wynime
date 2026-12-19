@@ -21,7 +21,7 @@
     },
     "android": {
       "url": "https://raw.githubusercontent.com/william12233/Wynime/source-plugin-huangguo-v1.1.0/source/plugins/artifacts/source-huangguo-android.jar",
-      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "sha256": "94d6c75ba2607be98e2b547e6cc65169fbc9433f464c07dd1fda4d6cce972007",
       "format": "jar"
     }
   }

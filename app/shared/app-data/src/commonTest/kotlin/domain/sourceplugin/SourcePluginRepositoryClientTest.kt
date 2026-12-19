@@ -72,7 +72,7 @@ class SourcePluginRepositoryClientTest {
         val newerPluginApi = FakeSourceHttpClient(
             mapOf(
                 "https://repo.example/index.json" to ArrayDeque(
-                    listOf(response("{\"schemaVersion\":1,\"pluginApiVersion\":4,\"plugins\":[]}")),
+                    listOf(response("{\"schemaVersion\":1,\"pluginApiVersion\":5,\"plugins\":[]}")),
                 ),
             ),
         )

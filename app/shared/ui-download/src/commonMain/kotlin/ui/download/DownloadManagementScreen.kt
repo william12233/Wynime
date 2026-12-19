@@ -207,6 +207,7 @@ fun DownloadManagementScreen(
     modifier: Modifier = Modifier,
     navigationIcon: @Composable () -> Unit = {},
     windowInsets: WindowInsets = WynimeWindowInsets.forPageContent(),
+    groupCover: (@Composable (SubjectDownloadGroup) -> Unit)? = null,
     detailPaneContent: (@Composable PaneScope.(group: SubjectDownloadGroup?, selectionState: DownloadSelectionState) -> Unit)? = null,
 ) {
     val appBarColors = WynimeThemeDefaults.topAppBarColors()
@@ -354,6 +355,7 @@ fun DownloadManagementScreen(
             listPaneTopAppBar = null,
             listPaneContent = {
                 DownloadGroupCardsList(
+                    groupCover = groupCover,
                     state = state,
                     filteredGroups = filteredGroups,
                     selectionEntries = selectionEntries,
@@ -435,6 +437,7 @@ private fun preferredListPaneWidth(): Dp {
 
 @Composable
 private fun PaneScope.DownloadGroupCardsList(
+    groupCover: (@Composable (SubjectDownloadGroup) -> Unit)?,
     state: DownloadManagementUiState,
     filteredGroups: List<SubjectDownloadGroup>,
     selectionEntries: List<DownloadItem>,
@@ -495,6 +498,7 @@ private fun PaneScope.DownloadGroupCardsList(
         }
         items(filteredGroups, key = { it.key }) { group ->
             SubjectDownloadGroupCard(
+                cover = groupCover,
                 group = group,
                 selected = group.key == highlightSelectedGroupKey,
                 selectionMode = selectionState.inSelection,

@@ -222,76 +222,19 @@ private fun MainScreenNavigationLayout(
     val navigatorState = rememberUpdatedState(LocalNavigator.current)
     val navigator by navigatorState
 
-    WynimeNavigationSuiteLayout(
-        navigationSuite = {
-            WynimeNavigationSuite(
-                layoutType = navigationLayoutType,
-                colors = NavigationSuiteDefaults.colors(
-                    navigationDrawerContainerColor = WynimeThemeDefaults.navigationContainerColor,
-                    navigationBarContainerColor = WynimeThemeDefaults.navigationContainerColor,
-                    navigationRailContainerColor = WynimeThemeDefaults.navigationContainerColor,
-                ),
-                navigationRailHeader = {
-                    FloatingActionButton(
-                        onNavigateToSearch,
-                        Modifier
-                            .desktopTitleBarPadding()
-                            .ifThen(currentWindowAdaptiveInfo1().windowSizeClass.isHeightAtLeastMedium) {
-
-                                padding(vertical = 48.dp)
-                            },
-                        elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
-                    ) {
-                        Icon(Icons.Rounded.Search, stringResource(Lang.exploration_search))
-                    }
-                },
-                navigationRailFooter = {
-                    NavigationRailItem(
-                        modifier = Modifier.padding(bottom = itemSpacing)
-                            .ifThen(currentWindowAdaptiveInfo1().windowSizeClass.isHeightAtLeastMedium) {
-
-                                padding(vertical = 16.dp)
-                            },
-                        selected = false,
-                        onClick = { onNavigateToSettings(null) },
-                        icon = { Icon(Icons.Rounded.Settings, null) },
-                        enabled = true,
-                        label = { Text(stringResource(Lang.settings)) },
-                        alwaysShowLabel = true,
-                        colors = itemColors,
-                    )
-                },
-                navigationRailItemSpacing = 8.dp,
-            ) {
-                for (entry in MainScreenPage.visibleEntries) {
-                    item(
-                        page == entry,
-                        onClick = { onNavigateToPage(entry) },
-                        onDoubleClick = {
-                            scope.launch {
-                                when (entry) {
-                                    MainScreenPage.Exploration ->
-                                        explorationPageViewModel.explorationPageState.pageScrollState.animateScrollToItem(
-                                            0,
-                                        )
-
-                                    MainScreenPage.Collection ->
-                                        userCollectionsViewModel.state.scrollToTop()
-
-                                    MainScreenPage.CacheManagement -> {
-
-                                    }
-                                }
-                            }
-                        },
-                        icon = { Icon(entry.getIcon(), null) },
-                        label = { Text(text = entry.getText()) },
-                    )
+    MainNavigationFrame(
+        page, onNavigateToPage, onNavigateToSettings, onNavigateToSearch,
+        modifier, navigationLayoutType,
+        onDoubleClick = { entry ->
+            scope.launch {
+                when (entry) {
+                    MainScreenPage.Exploration ->
+                        explorationPageViewModel.explorationPageState.pageScrollState.animateScrollToItem(0)
+                    MainScreenPage.Collection -> userCollectionsViewModel.state.scrollToTop()
+                    MainScreenPage.CacheManagement -> Unit
                 }
             }
         },
-        modifier,
-        layoutType = navigationLayoutType,
     ) {
         val coroutineScope = rememberCoroutineScope()
 
@@ -503,4 +446,78 @@ private fun BoxScope.UpdateNotifierWithVersionExpiryCheck() {
         }
     }
     UpdateNotifier(viewModel = updateVm)
+}
+
+
+@Composable
+internal fun MainNavigationFrame(
+    page: MainScreenPage,
+    onNavigateToPage: (MainScreenPage) -> Unit,
+    onNavigateToSettings: (SettingsTab?) -> Unit,
+    onNavigateToSearch: () -> Unit,
+    modifier: Modifier,
+    navigationLayoutType: NavigationSuiteType,
+    collectionTitle: String? = null,
+    onDoubleClick: (MainScreenPage) -> Unit = {},
+    content: @Composable () -> Unit,
+) {
+    WynimeNavigationSuiteLayout(
+        navigationSuite = {
+            WynimeNavigationSuite(
+                layoutType = navigationLayoutType,
+                colors = NavigationSuiteDefaults.colors(
+                    navigationDrawerContainerColor = WynimeThemeDefaults.navigationContainerColor,
+                    navigationBarContainerColor = WynimeThemeDefaults.navigationContainerColor,
+                    navigationRailContainerColor = WynimeThemeDefaults.navigationContainerColor,
+                ),
+                navigationRailHeader = {
+                    FloatingActionButton(
+                        onNavigateToSearch,
+                        Modifier
+                            .desktopTitleBarPadding()
+                            .ifThen(currentWindowAdaptiveInfo1().windowSizeClass.isHeightAtLeastMedium) {
+
+                                padding(vertical = 48.dp)
+                            },
+                        elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
+                    ) {
+                        Icon(Icons.Rounded.Search, stringResource(Lang.exploration_search))
+                    }
+                },
+                navigationRailFooter = {
+                    NavigationRailItem(
+                        modifier = Modifier.padding(bottom = itemSpacing)
+                            .ifThen(currentWindowAdaptiveInfo1().windowSizeClass.isHeightAtLeastMedium) {
+
+                                padding(vertical = 16.dp)
+                            },
+                        selected = false,
+                        onClick = { onNavigateToSettings(null) },
+                        icon = { Icon(Icons.Rounded.Settings, null) },
+                        enabled = true,
+                        label = { Text(stringResource(Lang.settings)) },
+                        alwaysShowLabel = true,
+                        colors = itemColors,
+                    )
+                },
+                navigationRailItemSpacing = 8.dp,
+            ) {
+                for (entry in MainScreenPage.visibleEntries) {
+                    item(
+                        page == entry,
+                        onClick = { onNavigateToPage(entry) },
+                        onDoubleClick = {
+                            onDoubleClick(entry)
+                        },
+                        icon = { Icon(entry.getIcon(), null) },
+                        label = { Text(text = if (collectionTitle != null && entry == MainScreenPage.Collection) collectionTitle else entry.getText()) },
+                    )
+                }
+            }
+        },
+        modifier,
+        layoutType = navigationLayoutType,
+    ) {
+        content()
+    }
 }

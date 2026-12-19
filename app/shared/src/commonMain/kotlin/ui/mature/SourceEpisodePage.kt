@@ -60,6 +60,7 @@ import com.wynime.app.platform.features.getComponentAccessors
 import com.wynime.app.ui.episode.share.MediaShareData
 import com.wynime.app.ui.foundation.AbstractViewModel
 import com.wynime.app.ui.foundation.LocalPlatform
+import com.wynime.app.ui.foundation.effects.ScreenOnEffect
 import com.wynime.app.ui.foundation.launchInBackground
 import com.wynime.app.ui.foundation.layout.LocalPlatformWindow
 import com.wynime.app.ui.foundation.layout.WynimeWindowInsets
@@ -329,6 +330,7 @@ internal fun SourceEpisodePage(
     val loading = vm.videoLoadingState
     val load by loading.collectAsStateWithLifecycle(VideoLoadingState.ResolvingSource)
     val properties by player.mediaProperties.collectAsStateWithLifecycle()
+    val playerState by player.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val window = LocalPlatformWindow.current
@@ -357,6 +359,7 @@ internal fun SourceEpisodePage(
         onDispose { vm.onStop() }
     }
     if (android) {
+        if (playerState.playWhenReady) ScreenOnEffect()
         LaunchedEffect(expanded, context, window) {
             context.setSystemBarVisible(window, !expanded)
         }

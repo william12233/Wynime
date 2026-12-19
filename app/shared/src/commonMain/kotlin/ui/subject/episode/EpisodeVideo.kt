@@ -301,7 +301,7 @@ fun EpisodeVideoImpl(
                     VideoPlayer(
                         playerState,
                         Modifier
-                            .ifThen(statusBarHeight != 0.dp) {
+                            .ifThen(!compactPortraitControls && statusBarHeight != 0.dp) {
                                 offset(x = -statusBarHeight / 2, y = 0.dp)
                             }
                             .onSizeChanged {

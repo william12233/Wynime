@@ -165,9 +165,9 @@ fun MatureDetailScreen(
                         state.detail?.card?.title ?: card.title,
                         style = MaterialTheme.typography.titleLarge,
                     )
-                    if (card.episodeText != null) {
+                    card.episodeText?.let { episodeText ->
                         Text(
-                            card.episodeText,
+                            episodeText,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

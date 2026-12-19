@@ -101,9 +101,9 @@ fun MatureSubjectCardItem(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 6.dp),
         )
-        if (card.episodeText != null) {
+        card.episodeText?.let { episodeText ->
             Text(
-                text = card.episodeText,
+                text = episodeText,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

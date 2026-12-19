@@ -122,7 +122,7 @@ class MaturePlayerViewModel(
     }
 
     fun togglePlayPause() {
-        player.togglePlayWhenReady()
+        if (playWhenReady.value) player.pause() else player.play()
     }
 
     fun seekTo(positionMs: Long) {

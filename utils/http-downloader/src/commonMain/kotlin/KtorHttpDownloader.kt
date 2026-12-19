@@ -172,7 +172,7 @@ open class KtorHttpDownloader(
         url: String,
         options: DownloadOptions,
     ): DownloadState? {
-        val mediaType = getMediaTypeFromUrl(url) ?: MediaType.MP4
+        val mediaType = options.mediaType ?: getMediaTypeFromUrl(url) ?: MediaType.MP4
         logger.info { "Preparing to download with id=$downloadId, mediaType=$mediaType" }
 
         stateMutex.withLock {
@@ -353,8 +353,12 @@ open class KtorHttpDownloader(
         deleteDownloadArtifacts(oldState)
         val newState = stateMutex.withLock {
             val entry = _downloadStatesFlow.value[downloadId] ?: return@withLock null
+            val mediaType = options.mediaType ?: entry.state.mediaType
             val refreshed = entry.state.copy(
                 url = url,
+                mediaType = mediaType,
+                relativeOutputPath = if (mediaType == entry.state.mediaType) entry.state.relativeOutputPath
+                    else downloadId.value + mediaType.outputFileExtension,
                 segments = emptyList(),
                 totalSegments = 0,
                 downloadedBytes = 0L,

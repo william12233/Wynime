@@ -193,4 +193,5 @@ data class DownloadOptions(
     val headers: Map<String, String> = emptyMap(),
     val maxRetriesPerSegment: Int = 100,
     val baseRetryDelayMillis: Long = 1000L,
+    val mediaType: MediaType? = null,
 )

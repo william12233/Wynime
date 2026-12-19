@@ -96,7 +96,7 @@ internal fun SourceDownloadsPage(
         onPlay = { entry ->
             byId[entry.id]?.item?.let { item ->
                 play(NavRoutes.MaturePlayer(item.card.ref.pluginId, item.card.ref.subjectId, item.channel,
-                    item.episode, item.card.title, item.name, item.card.coverUrl))
+                    item.episode, item.card.title, item.name, item.card.coverUrl, downloadOnly = true))
             }
         },
         onResume = { entry -> byId[entry.id]?.let { supportTransfer(context, manager.enqueue(it.item)) } },

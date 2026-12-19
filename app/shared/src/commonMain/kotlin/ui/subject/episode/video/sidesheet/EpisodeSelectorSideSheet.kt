@@ -194,6 +194,8 @@ internal fun EpisodeSelectorRow(
     selected: Boolean,
     onClick: () -> Unit,
     onToggleWatched: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val watched = item.collectionType.isDoneOrDropped()
     val color = contentColorForWatchStatus(item.collectionType, item.isKnownBroadcast)
@@ -201,7 +203,8 @@ internal fun EpisodeSelectorRow(
         headlineContent = {
             Text(item.title.ifBlank { stringResource(Lang.subject_episode_default_title, item.ep) }, color = color)
         },
-        modifier = Modifier.combinedClickable(
+        modifier = modifier.combinedClickable(
+            enabled = enabled,
             onClick = onClick,
             onLongClick = onToggleWatched,
             onLongClickLabel = stringResource(if (watched) Lang.subject_episode_unwatch else Lang.subject_episode_mark_watched),

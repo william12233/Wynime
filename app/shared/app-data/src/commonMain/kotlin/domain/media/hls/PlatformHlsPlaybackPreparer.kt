@@ -69,7 +69,7 @@ class PlatformHlsPlaybackPreparer internal constructor(
         if (!options.isEnabled) {
             return HlsPlaybackPreparerResult(data)
         }
-        if (!data.uri.isCandidateHlsUri()) {
+        if (!options.isDeclaredHls && !data.uri.isCandidateHlsUri()) {
             return HlsPlaybackPreparerResult(data)
         }
         val manifestProbeStarted = TimeSource.Monotonic.markNow()

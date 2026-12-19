@@ -23,6 +23,8 @@ import com.wynime.app.ui.framework.assertScreenshot
 import com.wynime.app.ui.framework.runWynimeComposeUiTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.math.abs
 
 class MatureMainContentTest {
     @Test
@@ -49,10 +51,14 @@ class MatureMainContentTest {
                 }
             }
         }
+        val card = onNodeWithTag("mature_subject_card_plugin_one", useUnmergedTree = true)
+        val homeCardWidth = card.fetchSemanticsNode().boundsInRoot.width
         onNodeWithText("最新上線").performClick()
         waitForIdle()
         assertEquals(section.id, requested)
         onNodeWithText("作品一").assertIsDisplayed()
+        val gridCardWidth = card.fetchSemanticsNode().boundsInRoot.width
+        assertTrue(abs(homeCardWidth - gridCardWidth) <= 1f, "Home: $homeCardWidth, grid: $gridCardWidth")
     }
 
     @Test

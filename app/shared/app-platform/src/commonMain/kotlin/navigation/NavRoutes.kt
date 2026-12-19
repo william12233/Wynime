@@ -170,6 +170,7 @@ sealed class NavRoutes : NavKey {
         val title: String = "",
         val episodeTitle: String = "",
         val coverUrl: String? = null,
+        val downloadOnly: Boolean = false,
     ) : NavRoutes()
 }
 

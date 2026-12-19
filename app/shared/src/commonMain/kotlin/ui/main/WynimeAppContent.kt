@@ -17,7 +17,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -106,15 +105,13 @@ fun WynimeAppContent(wynimeNavigator: WynimeNavigator) {
     val appState = wynimeAppViewModel.appState.collectAsStateWithLifecycle(null).value ?: return
 
     // 模式狀態只在記憶體：重開 App 回到一般模式。兩種模式各有獨立導航堆疊，
-    // 切回一般模式時清除成熟模式堆疊；成熟模式堆疊不做 saveable 保存。
+    // 同一個程序內重建 Activity 時，保留目前詳情和播放器路由。
     val appModeController = remember {
         KoinPlatform.getKoin().getOrNull<AppModeController>() ?: AppModeController()
     }
     val appMode by appModeController.mode.collectAsStateWithLifecycle()
     val generalBackStack = rememberWynimeBackStack(appState.initialNavRoute)
-    val matureBackStack = remember {
-        mutableStateListOf<NavRoutes>(NavRoutes.MatureMain())
-    }
+    val matureBackStack = rememberWynimeBackStack(NavRoutes.MatureMain())
     val backStack = if (appMode == AppMode.Mature) matureBackStack else generalBackStack
     wynimeNavigator.setBackStack(backStack)
     LaunchedEffect(appMode) {

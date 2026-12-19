@@ -61,6 +61,28 @@ class PlatformHlsPlaybackPreparerTest {
     }
 
     @Test
+    fun `a declared HLS stream without a filename uses the shared proxy`() = runTest {
+        val server = StaticManifestServer(manifest)
+        val provider = DefaultHttpClientProvider(NoProxyProvider, backgroundScope)
+        val preparer = PlatformHlsPlaybackPreparer(provider)
+        val uri = UriMediaData("${server.baseUrl}/anime/01/start")
+        try {
+            val ordinary = preparer.prepare(uri, HlsPlaybackOptions(proxySegments = true))
+            assertNull(ordinary.session)
+            val declared = preparer.prepare(uri, HlsPlaybackOptions(proxySegments = true, isDeclaredHls = true))
+            try {
+                assertIs<HlsPlaybackProxySession>(declared.session)
+                assertContains(URI(declared.data.uri).toURL().readText(), "#EXTM3U")
+            } finally {
+                declared.session?.close()
+            }
+        } finally {
+            provider.forceReleaseAll()
+            server.close()
+        }
+    }
+
+    @Test
     fun `manifest probe timeout falls back to original stream URL`() = runTest {
         val server = StaticManifestServer(manifest, responseDelayMillis = 250)
         val provider = DefaultHttpClientProvider(NoProxyProvider, backgroundScope)

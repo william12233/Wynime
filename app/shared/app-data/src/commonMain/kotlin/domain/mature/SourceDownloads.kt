@@ -1,6 +1,9 @@
 package com.wynime.app.domain.mature
 
 import androidx.datastore.core.DataStore
+import com.wynime.app.domain.media.player.data.SystemFileMediaDataProvider
+import com.wynime.app.domain.media.player.data.WynimeSystemFileMediaData
+import com.wynime.datasources.api.topic.ResourceLocation
 import com.wynime.app.domain.sourceplugin.sha256Hex
 import com.wynime.utils.coroutines.IO_
 import com.wynime.utils.httpdownloader.DownloadId
@@ -8,6 +11,7 @@ import com.wynime.utils.httpdownloader.DownloadOptions
 import com.wynime.utils.httpdownloader.DownloadState
 import com.wynime.utils.httpdownloader.DownloadStatus
 import com.wynime.utils.httpdownloader.KtorHttpDownloader
+import com.wynime.utils.httpdownloader.MediaType
 import com.wynime.utils.io.resolve
 import com.wynime.utils.ktor.ScopedHttpClient
 import kotlinx.collections.immutable.toPersistentMap
@@ -22,9 +26,14 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.io.IOException
+import kotlinx.io.buffered
+import kotlinx.io.readByteArray
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import kotlinx.serialization.Serializable
+import org.openani.mediamp.source.MediaExtraFiles
 
 @Serializable
 data class SourceDownload(
@@ -91,12 +100,43 @@ class SourceDownloads(
         data.items.map { SourceTransfer(it, byId[it.id], it.id in failed) }
     }
 
-    suspend fun localUri(item: SourceDownload): String? {
+    suspend fun openLocalMedia(item: SourceDownload, cleanup: CoroutineScope): WynimeSystemFileMediaData? {
         ready.await()
         val state = engine.getState(item.id) ?: return null
         if (state.status != DownloadStatus.COMPLETED) return null
+        val path = withContext(Dispatchers.IO_) { playablePath(state) } ?: run {
+            errors.update { it + item.id }
+            return null
+        }
+        val type = if (state.relativeOutputPath.endsWith(".ts", ignoreCase = true))
+            ResourceLocation.LocalFile.FileType.MPTS
+        else ResourceLocation.LocalFile.FileType.CONTAINED
+        return SystemFileMediaDataProvider(path, MediaExtraFiles.EMPTY, type).open(cleanup)
+    }
+
+    private fun playablePath(state: DownloadState): Path? {
         val path = root.resolve(state.relativeOutputPath)
-        return if (SystemFileSystem.exists(path)) "file://$path" else null
+        try {
+            val size = SystemFileSystem.metadataOrNull(path)?.size ?: return null
+            if (size <= 0L) return null
+            // A playlist saved as an MP4 by a URL-only type guess is not an offline video.
+            if (size >= 7 && state.mediaType == MediaType.MP4) {
+                SystemFileSystem.source(path).buffered().use {
+                    if (it.readByteArray(7).decodeToString() == "#EXTM3U") return null
+                }
+            }
+            return path
+        } catch (_: IOException) {
+            return null
+        }
+    }
+
+    suspend fun completedEpisodes(item: SourceDownload): List<MatureEpisode> {
+        ready.await()
+        return store.data.first().items.filter {
+            it.card.ref == item.card.ref && it.channel == item.channel &&
+                engine.getState(it.id)?.status == DownloadStatus.COMPLETED
+        }.map { MatureEpisode(it.episode, it.name) }
     }
 
     private fun operate(item: SourceDownload, block: suspend (DownloadId) -> Unit) =
@@ -119,18 +159,29 @@ class SourceDownloads(
         store.updateData { data ->
             if (data.items.any { it.id == id }) data else data.copy(items = data.items + item)
         }
-        val old = engine.getState(id)
-        if (old?.status == DownloadStatus.PAUSED && old.segments.isNotEmpty()) {
-            check(engine.resume(id))
+        var old = engine.getState(id)
+        val invalidCompleted = old?.let {
+            it.status == DownloadStatus.COMPLETED && playablePath(it) == null
+        } == true
+        if (!invalidCompleted && old != null && old.status !in listOf(DownloadStatus.PAUSED, DownloadStatus.FAILED)) {
             return@operate
         }
-        if (old != null && old.status !in listOf(DownloadStatus.PAUSED, DownloadStatus.FAILED)) return@operate
         val source = checkNotNull(provider.resolve(item.card.ref, item.channel, item.episode))
-        val options = DownloadOptions(headers = source.headers)
+        val format = when (source.format) {
+            MatureMediaFormat.HLS -> MediaType.M3U8
+            MatureMediaFormat.MP4 -> MediaType.MP4
+            MatureMediaFormat.WEB -> error("Download requires a direct media source")
+            MatureMediaFormat.UNKNOWN -> null
+        }
+        val options = DownloadOptions(headers = source.headers, mediaType = format)
+        if (invalidCompleted) {
+            check(engine.remove(id))
+            old = null
+        }
         if (old == null) {
             checkNotNull(engine.downloadWithId(id, source.url, options))
         } else {
-            if (old.url != source.url || old.requestHeaders != source.headers) {
+            if (old.url != source.url || old.requestHeaders != source.headers || format != null && old.mediaType != format) {
                 check(engine.replaceSource(id, source.url, options))
             }
             check(engine.resume(id))

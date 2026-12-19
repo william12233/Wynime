@@ -19,4 +19,12 @@ class NavigationSerializationCompatibilityTest {
         val payload = """{"type":"me.him188.ani.app.navigation.NavRoutes.QrLoginConfirm","requestId":"previous-request"}"""
         assertEquals(NavRoutes.QrLoginConfirm("previous-request"), Json.decodeFromString<NavRoutes>(payload))
     }
+
+    @Test
+    fun `download playback keeps the offline contract if navigation is saved`() {
+        val streamed = NavRoutes.MaturePlayer("source", "series", "hd", "005")
+        val offline = streamed.copy(downloadOnly = true)
+        assertEquals(streamed, Json.decodeFromString<NavRoutes>(Json.encodeToString<NavRoutes>(streamed)))
+        assertEquals(offline, Json.decodeFromString<NavRoutes>(Json.encodeToString<NavRoutes>(offline)))
+    }
 }

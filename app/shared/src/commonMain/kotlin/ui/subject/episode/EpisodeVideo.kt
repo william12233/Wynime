@@ -212,6 +212,8 @@ fun EpisodeVideoImpl(
     ),
     fastForwardSpeed: Float = 3f,
     contentWindowInsets: WindowInsets = WindowInsets(0.dp),
+    compactPortraitControls: Boolean = false,
+    showCacheAction: Boolean = true,
 ) {
 
     var isLocked by remember { mutableStateOf(false) }
@@ -275,6 +277,8 @@ fun EpisodeVideoImpl(
                                 onTogglePlayerStats = { showPlayerStats = !showPlayerStats },
                                 alwaysOnTop = alwaysOnTop,
                                 onToggleAlwaysOnTop = onToggleAlwaysOnTop,
+                                compactPortraitControls = compactPortraitControls,
+                                showCacheAction = showCacheAction,
                             )
                         },
 
@@ -398,7 +402,7 @@ fun EpisodeVideoImpl(
                 }
             },
             rhsButtons = {
-                if (expanded && (LocalPlatform.current.isDesktop() || LocalPlatform.current.isAndroid())) {
+                if (!compactPortraitControls && expanded && (LocalPlatform.current.isDesktop() || LocalPlatform.current.isAndroid())) {
                     ScreenshotButton(
                         onClick = onClickScreenshot,
                     )
@@ -593,6 +597,8 @@ private fun EpisodeVideoTopBarActions(
     onTogglePlayerStats: () -> Unit,
     alwaysOnTop: Boolean = false,
     onToggleAlwaysOnTop: (() -> Unit)? = null,
+    compactPortraitControls: Boolean,
+    showCacheAction: Boolean,
 ) {
     var showShareDropdown by rememberSaveable { mutableStateOf(false) }
     var showMoreDropdown by rememberSaveable { mutableStateOf(false) }
@@ -628,13 +634,15 @@ private fun EpisodeVideoTopBarActions(
         }
     }
 
-    IconButton({ onClickSkipOpEd(playerState.currentPositionMillis.value) }) {
-        val icon = when (skipDurationSeconds) {
-            85L -> WynimeIcons.Forward85
-            90L -> WynimeIcons.Forward90
-            else -> WynimeIcons.Forward80
+    if (!compactPortraitControls) {
+        IconButton({ onClickSkipOpEd(playerState.currentPositionMillis.value) }) {
+            val icon = when (skipDurationSeconds) {
+                85L -> WynimeIcons.Forward85
+                90L -> WynimeIcons.Forward90
+                else -> WynimeIcons.Forward80
+            }
+            Icon(icon, fastForwardSecondsText)
         }
-        Icon(icon, fastForwardSecondsText)
     }
 
     if (expanded) {
@@ -664,11 +672,13 @@ private fun EpisodeVideoTopBarActions(
             }
         }
 
-        IconButton(
-            { sheetsController.navigateTo(EpisodeVideoSideSheetPage.MEDIA_SELECTOR) },
-            Modifier.testTag(TAG_SHOW_MEDIA_SELECTOR),
-        ) {
-            Icon(Icons.Rounded.DisplaySettings, contentDescription = selectMediaSourceText)
+        if (!compactPortraitControls) {
+            IconButton(
+                { sheetsController.navigateTo(EpisodeVideoSideSheetPage.MEDIA_SELECTOR) },
+                Modifier.testTag(TAG_SHOW_MEDIA_SELECTOR),
+            ) {
+                Icon(Icons.Rounded.DisplaySettings, contentDescription = selectMediaSourceText)
+            }
         }
     }
 
@@ -725,28 +735,34 @@ private fun EpisodeVideoTopBarActions(
                 },
                 leadingIcon = { Icon(Icons.Outlined.Analytics, null) },
             )
-            DropdownMenuItem(
-                text = { Text(externalLinksText) },
-                onClick = {
-                    showMoreDropdown = false
-                    showShareDropdown = true
-                },
-                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) },
-            )
-            DropdownMenuItem(
-                text = { Text(cacheText) },
-                onClick = {
-                    showMoreDropdown = false
-                    onClickCache()
-                },
-                leadingIcon = { Icon(Icons.Rounded.Download, null) },
+            if (!compactPortraitControls) {
+                DropdownMenuItem(
+                    text = { Text(externalLinksText) },
+                    onClick = {
+                        showMoreDropdown = false
+                        showShareDropdown = true
+                    },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null) },
+                )
+            }
+            if (showCacheAction) {
+                DropdownMenuItem(
+                    text = { Text(cacheText) },
+                    onClick = {
+                        showMoreDropdown = false
+                        onClickCache()
+                    },
+                    leadingIcon = { Icon(Icons.Rounded.Download, null) },
+                )
+            }
+        }
+        if (!compactPortraitControls) {
+            ShareEpisodeDropdown(
+                shareData,
+                showShareDropdown,
+                onDismissRequest = { showShareDropdown = false },
             )
         }
-        ShareEpisodeDropdown(
-            shareData,
-            showShareDropdown,
-            onDismissRequest = { showShareDropdown = false },
-        )
         if (videoEnhancement != null && !expanded) {
             VideoEnhancementDropdown(
                 videoEnhancement,
@@ -756,7 +772,7 @@ private fun EpisodeVideoTopBarActions(
         }
     }
 
-    if (expanded && LocalPlatform.current.isDesktop()) {
+    if (!compactPortraitControls && expanded && LocalPlatform.current.isDesktop()) {
         IconButton(
             { onToggleSidebar(!sidebarVisible) },
             Modifier.testTag(TAG_COLLAPSE_SIDEBAR),

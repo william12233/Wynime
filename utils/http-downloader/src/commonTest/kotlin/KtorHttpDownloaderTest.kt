@@ -124,7 +124,7 @@ class KtorHttpDownloaderTest {
                             )
                         }
 
-                        "https://example.com/playlist.m3u8" -> {
+                        "https://example.com/playlist.m3u8", "https://example.com/stream?token=fixture" -> {
                             respond(
                                 content = MEDIA_PLAYLIST,
                                 status = HttpStatusCode.OK,
@@ -541,6 +541,22 @@ class KtorHttpDownloaderTest {
         assertTrue(lastFfmpegArgs?.contains("-allowed_extensions") == true)
         assertTrue(lastFfmpegArgs?.contains("-protocol_whitelist") == true)
         assertTrue(lastInputPlaylistContent?.contains("0.ts") == true)
+    }
+
+    @Test
+    fun `declared HLS on a URL without an extension is downloaded as video`() = testScope.runTest {
+        val id = DownloadId("extensionless-hls")
+        val state = downloader.downloadWithId(
+            downloadId = id,
+            url = "https://example.com/stream?token=fixture",
+            options = DownloadOptions(mediaType = MediaType.M3U8),
+        )
+        assertNotNull(state)
+        downloader.joinDownload(id)
+        val completed = assertNotNull(downloader.getState(id))
+        assertEquals(MediaType.M3U8, completed.mediaType)
+        assertEquals(DownloadStatus.COMPLETED, completed.status)
+        assertEquals(1024 + 2048 + 3072, fileSystem.metadata(Path("$tempDir/extensionless-hls.mp4")).size)
     }
 
     @Test

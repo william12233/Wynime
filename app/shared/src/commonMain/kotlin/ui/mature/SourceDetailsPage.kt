@@ -32,11 +32,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.wynime.utils.httpdownloader.DownloadStatus
 import com.wynime.app.domain.mature.MatureBrowseProvider
 import com.wynime.app.domain.mature.MatureChannel
 import com.wynime.app.domain.mature.MatureEpisode
@@ -128,10 +130,13 @@ fun SourceDetailsPage(
     val history by viewModel.history.collectAsStateWithLifecycle(emptyList())
     val last = history.firstOrNull { it.ref == card.ref }
     val transfers by viewModel.downloads.transfers.collectAsStateWithLifecycle(emptyList())
-    val queued = transfers.map { Triple(it.item.card.ref, it.item.channel, it.item.episode) }.toSet()
+    val queued = transfers.filter { !it.failed && it.state?.status != DownloadStatus.FAILED }
+        .map { Triple(it.item.card.ref, it.item.channel, it.item.episode) }.toSet()
+    val cached = transfers.filter { it.state?.status == DownloadStatus.COMPLETED }
+        .map { Triple(it.item.card.ref, it.item.channel, it.item.episode) }.toSet()
     val isFavorite by viewModel.isFavorite.collectAsStateWithLifecycle()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    var selectedChannelId by remember { mutableStateOf<String?>(null) }
+    var selectedChannelId by rememberSaveable { mutableStateOf<String?>(null) }
 
     Scaffold(
         modifier = modifier,
@@ -161,7 +166,7 @@ fun SourceDetailsPage(
                     Text(stringResource(if (isFavorite) Lang.mature_detail_favorited else Lang.mature_detail_favorite))
                 }
             }
-            val info: @Composable () -> Unit = { Text(subject.episodeText ?: subject.ref.pluginId) }
+            val info: @Composable () -> Unit = { subject.episodeText?.let { Text(it) } }
             val tags = state.detail?.tags.orEmpty().joinToString(" · ")
             if (currentWindowAdaptiveInfo1().isWidthAtLeastMedium) {
                 SubjectDetailsHeaderWide(
@@ -219,7 +224,7 @@ fun SourceDetailsPage(
                         )
                     } else {
                         var selecting by remember(selectedChannel.id) { mutableStateOf(false) }
-                        var reversed by remember { mutableStateOf(false) }
+                        var reversed by rememberSaveable { mutableStateOf(false) }
                         var chosen by remember(selectedChannel.id) { mutableStateOf(emptySet<String>()) }
                         fun download(ep: MatureEpisode) = SourceDownload(
                             state.detail?.card ?: card, selectedChannel.id, ep.id, ep.name,
@@ -244,27 +249,20 @@ fun SourceDetailsPage(
                                 }) { Text("下載所選 (${chosen.size})") }
                             }
                         }
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.testTag("mature_episode_list"),
-                        ) {
-                            (if (reversed) episodes.asReversed() else episodes).forEach { episode ->
-                                OutlinedButton(
+                        val indexed = episodes.withIndex().toList()
+                        Column(modifier = Modifier.testTag("mature_episode_list")) {
+                            (if (reversed) indexed.asReversed() else indexed).forEach { (index, episode) ->
+                                MatureEpisodeRow(
+                                    episode = episode,
+                                    index = index,
+                                    selected = if (selecting) episode.id in chosen else episode.id == last?.episodeId,
+                                    cached = Triple(card.ref, selectedChannel.id, episode.id) in cached,
                                     enabled = !selecting || !queuedEpisode(episode),
                                     onClick = {
                                         if (!selecting) onClickEpisode(selectedChannel, episode)
                                         else chosen = if (episode.id in chosen) chosen - episode.id else chosen + episode.id
                                     },
-                                    modifier = Modifier.testTag("mature_episode_${episode.id}"),
-                                ) {
-                                    Text(episode.name + when {
-                                        selecting && episode.id in chosen -> " ✓"
-                                        queuedEpisode(episode) -> " ↓"
-                                        episode.id == last?.episodeId -> " ▶"
-                                        else -> ""
-                                    })
-                                }
+                                )
                             }
                         }
                     }

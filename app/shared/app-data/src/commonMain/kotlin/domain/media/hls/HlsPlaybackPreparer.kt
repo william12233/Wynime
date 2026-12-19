@@ -18,6 +18,7 @@ data class HlsPlaybackOptions(
      * require the proxy even when OP/ED skipping is disabled.
      */
     val prefetchSegments: Boolean = proxySegments,
+    val isDeclaredHls: Boolean = false,
 ) {
     val isEnabled: Boolean get() = filterSegments || proxySegments
 

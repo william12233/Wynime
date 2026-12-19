@@ -4,10 +4,12 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -37,6 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -51,7 +54,7 @@ import com.wynime.app.ui.adaptive.WynimeTopAppBar
 import com.wynime.app.ui.adaptive.WynimeTopAppBarDefaults
 import com.wynime.app.ui.adaptive.navigation.WynimeNavigationSuiteDefaults
 import com.wynime.app.ui.foundation.animation.LocalWynimeMotionScheme
-import com.wynime.app.ui.foundation.layout.CarouselItemDefaults
+import com.wynime.app.ui.exploration.recommend.RecommendationDefaults
 import com.wynime.app.ui.foundation.layout.WynimeWindowInsets
 import com.wynime.app.ui.foundation.layout.currentWindowAdaptiveInfo1
 import com.wynime.app.ui.foundation.navigation.BackHandler
@@ -287,17 +290,26 @@ private fun MatureSectionRow(
             trailingActions = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "查看全部") },
             contentPadding = PaddingValues(horizontal = 16.dp),
         )
-        val size = CarouselItemDefaults.itemSize()
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            items(subjects, key = { it.ref.syncKey }) { card ->
-                MatureSubjectCardItem(
-                    card,
-                    onClick = { onClickSubject(card) },
-                    modifier = Modifier.width(size.preferredWidth),
-                )
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val layout = RecommendationDefaults.layoutParameters()
+            val density = LocalDensity.current
+            val available = with(density) { (maxWidth - 32.dp).coerceAtLeast(1.dp).roundToPx() }
+            val spacing = with(density) { layout.horizontalArrangement.spacing.roundToPx() }
+            val cell = with(layout.gridCells) {
+                density.calculateCrossAxisCellSizes(available, spacing).first()
+            }
+            val width = with(density) { cell.toDp() }
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = layout.horizontalArrangement,
+            ) {
+                items(subjects, key = { it.ref.syncKey }) { card ->
+                    MatureSubjectCardItem(
+                        card,
+                        onClick = { onClickSubject(card) },
+                        modifier = Modifier.width(width),
+                    )
+                }
             }
         }
     }

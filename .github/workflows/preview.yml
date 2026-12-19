@@ -17,20 +17,24 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-      - name: Get JBR (Linux)
+      - id: jbr
+        name: Get JBR (Linux)
         env:
           RUNNER_TOOL_CACHE: ${{ runner.tool_cache }}
           JBR_URL: https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-21.0.11-linux-x64-b1163.116.tar.gz
           JBR_CHECKSUM_URL: https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-21.0.11-linux-x64-b1163.116.tar.gz.checksum
         run: python .github/workflows/download_jbr.py
       - name: Setup JBR 21
-        uses: actions/setup-java@v4
+        uses: gmitch215/setup-java@6d2c5e1f82f180ae79f799f0ed6e3e5efb4e664d
         with:
-          distribution: jdkfile
-          jdkFile: ${{ runner.tool_cache }}/jbr.tar.gz
           java-version: '21'
+          distribution: jdkfile
+          jdkFile: ${{ steps.jbr.outputs.jbrLocation }}
       - name: Build preview APK
-        run: ./gradlew assembleDefaultDebug --console=plain -Dfile.encoding=UTF-8 "-Dorg.gradle.jvmargs=-Xmx8g"
+        run: |
+          echo "jvm.toolchain.version=21" >> local.properties
+          chmod +x gradlew
+          ./gradlew assembleDefaultDebug --console=plain -Dfile.encoding=UTF-8 "-Dorg.gradle.jvmargs=-Xmx8g -Dkotlin.daemon.jvm.options=-Xmx6g"
       - name: Collect APK
         run: |
           mkdir -p preview-out

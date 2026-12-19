@@ -72,7 +72,7 @@ class WynimeCloudClient(
     }
 
     suspend fun logoutAccountSession(refreshToken: String) {
-        use { http -> DefaultApi(BASE_URL, http).logoutAccountSession(RefreshRequest(refreshToken)).body<Unit>() }
+        use { http -> DefaultApi(BASE_URL, http).logoutAccountSession(RefreshRequest(refreshToken)).body() }
     }
 
     suspend fun getAccount(accessToken: String): AccountProfile = use { http ->
@@ -86,14 +86,14 @@ class WynimeCloudClient(
     suspend fun revokeAccountDevice(accessToken: String, deviceId: String) {
         use { http ->
             DefaultApi(BASE_URL, http).apply { setBearerToken(accessToken) }
-                .revokeAccountDevice(RevokeDeviceRequest(deviceId)).body<Unit>()
+                .revokeAccountDevice(RevokeDeviceRequest(deviceId)).body()
         }
     }
 
     suspend fun deleteAccount(accessToken: String, email: String) {
         use { http ->
             DefaultApi(BASE_URL, http).apply { setBearerToken(accessToken) }
-                .deleteAccount(DeleteAccountRequest(email)).body<Unit>()
+                .deleteAccount(DeleteAccountRequest(email)).body()
         }
     }
 

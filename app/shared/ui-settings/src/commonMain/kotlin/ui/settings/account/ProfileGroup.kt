@@ -7,7 +7,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
@@ -15,6 +17,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.wynime.app.domain.session.auth.OAuthPlatform
+import com.wynime.app.platform.LocalContext
+import com.wynime.app.platform.navigation.rememberAsyncBrowserNavigator
+import kotlinx.coroutines.launch
 import com.wynime.app.ui.foundation.avatar.AvatarImage
 import com.wynime.app.ui.foundation.icons.BangumiNext
 import com.wynime.app.ui.foundation.layout.currentWindowAdaptiveInfo1
@@ -33,11 +38,21 @@ fun SettingsScope.ProfileGroup(
     onNavigateToBangumiSync: () -> Unit,
     onNavigateToOAuth: (OAuthPlatform) -> Unit,
     vm: ProfileViewModel = viewModel<ProfileViewModel> { ProfileViewModel() },
+    accountVm: WynimeAccountViewModel = viewModel<WynimeAccountViewModel> { WynimeAccountViewModel() },
     modifier: Modifier = Modifier,
 
 ) {
     val state by vm.stateFlow.collectAsStateWithLifecycle(initialValue = AccountSettingsState.Empty)
     val asyncHandler = rememberAsyncHandler()
+    val scope = rememberCoroutineScope()
+    val browserNavigator = rememberAsyncBrowserNavigator()
+    val context = LocalContext.current
+    val account by accountVm.account.collectAsStateWithLifecycle(initialValue = null)
+    val devices by accountVm.devices.collectAsStateWithLifecycle()
+    val accountError by accountVm.error.collectAsStateWithLifecycle()
+    LaunchedEffect(account?.accountId) {
+        if (account != null) accountVm.refreshDevices()
+    }
     val selfInfo = state.selfInfo.selfInfo
     val isLoggedIn = state.selfInfo.isSessionValid == true
 
@@ -49,6 +64,93 @@ fun SettingsScope.ProfileGroup(
                 url = selfInfo?.avatarUrl,
                 modifier = Modifier.clip(CircleShape),
             )
+        }
+
+
+        Group({ Text("Wynime 帳號") }) {
+            if (account == null) {
+                TextItem(
+                    title = { Text("使用 Google 登入") },
+                    description = {
+                        Text(
+                            accountError
+                                ?: if (accountVm.googleConfigured) {
+                                    "登入後可在不同裝置同步收藏、歷史與播放進度。"
+                                } else {
+                                    "Google 登入尚未設定完成。"
+                                },
+                        )
+                    },
+                    onClick = if (accountVm.googleConfigured) {
+                        {
+                            scope.launch {
+                                accountVm.loginWithGoogle { url ->
+                                    browserNavigator.openBrowser(context, url)
+                                }
+                            }
+                        }
+                    } else {
+                        null
+                    },
+                    modifier = Modifier.testTag("wynime-google-login"),
+                )
+            } else {
+                TextItem(
+                    title = { Text(account?.displayName ?: "Wynime 帳號") },
+                    description = { Text(accountError ?: account?.email ?: "") },
+                    modifier = Modifier.testTag("wynime-account"),
+                )
+                TextItem(
+                    title = { Text(if (account?.bangumiLinked == true) "已綁定 Bangumi" else "綁定 Bangumi") },
+                    description = {
+                        Text(
+                            if (account?.bangumiLinked == true) {
+                                "點按解除綁定，收藏與進度資料保留在 Wynime 帳號。"
+                            } else {
+                                "綁定後收藏與播放進度以 Wynime 帳號同步。"
+                            },
+                        )
+                    },
+                    onClick = {
+                        scope.launch {
+                            if (account?.bangumiLinked == true) {
+                                accountVm.unlinkBangumi()
+                            } else {
+                                accountVm.linkBangumi { url ->
+                                    browserNavigator.openBrowser(context, url)
+                                }
+                            }
+                        }
+                    },
+                    modifier = Modifier.testTag("wynime-bangumi-link"),
+                )
+                for (device in devices) {
+                    TextItem(
+                        title = { Text(device.deviceName ?: device.deviceId) },
+                        description = {
+                            Text(if (device.current) "目前裝置" else "點按撤銷此裝置的登入。")
+                        },
+                        onClick = if (device.current) null else {
+                            { scope.launch { accountVm.revokeDevice(device.deviceId) } }
+                        },
+                        modifier = Modifier.testTag("wynime-device-" + device.deviceId),
+                    )
+                }
+                TextItem(
+                    title = { Text("登出 Wynime 帳號") },
+                    description = { Text("清除此裝置的 Wynime 帳號 session。") },
+                    onClick = { scope.launch { accountVm.logout() } },
+                    modifier = Modifier.testTag("wynime-logout"),
+                )
+                account?.email?.let { email ->
+                    TextItem(
+                        title = { Text("刪除 Wynime 帳號") },
+                        description = { Text("刪除帳號與雲端同步資料，此操作無法復原。") },
+                        onClick = { scope.launch { accountVm.deleteAccount(email) } },
+                        modifier = Modifier.testTag("wynime-delete-account"),
+                    )
+                }
+            }
         }
 
         Group({ Text("Bangumi") }) {

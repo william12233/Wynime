@@ -42,7 +42,7 @@ class FollowedSubjectsRepository(
     settingsRepository: SettingsRepository,
     defaultDispatcher: CoroutineContext = Dispatchers.Default,
 ) : Repository(defaultDispatcher) {
-    private val nsfwModeSettingsFlow = settingsRepository.uiSettings.flow.map { it.searchSettings.nsfwMode }
+    private val nsfwModeSettingsFlow = settingsRepository.uiSettings.flow.map { it.searchSettings.effectiveNsfwMode }
 
     fun followedSubjectsFlow(updatePeriod: Duration = 1.hours): Flow<FollowedSubjectsState> {
         require(updatePeriod > Duration.ZERO) { "updatePeriod must be positive" }

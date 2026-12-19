@@ -3,7 +3,10 @@ package com.wynime.app.navigation
 import kotlinx.serialization.SerialName
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.runtime.Composable
@@ -15,6 +18,10 @@ import com.wynime.app.ui.lang.Lang
 import com.wynime.app.ui.lang.main_screen_page_cache_management
 import com.wynime.app.ui.lang.main_screen_page_collection
 import com.wynime.app.ui.lang.main_screen_page_exploration
+import com.wynime.app.ui.lang.mature_main_page_cache
+import com.wynime.app.ui.lang.mature_main_page_category
+import com.wynime.app.ui.lang.mature_main_page_favorites
+import com.wynime.app.ui.lang.mature_main_page_home
 import org.jetbrains.compose.resources.stringResource
 
 @Serializable
@@ -125,6 +132,45 @@ sealed class NavRoutes : NavKey {
     @SerialName("me.him188.ani.app.navigation.NavRoutes.BangumiMerge")
     @Serializable
     data object BangumiMerge : NavRoutes()
+
+    /** 成熟模式主畫面。只存在於成熟模式自己的導航堆疊，切回一般模式時整疊清除。 */
+    @SerialName("com.wynime.app.navigation.NavRoutes.MatureMain")
+    @Serializable
+    data class MatureMain(
+        val initialPage: MatureMainPage = MatureMainPage.Home,
+    ) : NavRoutes()
+
+    @SerialName("com.wynime.app.navigation.NavRoutes.MatureSearch")
+    @Serializable
+    data class MatureSearch(
+        val keyword: String? = null,
+    ) : NavRoutes()
+
+    /**
+     * 成熟模式作品詳情。作品身分是插件 ID 加插件內的作品 ID（字串），
+     * 與 Bangumi 整數 ID 的路徑完全分開；[title]/[coverUrl] 是顯示用快照。
+     */
+    @SerialName("com.wynime.app.navigation.NavRoutes.MatureDetail")
+    @Serializable
+    data class MatureDetail(
+        val pluginId: String,
+        val subjectId: String,
+        val title: String = "",
+        val coverUrl: String? = null,
+    ) : NavRoutes()
+
+    /** 成熟模式播放頁。播放時以插件 ID + 作品/線路/集數 ID 重新解析短期媒體網址。 */
+    @SerialName("com.wynime.app.navigation.NavRoutes.MaturePlayer")
+    @Serializable
+    data class MaturePlayer(
+        val pluginId: String,
+        val subjectId: String,
+        val channelId: String,
+        val episodeId: String,
+        val title: String = "",
+        val episodeTitle: String = "",
+        val coverUrl: String? = null,
+    ) : NavRoutes()
 }
 
 @Serializable
@@ -179,6 +225,38 @@ enum class SettingsTab {
 
         val Default = APPEARANCE
     }
+}
+
+/** 成熟模式底部欄分頁。 */
+@Serializable
+enum class MatureMainPage {
+    Home,
+    Category,
+    Favorites,
+    Cache,
+    ;
+
+    companion object {
+        @Stable
+        val visibleEntries get() = entries
+    }
+}
+
+@Stable
+fun MatureMainPage.getIcon() = when (this) {
+    MatureMainPage.Home -> Icons.Rounded.Home
+    MatureMainPage.Category -> Icons.Rounded.Category
+    MatureMainPage.Favorites -> Icons.Rounded.Favorite
+    MatureMainPage.Cache -> Icons.Rounded.DownloadDone
+}
+
+@Stable
+@Composable
+fun MatureMainPage.getText(): String = when (this) {
+    MatureMainPage.Home -> stringResource(Lang.mature_main_page_home)
+    MatureMainPage.Category -> stringResource(Lang.mature_main_page_category)
+    MatureMainPage.Favorites -> stringResource(Lang.mature_main_page_favorites)
+    MatureMainPage.Cache -> stringResource(Lang.mature_main_page_cache)
 }
 
 @Stable

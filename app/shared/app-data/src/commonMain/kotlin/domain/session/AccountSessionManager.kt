@@ -1,0 +1,190 @@
+package com.wynime.app.domain.session
+
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import com.wynime.app.data.network.WynimeCloudClient
+import com.wynime.app.data.repository.user.TokenRepository
+import com.wynime.app.data.repository.user.TokenSave
+import com.wynime.cloud.models.AccountDevices
+import com.wynime.cloud.models.AccountProfile
+import com.wynime.cloud.models.BangumiLinkStatus
+import com.wynime.cloud.models.GoogleLoginRequest
+import com.wynime.utils.platform.currentPlatform
+import com.wynime.utils.platform.Uuid
+import kotlin.time.Clock
+
+/**
+ * Wynime account session backed by Google sign-in.
+ *
+ * The refresh token is long-lived and rotates on every refresh; the account
+ * survives app updates and long disuse as long as the refresh token is used
+ * within its lifetime. Bangumi binding is separate state on the account.
+ */
+class AccountSessionManager(
+    private val tokenRepository: TokenRepository,
+    private val cloudClient: WynimeCloudClient,
+    private val clock: Clock = Clock.System,
+) {
+    val account: Flow<TokenSave.AccountSave?> = tokenRepository.accountSave
+
+    private val refreshMutex = Mutex()
+
+    suspend fun loginWithGoogleIdToken(idToken: String): TokenSave.AccountSave {
+        val deviceId = currentDeviceId()
+        val session = cloudClient.loginWithGoogle(
+            GoogleLoginRequest(
+                deviceId = deviceId,
+                idToken = idToken,
+                deviceName = deviceName(),
+            ),
+        )
+        val save = TokenSave.AccountSave(
+            accountId = session.accountId,
+            email = session.email,
+            displayName = session.displayName,
+            avatarUrl = session.avatarUrl,
+            accessToken = session.accessToken,
+            accessExpiresAtMillis = session.accessExpiresAtMillis,
+            refreshToken = session.refreshToken,
+            refreshExpiresAtMillis = session.refreshExpiresAtMillis,
+            deviceId = deviceId,
+            bangumiLinked = session.bangumiLinked,
+        )
+        tokenRepository.setAccountSave(save)
+        return save
+    }
+
+    suspend fun loginWithGoogleAuthorizationCode(
+        authorizationCode: String,
+        redirectUri: String?,
+    ): TokenSave.AccountSave {
+        val deviceId = currentDeviceId()
+        val session = cloudClient.loginWithGoogle(
+            GoogleLoginRequest(
+                deviceId = deviceId,
+                authorizationCode = authorizationCode,
+                redirectUri = redirectUri,
+                deviceName = deviceName(),
+            ),
+        )
+        val save = TokenSave.AccountSave(
+            accountId = session.accountId,
+            email = session.email,
+            displayName = session.displayName,
+            avatarUrl = session.avatarUrl,
+            accessToken = session.accessToken,
+            accessExpiresAtMillis = session.accessExpiresAtMillis,
+            refreshToken = session.refreshToken,
+            refreshExpiresAtMillis = session.refreshExpiresAtMillis,
+            deviceId = deviceId,
+            bangumiLinked = session.bangumiLinked,
+        )
+        tokenRepository.setAccountSave(save)
+        return save
+    }
+
+    /**
+     * Returns a valid access token, refreshing first when it is expired or
+     * close to expiry. Returns null when there is no account session or the
+     * refresh token has expired; network failures propagate so the caller can
+     * keep the local session and retry later.
+     */
+    suspend fun validAccessToken(): String? = refreshMutex.withLock {
+        val save = tokenRepository.accountSave.first() ?: return null
+        val now = clock.now().toEpochMilliseconds()
+        if (save.accessExpiresAtMillis > now + ACCESS_REFRESH_MARGIN_MS) {
+            return save.accessToken
+        }
+        if (save.refreshExpiresAtMillis <= now) {
+            tokenRepository.setAccountSave(null)
+            return null
+        }
+        val tokens = cloudClient.refreshAccountSession(save.refreshToken)
+        tokenRepository.updateAccountSave {
+            it.copy(
+                accessToken = tokens.accessToken,
+                accessExpiresAtMillis = tokens.accessExpiresAtMillis,
+                refreshToken = tokens.refreshToken,
+                refreshExpiresAtMillis = tokens.refreshExpiresAtMillis,
+            )
+        }
+        tokens.accessToken
+    }
+
+    /** Refreshes the stored profile snapshot from the server. */
+    suspend fun refreshProfile(): AccountProfile? {
+        val token = validAccessToken() ?: return null
+        val profile = cloudClient.getAccount(token)
+        tokenRepository.updateAccountSave {
+            it.copy(
+                email = profile.email,
+                displayName = profile.displayName,
+                avatarUrl = profile.avatarUrl,
+                bangumiLinked = profile.bangumiLinked,
+            )
+        }
+        return profile
+    }
+
+    suspend fun logout() {
+        val save = tokenRepository.accountSave.first()
+        tokenRepository.setAccountSave(null)
+        if (save != null) {
+            runCatching { cloudClient.logoutAccountSession(save.refreshToken) }
+        }
+    }
+
+    suspend fun listDevices(): AccountDevices? {
+        val token = validAccessToken() ?: return null
+        return cloudClient.listAccountDevices(token)
+    }
+
+    suspend fun revokeDevice(deviceId: String) {
+        val token = validAccessToken() ?: return
+        cloudClient.revokeAccountDevice(token, deviceId)
+    }
+
+    suspend fun deleteAccount(emailConfirmation: String) {
+        val token = validAccessToken() ?: return
+        cloudClient.deleteAccount(token, emailConfirmation)
+        tokenRepository.setAccountSave(null)
+    }
+
+    suspend fun startBangumiLink(state: String, redirectUri: String? = null): String? {
+        val token = validAccessToken() ?: return null
+        return cloudClient.startBangumiLink(token, state, redirectUri).url
+    }
+
+    suspend fun completeBangumiLink(ticket: String): BangumiLinkStatus? {
+        val token = validAccessToken() ?: return null
+        val status = cloudClient.completeBangumiLink(token, ticket)
+        tokenRepository.updateAccountSave { it.copy(bangumiLinked = status.bangumiLinked) }
+        return status
+    }
+
+    suspend fun unlinkBangumi(): BangumiLinkStatus? {
+        val token = validAccessToken() ?: return null
+        val status = cloudClient.unlinkBangumi(token)
+        tokenRepository.updateAccountSave { it.copy(bangumiLinked = status.bangumiLinked) }
+        return status
+    }
+
+    suspend fun bangumiLinkStatus(): BangumiLinkStatus? {
+        val token = validAccessToken() ?: return null
+        val status = cloudClient.getBangumiLinkStatus(token)
+        tokenRepository.updateAccountSave { it.copy(bangumiLinked = status.bangumiLinked) }
+        return status
+    }
+
+    private suspend fun currentDeviceId(): String {
+        return tokenRepository.accountSave.first()?.deviceId ?: Uuid.randomString()
+    }
+
+    private fun deviceName(): String = currentPlatform().name
+
+    private companion object {
+        const val ACCESS_REFRESH_MARGIN_MS = 60_000L
+    }
+}

@@ -4,7 +4,7 @@
 
 影片來源是由第一方插件索引管理的可執行插件。主程式只負責插件生命週期、來源註冊、媒體解析、播放與下載；網站解析規則與網站 session 狀態由各插件封裝。
 
-目前索引中的線上來源為 `next`、`girigiri`、`2rk`、`dmbus`、`dyttzy`、`baimao`、`akianime`、`mxdm`、`bfzy` 九個插件。其他本地檔案、Jellyfin、Emby 與 Ikaros 來源仍由既有通用來源框架提供。
+目前索引中的線上來源為 `next`、`girigiri`、`2rk`、`dmbus`、`dyttzy`、`baimao`、`akianime`、`mxdm`、`bfzy` 九個一般插件，以及 `mature: true` 的 `huangguo`（黃果，插件 API 第 4 版，只在第二模式顯示）。其他本地檔案、Jellyfin、Emby 與 Ikaros 來源仍由既有通用來源框架提供。
 
 ## 資料流
 
@@ -49,6 +49,25 @@ SourcePluginMediaResolver
 
 來源頻道名稱直接使用網站初始名稱，不在主程式中重新命名。插件解析失敗時回傳可診斷的錯誤，不得讓單一插件載入失敗造成主程式啟動失敗。
 
+### API 版本相容
+
+目前插件 API 為第 4 版（`SourcePluginApi.CURRENT_VERSION`）。第 4 版相對第 3 版是純新增：optional browse/catalog 方法（介面預設實作）、`SourcePluginMetadata.mature` 與 `capabilities`、封面 transform 宣告、`SourceSubject` 的封面比例與集數、`SourceSubjectDetails` 的簡介與標籤。所有被擴充的資料型別都保留第 3 版建構子，browse 方法是 JVM 介面預設方法，因此以第 3 版 API 編譯的既有插件不需改版即可在第 4 版主程式載入執行。
+
+相容規則：
+
+- 主程式接受宣告 `pluginApiVersion` 在 `MIN_SUPPORTED_VERSION`（3）至 `CURRENT_VERSION`（4）之間的插件，超出範圍只顯示不相容狀態，不載入。
+- 使用第 4 版功能的插件必須宣告 4；舊主程式會拒絕載入，不會在缺少對應主程式支援（例如 mature 過濾）時被當成一般來源使用。
+- 索引頂層 `pluginApiVersion` 是能讀取該索引的最舊主程式 API 版本（目前為 3）；每個索引項目與 manifest 各自宣告自己的 `pluginApiVersion` 與 `mature`，商店依項目宣告過濾顯示與安裝資格。
+- `mature: true` 的插件只在主程式的第二模式出現，不註冊進一般模式的搜尋與選源流程；metadata、索引項目與 manifest 三處的 `mature` 必須一致。
+
+### Browse / catalog 能力
+
+宣告 `SourcePluginCapability.BROWSE` 的插件實作 `browseHome()` 回傳首頁分區（`SourceBrowseSection`：標題、作品卡片、可選的分類 ID 與續頁游標）；宣告 `CATEGORIES` 的插件實作 `listCategories()` 與 `browse(SourceBrowseRequest)` 回傳分類列表與分頁結果。分頁游標對主程式不透明：主程式原樣傳回上一頁的 `nextCursor`，`null` 表示第一頁或已無下一頁。未宣告能力的插件使用介面預設實作（`null`／空列表），主程式不得對未宣告能力的插件顯示瀏覽入口。
+
+### 封面 transform
+
+`SourceSubject.coverTransform` 宣告主程式圖片管線在解碼前必須對封面 bytes 做的轉換；插件只宣告，不自行下載或快取封面。目前支援 `aes-cbc`（`SourceCoverTransform.AesCbc`）：`key` 與 `iv` 是站方公開的客戶端參數文字，主程式以其 UTF-8 bytes 直接作為 AES key（長度決定 AES-128/192/256）與 16-byte IV，`padding` 為 `pkcs7` 或 `none`。解密失敗時主程式顯示佔位圖，不影響進詳情與播放。`coverAspectRatio` 宣告封面寬高比，卡片比例依來源宣告調整。
+
 ## 商店與安裝安全
 
 商店固定使用主專案 `william12233/Wynime` 的 `main/source/plugins/index.json`。索引與 manifest 必須通過下列檢查：
@@ -71,7 +90,7 @@ HLS 解析器對 master playlist、variant/media playlist、分片、`EXT-X-KEY`
 
 ## 來源網站實作邊界
 
-九個插件各自持有搜尋、詳情、頻道、集數、播放器頁與媒體解析邏輯，並以 fixture 與合約測試固定輸入輸出。正常的 iframe、HLS、JSON API、播放器頁與網站下游 CDN 都可依網站公開請求流程解析；需要 DRM 解密、CAPTCHA 繞過、TLS 驗證關閉或猜測／修改站方金鑰的情況必須回報 `BLOCKED`，不可在插件中繞過。DYTTZY 只接受 API 回傳的 `dyttm3u8` 直接 HTTPS HLS，不使用分享網址或 `vod_down_url`；白猫、AkiAnime 與 MX動漫則保留公開播放頁給主程式 WebView 執行站方播放器。
+十個插件各自持有搜尋、詳情、頻道、集數、播放器頁與媒體解析邏輯，並以 fixture 與合約測試固定輸入輸出。黃果使用站方公開 JSON API（列表、熱門、分類、搜尋、詳情、播放），封面以站方公開客戶端參數做 AES-128-CBC 解密宣告；鏡像線路發現尚未實作，所有請求固定走主站 `https://huangguoai.com`。正常的 iframe、HLS、JSON API、播放器頁與網站下游 CDN 都可依網站公開請求流程解析；需要 DRM 解密、CAPTCHA 繞過、TLS 驗證關閉或猜測／修改站方金鑰的情況必須回報 `BLOCKED`，不可在插件中繞過。DYTTZY 只接受 API 回傳的 `dyttm3u8` 直接 HTTPS HLS，不使用分享網址或 `vod_down_url`；白猫、AkiAnime 與 MX動漫則保留公開播放頁給主程式 WebView 執行站方播放器。
 
 共通人工驗證使用 `re0`；2RK 不提供 `re0` 時使用 `关于我转生变成史莱姆这档事`，DYTTZY 使用 `哪吒之魔童鬧海`。來源頻道顯示網站原始名稱。下載驗證只需每個來源一部集數，完成後刪除測試檔案，不把測試媒體留在裝置或工作區。
 

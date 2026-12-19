@@ -63,6 +63,10 @@ class MainActivity : WynimeComponentActivity() {
                 publishOAuthCallback(data.getQueryParameter("state"), data.getQueryParameter("ticket"), data.getQueryParameter("error"))
             }
 
+            "google-oauth-callback" -> {
+                publishOAuthCallback(data.getQueryParameter("state"), data.getQueryParameter("code"), data.getQueryParameter("error"))
+            }
+
             "subjects" -> {
                 val id = data.pathSegments.getOrNull(0)?.toIntOrNull() ?: return
                 navigateWhenReady("subject details") { navigateSubjectDetails(id, placeholder = null) }

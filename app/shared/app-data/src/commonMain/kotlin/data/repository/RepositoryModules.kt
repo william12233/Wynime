@@ -87,7 +87,7 @@ fun KoinApplication.repositoryModules(
             episodeService = get(),
             episodeCollectionDao = database.episodeCollection(),
             sessionManager = get(),
-            nsfwModeSettingsFlow = settingsRepository.uiSettings.flow.map { it.searchSettings.nsfwMode },
+            nsfwModeSettingsFlow = settingsRepository.uiSettings.flow.map { it.searchSettings.effectiveNsfwMode },
             getEpisodeTypeFiltersUseCase = get(),
             trackingMetadataRepository = get(),
             trackingSyncEnqueuer = get<BangumiTrackingSyncEnqueuer>(),

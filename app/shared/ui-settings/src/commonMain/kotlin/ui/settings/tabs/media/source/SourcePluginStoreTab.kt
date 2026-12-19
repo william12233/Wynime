@@ -23,7 +23,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.wynime.app.domain.mature.filterInstalledPluginsForMode
+import com.wynime.app.domain.mature.filterPluginsForMode
 import com.wynime.app.domain.sourceplugin.SourcePluginRuntimeState
+import com.wynime.app.mode.LocalAppModeController
 import com.wynime.app.domain.sourceplugin.compareSourcePluginVersions
 import com.wynime.app.ui.foundation.AsyncImage
 import com.wynime.app.ui.settings.framework.components.SettingsScope
@@ -37,8 +40,16 @@ private object SourcePluginStoreTestTags {
 
 @Composable
 fun SettingsScope.SourcePluginStoreTab(state: SourcePluginStoreState) {
-    val available by state.available.collectAsStateWithLifecycle()
-    val installed by state.installed.collectAsStateWithLifecycle()
+    val appMode by LocalAppModeController.current.mode.collectAsStateWithLifecycle()
+    // 商店依模式過濾：一般模式只顯示一般插件，成熟模式只顯示 mature 插件。
+    val available = filterPluginsForMode(
+        state.available.collectAsStateWithLifecycle().value,
+        appMode,
+    )
+    val installed = filterInstalledPluginsForMode(
+        state.installed.collectAsStateWithLifecycle().value,
+        appMode,
+    )
     val busyPluginIds by state.busyPluginIds.collectAsStateWithLifecycle()
     val isRefreshing by state.isRefreshing.collectAsStateWithLifecycle()
     val error by state.error.collectAsStateWithLifecycle()

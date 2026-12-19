@@ -5,6 +5,7 @@ import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -17,7 +18,9 @@ import com.wynime.app.data.repository.subject.OfflineSubjectDisplayInfo
 import com.wynime.app.data.repository.subject.SubjectCollectionRepository
 import com.wynime.app.domain.media.download.DownloadOperation
 import com.wynime.app.domain.media.download.DownloadOperations
+import com.wynime.app.domain.mature.isCacheVisibleInMode
 import com.wynime.app.domain.media.download.MediaDownloadManager
+import com.wynime.app.mode.AppMode
 import com.wynime.app.ui.download.components.DownloadItem
 import com.wynime.app.ui.download.components.SubjectDownloadGroup
 import com.wynime.app.ui.download.components.toDownloadItem
@@ -33,6 +36,7 @@ class DownloadManagementViewModel(
     histories: EpisodePlayHistoryRepository,
     operations: DownloadOperations,
     private val presenters: SubjectDownloadsPresenterFactory,
+    appMode: StateFlow<AppMode> = MutableStateFlow(AppMode.General),
     coroutineContext: CoroutineContext = EmptyCoroutineContext,
 ) : AbstractViewModel(coroutineContext) {
     private val operationRunner = DownloadOperationRunner(operations, backgroundScope)
@@ -47,7 +51,10 @@ class DownloadManagementViewModel(
         currentSubjectPresenter.value = subjectId?.let { presenters.create(it, backgroundScope, subjectName) }
         previous?.close()
     }
-    private val downloads = downloadManager.snapshots().shareInBackground()
+    // 快取頁只列當前模式的項目，模式切換時即時重新過濾。
+    private val downloads = combine(downloadManager.snapshots(), appMode) { snapshots, mode ->
+        snapshots.filter { isCacheVisibleInMode(it.metadata.mature, mode) }
+    }.shareInBackground()
 
     private val subjectMetadata = downloads
         .map { list -> list.mapTo(hashSetOf()) { it.metadata.subjectId.toIntOrNull() ?: 0 } }

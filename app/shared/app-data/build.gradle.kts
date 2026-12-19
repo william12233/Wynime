@@ -66,6 +66,13 @@ kotlin {
     sourceSets.getByName("jvmTest").dependencies {
         implementation(libs.slf4j.simple)
     }
+    sourceSets.getByName("jvmMain").kotlin {
+        // The huangguo source ships built into the app so mature mode works
+        // without a plugin-store install; the same sources are packaged as
+        // the store plugin artifact.
+        srcDir(rootProject.file("source/plugins/src/main/kotlin/tw/wynime/sources/huangguo"))
+        srcDir(rootProject.file("source/plugins/src/main/kotlin/tw/wynime/sources/shared"))
+    }
     sourceSets.getByName("desktopMain").dependencies {
         implementation(libs.opencc4j)
     }

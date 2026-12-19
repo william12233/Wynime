@@ -127,6 +127,18 @@ interface WynimeNavigator {
         navigate(NavRoutes.PlaybackHistory)
     }
 
+    fun navigateMatureSearch(keyword: String? = null) {
+        navigate(NavRoutes.MatureSearch(keyword))
+    }
+
+    fun navigateMatureDetail(pluginId: String, subjectId: String, title: String = "", coverUrl: String? = null) {
+        navigate(NavRoutes.MatureDetail(pluginId, subjectId, title, coverUrl))
+    }
+
+    fun navigateMaturePlayer(route: NavRoutes.MaturePlayer) {
+        navigate(route)
+    }
+
 }
 
 fun WynimeNavigator(): WynimeNavigator = WynimeNavigatorImpl()

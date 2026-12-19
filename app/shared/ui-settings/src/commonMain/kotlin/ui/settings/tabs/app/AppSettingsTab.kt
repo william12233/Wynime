@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -27,7 +28,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.wynime.app.data.models.preference.DesktopCloseBehavior
 import com.wynime.app.data.models.preference.EpisodeListProgressTheme
 import com.wynime.app.data.models.preference.FullscreenSwitchMode
-import com.wynime.app.data.models.preference.NsfwMode
 import com.wynime.app.data.models.preference.PlayerKernelConfig
 import com.wynime.app.data.models.preference.ThemeSettings
 import com.wynime.app.data.models.preference.UISettings
@@ -35,6 +35,8 @@ import com.wynime.app.data.models.preference.UpdateSettings
 import com.wynime.app.data.models.preference.VideoScaffoldConfig
 import com.wynime.app.data.models.preference.VideoEnhancementDefaultMode
 import com.wynime.app.data.network.protocol.ReleaseClass
+import com.wynime.app.mode.AppMode
+import com.wynime.app.mode.LocalAppModeController
 import com.wynime.app.navigation.MainScreenPage
 import com.wynime.app.navigation.getIcon
 import com.wynime.app.navigation.getText
@@ -60,10 +62,8 @@ import com.wynime.app.ui.lang.settings_app_list_animation
 import com.wynime.app.ui.lang.settings_app_list_animation_description
 import com.wynime.app.ui.lang.settings_app_my_collections
 import com.wynime.app.ui.lang.settings_app_not_show_done_and_dropped_subjects
-import com.wynime.app.ui.lang.settings_app_nsfw_blur
 import com.wynime.app.ui.lang.settings_app_nsfw_content
-import com.wynime.app.ui.lang.settings_app_nsfw_display
-import com.wynime.app.ui.lang.settings_app_nsfw_hide
+import com.wynime.app.ui.lang.settings_app_return_to_general_mode
 import com.wynime.app.ui.lang.settings_app_search
 import com.wynime.app.ui.lang.settings_app_subject_title
 import com.wynime.app.ui.lang.settings_app_use_original_title
@@ -238,24 +238,24 @@ fun SettingsScope.AppearanceGroup(
             },
             title = { Text(stringResource(Lang.settings_app_not_show_done_and_dropped_subjects)) },
         )
-        DropdownItem(
-            selected = { uiSettings.searchSettings.nsfwMode },
-            values = { NsfwMode.entries },
-            itemText = {
-                when (it) {
-                    NsfwMode.HIDE -> Text(stringResource(Lang.settings_app_nsfw_hide))
-                    NsfwMode.BLUR -> Text(stringResource(Lang.settings_app_nsfw_blur))
-                    NsfwMode.DISPLAY -> Text(stringResource(Lang.settings_app_nsfw_display))
-                }
-            },
-            onSelect = {
-                state.update(
-                    uiSettings.copy(
-                        searchSettings = uiSettings.searchSettings.copy(nsfwMode = it),
+        // 模式入口：一般模式單點切換到成熟模式，成熟模式同一位置回到一般模式。
+        // 一般模式的 Bangumi NSFW 條目固定模糊，沒有隱藏/顯示選項。
+        val appModeController = LocalAppModeController.current
+        val appMode by appModeController.mode.collectAsStateWithLifecycle()
+        TextItem(
+            onClick = { appModeController.toggle() },
+            modifier = Modifier.testTag("settings_app_mode_toggle"),
+            title = {
+                Text(
+                    stringResource(
+                        if (appMode == AppMode.Mature) {
+                            Lang.settings_app_return_to_general_mode
+                        } else {
+                            Lang.settings_app_nsfw_content
+                        },
                     ),
                 )
             },
-            title = { Text(stringResource(Lang.settings_app_nsfw_content)) },
         )
     }
 

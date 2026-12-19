@@ -43,7 +43,8 @@ interface StoredLogEntry {
 type CollectionStoreCommand =
   | { op: "sync"; request: CollectionSyncRequest }
   | { op: "markUpstreamSynced"; mutationIds: string[] }
-  | { op: "storageProbe" };
+  | { op: "storageProbe" }
+  | { op: "wipe" };
 
 const META_KEY = "meta";
 const RECORD_PREFIX = "record:";
@@ -76,7 +77,9 @@ export class CollectionStore {
         ? await this.sync(command.request)
         : command.op === "markUpstreamSynced"
           ? await this.markUpstreamSynced(command.mutationIds)
-          : await this.storageProbe();
+          : command.op === "wipe"
+            ? await this.wipe()
+            : await this.storageProbe();
       return json({ ok: true, result });
     } catch {
       return json({ ok: false, error: "collection_store_request_failed" }, 400);
@@ -318,6 +321,15 @@ export class CollectionStore {
     }
     await storage.put(META_KEY, meta);
     return meta;
+  }
+
+  private async wipe() {
+    const entries = await this.state.storage.list();
+    const keys = [...entries.keys()];
+    for (let offset = 0; offset < keys.length; offset += STORAGE_BATCH_SIZE) {
+      await this.state.storage.delete(keys.slice(offset, offset + STORAGE_BATCH_SIZE));
+    }
+    return { ok: true as const, deletedKeys: keys.length };
   }
 
   private async storageProbe(): Promise<CollectionStorageProbeResponse> {

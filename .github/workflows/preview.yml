@@ -1,0 +1,51 @@
+name: Preview APK
+'on':
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/account-and-mode
+concurrency:
+  group: preview-${{ github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  preview-apk:
+    name: Build preview APK
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Get JBR (Linux)
+        env:
+          RUNNER_TOOL_CACHE: ${{ runner.tool_cache }}
+          JBR_URL: https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-21.0.11-linux-x64-b1163.116.tar.gz
+          JBR_CHECKSUM_URL: https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk_jcef-21.0.11-linux-x64-b1163.116.tar.gz.checksum
+        run: python .github/workflows/download_jbr.py
+      - name: Setup JBR 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: jdkfile
+          jdkFile: ${{ runner.tool_cache }}/jbr.tar.gz
+          java-version: '21'
+      - name: Build preview APK
+        run: ./gradlew assembleDefaultDebug --console=plain -Dfile.encoding=UTF-8 "-Dorg.gradle.jvmargs=-Xmx8g"
+      - name: Collect APK
+        run: |
+          mkdir -p preview-out
+          find app/android/build/outputs/apk -name '*.apk' -exec cp {} preview-out/ \;
+          ls -la preview-out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wynime-preview-apk
+          path: preview-out/*.apk
+      - name: Publish preview release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="preview-${{ github.run_number }}"
+          gh release create "$tag" preview-out/*.apk \
+            --title "Wynime 預覽版 $tag" \
+            --notes "預覽版，與正式版並存安裝（applicationId 後綴 .debug2，名稱 Wynime 預覽版）。固定簽章，可覆蓋更新。" \
+            --prerelease --target "${{ github.sha }}"

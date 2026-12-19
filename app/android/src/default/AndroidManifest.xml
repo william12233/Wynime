@@ -41,6 +41,9 @@
                 <data
                         android:host="bangumi-oauth-callback"
                         android:scheme="ani" />
+                <data
+                        android:host="google-oauth-callback"
+                        android:scheme="ani" />
             </intent-filter>
 
             <intent-filter android:autoVerify="true">

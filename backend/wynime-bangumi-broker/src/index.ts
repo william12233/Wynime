@@ -3,6 +3,9 @@ import { CollectionStore } from "./collection-store";
 import { ReplayMarker } from "./replay-markers";
 import { collectionRemoval } from "./collection-removal";
 import type {
+  AccountAccessTokenPayload,
+  AccountDeviceRecord,
+  AccountRecord,
   BangumiGrant,
   CollectionSyncMutation,
   CollectionSyncRequest,
@@ -33,6 +36,8 @@ const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 const OAUTH_TICKET_TTL_MS = 5 * 60 * 1000;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_REQUEST_BYTES = 128 * 1024;
+const ACCOUNT_ACCESS_TTL_MS = 15 * 60 * 1000;
+const ACCOUNT_REFRESH_TTL_MS = 180 * 24 * 60 * 60 * 1000;
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -85,6 +90,42 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (url.pathname === "/api/v1/session/revoke" && request.method === "POST") {
     return revokeSession(request, env);
   }
+  if (url.pathname === "/api/v1/auth/google" && request.method === "POST") {
+    return loginWithGoogle(request, env);
+  }
+  if (url.pathname === "/api/v1/auth/refresh" && request.method === "POST") {
+    return refreshAccountSession(request, env);
+  }
+  if (url.pathname === "/api/v1/auth/logout" && request.method === "POST") {
+    return logoutAccountSession(request, env);
+  }
+  if (url.pathname === "/api/v1/account" && request.method === "GET") {
+    return getAccountProfile(request, env);
+  }
+  if (url.pathname === "/api/v1/account/devices" && request.method === "GET") {
+    return listAccountDevices(request, env);
+  }
+  if (url.pathname === "/api/v1/account/devices/revoke" && request.method === "POST") {
+    return revokeAccountDevice(request, env);
+  }
+  if (url.pathname === "/api/v1/account/delete" && request.method === "POST") {
+    return deleteAccount(request, env);
+  }
+  if (url.pathname === "/api/v1/account/bangumi/link/start" && request.method === "POST") {
+    return startBangumiLink(request, env);
+  }
+  if (url.pathname === "/api/v1/account/bangumi/link/complete" && request.method === "POST") {
+    return completeBangumiLink(request, env);
+  }
+  if (url.pathname === "/api/v1/account/bangumi/unlink" && request.method === "POST") {
+    return unlinkBangumi(request, env);
+  }
+  if (url.pathname === "/api/v1/account/bangumi/status" && request.method === "GET") {
+    return getBangumiLinkStatus(request, env);
+  }
+  if (url.pathname === "/api/v1/account/bangumi/access-token" && request.method === "POST") {
+    return getBangumiAccessToken(request, env);
+  }
   if (url.pathname === "/api/v1/playback/sync" && request.method === "POST") {
     return syncPlayback(request, env);
   }
@@ -98,14 +139,25 @@ async function route(request: Request, env: Env): Promise<Response> {
 }
 
 async function startOAuth(url: URL, env: Env): Promise<Response> {
-  const clientId = env.BANGUMI_CLIENT_ID;
-  if (!isNonEmptyString(clientId)) throw new HttpError(503, "oauth_not_configured");
-
   const state = url.searchParams.get("state");
   if (!state || state.length < 16 || state.length > 256) {
     throw new HttpError(400, "invalid_state");
   }
   const redirectUri = selectAppRedirectUri(url.searchParams.get("redirectUri"), env);
+  const authorizeUrl = await createBangumiAuthorizeUrl(env, state, redirectUri, "login", undefined, url.origin);
+  return json({ url: authorizeUrl });
+}
+
+async function createBangumiAuthorizeUrl(
+  env: Env,
+  state: string,
+  redirectUri: string,
+  purpose: "login" | "link",
+  accountId?: string,
+  origin?: string,
+): Promise<string> {
+  const clientId = env.BANGUMI_CLIENT_ID;
+  if (!isNonEmptyString(clientId)) throw new HttpError(503, "oauth_not_configured");
   const stateHash = await hashToken(state);
   await rpc(env, {
     op: "oauthStart",
@@ -114,18 +166,19 @@ async function startOAuth(url: URL, env: Env): Promise<Response> {
       redirectUri,
       expiresAt: Date.now() + OAUTH_STATE_TTL_MS,
       status: "pending",
+      purpose,
+      accountId,
     } satisfies OAuthStateRecord,
   });
-
   const callbackUri =
     env.BANGUMI_CALLBACK_URL ||
-    new URL("/api/v1/oauth/bangumi/callback", url.origin).toString();
+    new URL("/api/v1/oauth/bangumi/callback", origin).toString();
   const authorizeUrl = new URL(env.BANGUMI_AUTHORIZE_URL || DEFAULT_AUTHORIZE_URL);
   authorizeUrl.searchParams.set("client_id", clientId);
   authorizeUrl.searchParams.set("response_type", "code");
   authorizeUrl.searchParams.set("redirect_uri", callbackUri);
   authorizeUrl.searchParams.set("state", state);
-  return json({ url: authorizeUrl.toString() });
+  return authorizeUrl.toString();
 }
 
 async function completeOAuth(url: URL, env: Env): Promise<Response> {
@@ -321,6 +374,12 @@ async function syncCollections(request: Request, env: Env): Promise<Response> {
     }));
   }
 
+  if (!grant.accessToken) {
+    return json(publicCollectionSyncResponse({
+      ...stored,
+      upstreamStatus: "unavailable",
+    }));
+  }
   const syncedMutationIds: string[] = [];
   const outcomes = await mapWithConcurrency(stored.pendingChanges, 4, async (mutation) => {
     try {
@@ -486,6 +545,474 @@ async function mapWithConcurrency<T, R>(
   return results;
 }
 
+async function loginWithGoogle(request: Request, env: Env): Promise<Response> {
+  requireAccountSecrets(env);
+  const body = await readJson<{
+    idToken?: unknown;
+    authorizationCode?: unknown;
+    redirectUri?: unknown;
+    deviceId?: unknown;
+    deviceName?: unknown;
+  }>(request);
+  const deviceId = validateDeviceId(body.deviceId);
+  const deviceName = validateDeviceName(body.deviceName);
+  let idToken: string;
+  if (isNonEmptyString(body.idToken)) {
+    idToken = body.idToken;
+  } else if (isNonEmptyString(body.authorizationCode)) {
+    idToken = await exchangeGoogleAuthorizationCode(
+      env,
+      body.authorizationCode,
+      typeof body.redirectUri === "string" ? body.redirectUri : undefined,
+    );
+  } else {
+    throw new HttpError(400, "missing_google_credential");
+  }
+  const identity = await verifyGoogleIdToken(env, idToken);
+  const result = await rpc<{ account: AccountRecord; created: boolean }>(env, {
+    op: "getOrCreateGoogleAccount",
+    googleSub: identity.sub,
+    googleSubHash: await hashToken("google-sub:" + identity.sub),
+    accountId: randomToken(18),
+    email: identity.email,
+    displayName: identity.name,
+    avatarUrl: identity.picture,
+    now: Date.now(),
+  });
+  const tokens = await issueAccountTokens(env, result.account, deviceId, deviceName);
+  return json({
+    ...tokens,
+    accountId: result.account.accountId,
+    email: result.account.email ?? null,
+    displayName: result.account.displayName ?? null,
+    avatarUrl: result.account.avatarUrl ?? null,
+    isNewAccount: result.created,
+    bangumiLinked: Boolean(result.account.bangumi),
+  });
+}
+
+interface GoogleIdentity {
+  sub: string;
+  email?: string;
+  name?: string;
+  picture?: string;
+}
+
+function googleClientIds(env: Env): string[] {
+  const ids = [env.GOOGLE_CLIENT_ID, ...(env.GOOGLE_CLIENT_IDS?.split(",") ?? [])]
+    .map((value) => value?.trim())
+    .filter((value): value is string => Boolean(value));
+  return [...new Set(ids)];
+}
+
+async function exchangeGoogleAuthorizationCode(
+  env: Env,
+  code: string,
+  redirectUri?: string,
+): Promise<string> {
+  const clientId = env.GOOGLE_CLIENT_ID?.trim();
+  if (!clientId || !isNonEmptyString(env.GOOGLE_CLIENT_SECRET)) {
+    throw new HttpError(503, "google_not_configured");
+  }
+  const form = new URLSearchParams({
+    code,
+    client_id: clientId,
+    client_secret: env.GOOGLE_CLIENT_SECRET,
+    grant_type: "authorization_code",
+  });
+  if (redirectUri) form.set("redirect_uri", redirectUri);
+  let response: Response;
+  try {
+    response = await fetchWithTimeout(env.GOOGLE_TOKEN_URL || "https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: form.toString(),
+    });
+  } catch {
+    throw new HttpError(401, "google_code_exchange_failed");
+  }
+  const payload = await response.json().catch(() => null) as { id_token?: unknown } | null;
+  if (!payload || !isNonEmptyString(payload.id_token)) {
+    throw new HttpError(401, "google_code_exchange_failed");
+  }
+  return payload.id_token;
+}
+
+async function verifyGoogleIdToken(env: Env, idToken: string): Promise<GoogleIdentity> {
+  const allowedAudiences = googleClientIds(env);
+  if (allowedAudiences.length === 0) {
+    throw new HttpError(503, "google_not_configured");
+  }
+  const tokenInfoUrl = new URL(env.GOOGLE_TOKENINFO_URL || "https://oauth2.googleapis.com/tokeninfo");
+  tokenInfoUrl.searchParams.set("id_token", idToken);
+  let response: Response;
+  try {
+    response = await fetchResponseWithTimeout(tokenInfoUrl.toString(), { method: "GET" });
+  } catch {
+    throw new HttpError(502, "google_verify_unavailable");
+  }
+  if (!response.ok) throw new HttpError(401, "invalid_google_token");
+  const payload = await response.json().catch(() => null) as Record<string, unknown> | null;
+  if (!payload) throw new HttpError(401, "invalid_google_token");
+  const issuer = payload.iss;
+  if (issuer !== "accounts.google.com" && issuer !== "https://accounts.google.com") {
+    throw new HttpError(401, "invalid_google_token");
+  }
+  if (typeof payload.aud !== "string" || !allowedAudiences.includes(payload.aud)) {
+    throw new HttpError(401, "invalid_google_token");
+  }
+  const expiresAtSeconds = Number(payload.exp);
+  if (!Number.isFinite(expiresAtSeconds) || expiresAtSeconds * 1000 <= Date.now()) {
+    throw new HttpError(401, "invalid_google_token");
+  }
+  if (!isNonEmptyString(payload.sub)) {
+    throw new HttpError(401, "invalid_google_token");
+  }
+  const emailVerified = payload.email_verified === true || payload.email_verified === "true";
+  const email = isNonEmptyString(payload.email) && emailVerified
+    ? payload.email.trim().toLowerCase()
+    : undefined;
+  return {
+    sub: payload.sub,
+    email,
+    name: isNonEmptyString(payload.name) ? payload.name : undefined,
+    picture: isNonEmptyString(payload.picture) ? payload.picture : undefined,
+  };
+}
+
+async function refreshAccountSession(request: Request, env: Env): Promise<Response> {
+  const body = await readJson<{ refreshToken?: unknown }>(request);
+  const refreshToken = validateRefreshToken(body.refreshToken);
+  const nextRefreshToken = randomToken();
+  const now = Date.now();
+  const expiresAt = now + ACCOUNT_REFRESH_TTL_MS;
+  const result = await rpc<
+    | { ok: true; accountId: string; deviceId: string }
+    | { ok: false; error: string }
+  >(env, {
+    op: "rotateAccountSession",
+    oldSessionHash: await hashToken(refreshToken),
+    newSessionHash: await hashToken(nextRefreshToken),
+    now,
+    expiresAt,
+  });
+  if (!result.ok) throw new HttpError(401, result.error);
+  return json({
+    accessToken: await createAccountAccessToken(env, result.accountId, result.deviceId),
+    accessExpiresAtMillis: now + ACCOUNT_ACCESS_TTL_MS,
+    refreshToken: nextRefreshToken,
+    refreshExpiresAtMillis: expiresAt,
+    accountId: result.accountId,
+  });
+}
+
+async function logoutAccountSession(request: Request, env: Env): Promise<Response> {
+  const body = await readJson<{ refreshToken?: unknown }>(request);
+  const refreshToken = validateRefreshToken(body.refreshToken);
+  await rpc(env, {
+    op: "revokeAccountSession",
+    sessionHash: await hashToken(refreshToken),
+  });
+  return json({ ok: true });
+}
+
+async function getAccountProfile(request: Request, env: Env): Promise<Response> {
+  const { account } = await authenticateAccount(request, env);
+  return json(accountProfile(account));
+}
+
+async function listAccountDevices(request: Request, env: Env): Promise<Response> {
+  const { account, deviceId } = await authenticateAccount(request, env);
+  const devices = await rpc<AccountDeviceRecord[]>(env, {
+    op: "listAccountDevices",
+    accountId: account.accountId,
+    now: Date.now(),
+  });
+  return json({
+    devices: devices.map((device) => ({
+      deviceId: device.deviceId,
+      deviceName: device.deviceName ?? null,
+      createdAtMillis: device.createdAt,
+      lastUsedAtMillis: device.lastUsedAt,
+      expiresAtMillis: device.expiresAt,
+      current: device.deviceId === deviceId,
+    })),
+  });
+}
+
+async function revokeAccountDevice(request: Request, env: Env): Promise<Response> {
+  const { account } = await authenticateAccount(request, env);
+  const body = await readJson<{ deviceId?: unknown }>(request);
+  const deviceId = validateDeviceId(body.deviceId);
+  const result = await rpc<{ ok: true; revoked: boolean }>(env, {
+    op: "revokeAccountDevice",
+    accountId: account.accountId,
+    deviceId,
+  });
+  return json(result);
+}
+
+async function deleteAccount(request: Request, env: Env): Promise<Response> {
+  const { account } = await authenticateAccount(request, env);
+  const body = await readJson<{ email?: unknown }>(request);
+  if (!account.email || normalizeEmail(body.email) !== account.email) {
+    throw new HttpError(400, "email_confirmation_mismatch");
+  }
+  const result = await rpc<
+    | { ok: true; bangumiUserKey?: string }
+    | { ok: false; error: string }
+  >(env, {
+    op: "deleteAccount",
+    accountId: account.accountId,
+    googleSubHash: await hashToken("google-sub:" + account.googleSub),
+  });
+  if (!result.ok) throw new HttpError(404, result.error);
+  await collectionRpc(env, "account:" + account.accountId, { op: "wipe" });
+  if (result.bangumiUserKey) {
+    await collectionRpc(env, result.bangumiUserKey, { op: "wipe" });
+  }
+  return json({ ok: true });
+}
+
+async function startBangumiLink(request: Request, env: Env): Promise<Response> {
+  const { account } = await authenticateAccount(request, env);
+  const body = await readJson<{ state?: unknown; redirectUri?: unknown }>(request);
+  const state = body.state;
+  if (!isNonEmptyString(state) || state.length < 16 || state.length > 256) {
+    throw new HttpError(400, "invalid_state");
+  }
+  const redirectUri = selectAppRedirectUri(
+    typeof body.redirectUri === "string" ? body.redirectUri : null,
+    env,
+  );
+  const url = await createBangumiAuthorizeUrl(env, state, redirectUri, "link", account.accountId, new URL(request.url).origin);
+  return json({ url });
+}
+
+async function completeBangumiLink(request: Request, env: Env): Promise<Response> {
+  const { account } = await authenticateAccount(request, env);
+  const body = await readJson<{ ticket?: unknown }>(request);
+  if (!isNonEmptyString(body.ticket) || body.ticket.length > 512) {
+    throw new HttpError(400, "invalid_ticket");
+  }
+  const payloadCiphertext = await rpc<string | null>(env, {
+    op: "consumeTicket",
+    ticketHash: await hashToken(body.ticket),
+    now: Date.now(),
+  });
+  if (!payloadCiphertext) throw new HttpError(410, "ticket_expired");
+  const payload = await decryptJson<{ ticket: string; grant: BangumiGrant }>(
+    payloadCiphertext,
+    env.SESSION_ENCRYPTION_KEY,
+  );
+  if (payload.ticket !== body.ticket) throw new HttpError(410, "ticket_expired");
+  const result = await rpc<
+    | { ok: true; account: AccountRecord }
+    | { ok: false; error: string }
+  >(env, {
+    op: "linkBangumi",
+    accountId: account.accountId,
+    userKey: payload.grant.userKey,
+    payloadCiphertext: await encryptJson(payload.grant, env.SESSION_ENCRYPTION_KEY),
+    now: Date.now(),
+  });
+  if (!result.ok) throw new HttpError(409, result.error);
+  return json({
+    ok: true,
+    bangumiLinked: true,
+    bangumiUserKey: payload.grant.userKey,
+    legacyDataAdopted: true,
+  });
+}
+
+async function unlinkBangumi(request: Request, env: Env): Promise<Response> {
+  const { account } = await authenticateAccount(request, env);
+  const result = await rpc<
+    | { ok: true; account: AccountRecord }
+    | { ok: false; error: string }
+  >(env, { op: "unlinkBangumi", accountId: account.accountId });
+  if (!result.ok) throw new HttpError(404, result.error);
+  return json({ ok: true, bangumiLinked: false });
+}
+
+async function getBangumiLinkStatus(request: Request, env: Env): Promise<Response> {
+  const { account } = await authenticateAccount(request, env);
+  return json({
+    bangumiLinked: Boolean(account.bangumi),
+    bangumiUserKey: account.bangumi?.userKey ?? null,
+    linkedAtMillis: account.bangumi?.linkedAt ?? null,
+  });
+}
+
+async function getBangumiAccessToken(request: Request, env: Env): Promise<Response> {
+  const { account } = await authenticateAccount(request, env);
+  if (!account.bangumi) throw new HttpError(409, "bangumi_not_linked");
+  const grant = await decryptJson<BangumiGrant>(
+    account.bangumi.payloadCiphertext,
+    env.SESSION_ENCRYPTION_KEY,
+  );
+  if (grant.expiresAt > Date.now() + 60_000) {
+    return json({
+      bangumiAccessToken: grant.accessToken,
+      expiresAtMillis: grant.expiresAt,
+    });
+  }
+  let token: { accessToken: string; refreshToken: string; expiresAt: number };
+  try {
+    requireOAuthSecrets(env);
+    token = await exchangeBangumiToken(env, {
+      grant_type: "refresh_token",
+      refresh_token: grant.refreshToken,
+    });
+  } catch {
+    throw new HttpError(502, "bangumi_refresh_failed");
+  }
+  const nextGrant: BangumiGrant = {
+    ...grant,
+    accessToken: token.accessToken,
+    refreshToken: token.refreshToken || grant.refreshToken,
+    expiresAt: token.expiresAt,
+  };
+  await rpc(env, {
+    op: "updateBangumiGrant",
+    accountId: account.accountId,
+    payloadCiphertext: await encryptJson(nextGrant, env.SESSION_ENCRYPTION_KEY),
+  });
+  return json({
+    bangumiAccessToken: nextGrant.accessToken,
+    expiresAtMillis: nextGrant.expiresAt,
+  });
+}
+
+async function issueAccountTokens(
+  env: Env,
+  account: AccountRecord,
+  deviceId: string,
+  deviceName?: string,
+) {
+  const now = Date.now();
+  const refreshToken = randomToken();
+  const refreshExpiresAt = now + ACCOUNT_REFRESH_TTL_MS;
+  await rpc(env, {
+    op: "createAccountSession",
+    sessionHash: await hashToken(refreshToken),
+    deviceName,
+    record: {
+      accountId: account.accountId,
+      deviceId,
+      familyId: randomToken(18),
+      createdAt: now,
+      lastUsedAt: now,
+      expiresAt: refreshExpiresAt,
+    },
+  });
+  return {
+    accessToken: await createAccountAccessToken(env, account.accountId, deviceId),
+    accessExpiresAtMillis: now + ACCOUNT_ACCESS_TTL_MS,
+    refreshToken,
+    refreshExpiresAtMillis: refreshExpiresAt,
+  };
+}
+
+async function createAccountAccessToken(
+  env: Env,
+  accountId: string,
+  deviceId: string,
+): Promise<string> {
+  requireAccountSecrets(env);
+  return encryptJson(
+    {
+      typ: "account-access",
+      accountId,
+      deviceId,
+      expiresAt: Date.now() + ACCOUNT_ACCESS_TTL_MS,
+    } satisfies AccountAccessTokenPayload,
+    env.SESSION_ENCRYPTION_KEY,
+  );
+}
+
+async function authenticateAccount(
+  request: Request,
+  env: Env,
+): Promise<{ account: AccountRecord; deviceId: string }> {
+  const payload = await parseAccountAccessToken(request, env);
+  if (!payload) throw new HttpError(401, "invalid_access_token");
+  const account = await rpc<AccountRecord | null>(env, {
+    op: "getAccount",
+    accountId: payload.accountId,
+  });
+  if (!account) throw new HttpError(401, "account_not_found");
+  return { account, deviceId: payload.deviceId };
+}
+
+async function parseAccountAccessToken(
+  request: Request,
+  env: Env,
+): Promise<AccountAccessTokenPayload | null> {
+  const token = requireBearerToken(request);
+  if (!isNonEmptyString(env.SESSION_ENCRYPTION_KEY)) return null;
+  try {
+    const payload = await decryptJson<AccountAccessTokenPayload>(
+      token,
+      env.SESSION_ENCRYPTION_KEY,
+    );
+    if (payload.typ !== "account-access" || payload.expiresAt <= Date.now()) return null;
+    if (!isNonEmptyString(payload.accountId) || !isNonEmptyString(payload.deviceId)) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+function accountProfile(account: AccountRecord) {
+  return {
+    accountId: account.accountId,
+    email: account.email ?? null,
+    displayName: account.displayName ?? null,
+    avatarUrl: account.avatarUrl ?? null,
+    createdAtMillis: account.createdAt,
+    bangumiLinked: Boolean(account.bangumi),
+    bangumiUserKey: account.bangumi?.userKey ?? null,
+  };
+}
+
+function normalizeEmail(value: unknown): string {
+  if (!isNonEmptyString(value)) throw new HttpError(400, "invalid_email");
+  const email = value.trim().toLowerCase();
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new HttpError(400, "invalid_email");
+  }
+  return email;
+}
+
+function validateDeviceId(value: unknown): string {
+  if (!isNonEmptyString(value) || value.length > 256) {
+    throw new HttpError(400, "invalid_device_id");
+  }
+  return value;
+}
+
+function validateDeviceName(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "string" || value.length > 128) {
+    throw new HttpError(400, "invalid_device_name");
+  }
+  return value.trim() || undefined;
+}
+
+function validateRefreshToken(value: unknown): string {
+  if (!isNonEmptyString(value) || value.length < 32 || value.length > 512) {
+    throw new HttpError(401, "invalid_refresh_token");
+  }
+  return value;
+}
+
+function requireAccountSecrets(env: Env) {
+  if (!isNonEmptyString(env.SESSION_ENCRYPTION_KEY)) {
+    throw new HttpError(503, "account_not_configured");
+  }
+}
+
 async function testCollectionStorage(request: Request, env: Env): Promise<Response> {
   const session = await authenticateSession(request, env);
   const startedAt = Date.now();
@@ -507,8 +1034,34 @@ async function authenticateSession(request: Request, env: Env): Promise<SessionR
     sessionHash: await hashToken(token),
     now: Date.now(),
   });
-  if (!session) throw new HttpError(401, "session_expired");
-  return session;
+  if (session) return session;
+  const payload = await parseAccountAccessToken(request, env);
+  if (!payload) throw new HttpError(401, "session_expired");
+  const account = await rpc<AccountRecord | null>(env, {
+    op: "getAccount",
+    accountId: payload.accountId,
+  });
+  if (!account) throw new HttpError(401, "session_expired");
+  if (account.bangumi) {
+    return {
+      userKey: account.bangumi.userKey,
+      expiresAt: payload.expiresAt,
+      payloadCiphertext: account.bangumi.payloadCiphertext,
+    };
+  }
+  return {
+    userKey: "account:" + account.accountId,
+    expiresAt: payload.expiresAt,
+    payloadCiphertext: await encryptJson(
+      {
+        userKey: "account:" + account.accountId,
+        accessToken: "",
+        refreshToken: "",
+        expiresAt: 0,
+      } satisfies BangumiGrant,
+      env.SESSION_ENCRYPTION_KEY,
+    ),
+  };
 }
 
 async function createSession(grant: BangumiGrant, env: Env): Promise<Response> {

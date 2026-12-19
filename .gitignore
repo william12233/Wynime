@@ -54,3 +54,5 @@ out/
 **/secrets/**
 kls_database.db
 app/shared/app-data/src/*Main/composeResources/files/source-plugins/
+
+!app/android/preview.keystore

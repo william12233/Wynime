@@ -26,11 +26,19 @@ data class MediaCacheMetadata(
 
     val autoCached: Boolean = false,
 
+    /**
+     * 成熟模式快取標記。快取頁只列當前模式的項目：
+     * 一般模式只顯示 mature=false，成熟模式只顯示 mature=true。
+     * 舊快取紀錄沒有此欄位，預設為一般模式。
+     */
+    val mature: Boolean = false,
+
     @Transient @Suppress("unused") private val _primaryConstructorMarker: Byte = 0,
 ) {
     constructor(
         request: MediaFetchRequest,
-        autoCached: Boolean = false
+        autoCached: Boolean = false,
+        mature: Boolean = false,
     ) : this(
         subjectId = request.subjectId,
         episodeId = request.episodeId,
@@ -41,5 +49,6 @@ data class MediaCacheMetadata(
         episodeName = request.episodeName,
         creationTime = Clock.System.now().toEpochMilliseconds(),
         autoCached = autoCached,
+        mature = mature,
     )
 }

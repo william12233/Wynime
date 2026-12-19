@@ -7,11 +7,15 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.io.files.Path
+import com.wynime.app.domain.mature.isPluginVisibleInMode
+import com.wynime.app.mode.AppMode
 import com.wynime.datasources.api.source.MediaSource
 import com.wynime.source.plugin.api.SourcePlugin
 import com.wynime.source.plugin.api.SourcePluginContext
@@ -35,7 +39,11 @@ class SourcePluginRegistry(
     private val installer: SourcePluginInstaller,
     private val loader: SourcePluginLoader,
     private val contextFactory: SourcePluginContextFactory,
+    private val appMode: StateFlow<AppMode> = MutableStateFlow(AppMode.General),
+    builtInPlugins: List<SourcePlugin> = emptyList(),
 ) : AutoCloseable {
+    private val builtInById: Map<String, SourcePlugin> =
+        builtInPlugins.associateBy { it.metadata.id }
     private data class RuntimePlugin(
         val installed: InstalledSourcePlugin,
         val loaded: LoadedSourcePlugin,
@@ -48,10 +56,25 @@ class SourcePluginRegistry(
     private var closed = false
     private val loaded = MutableStateFlow<Map<String, RuntimePlugin>>(emptyMap())
     private val _states = MutableStateFlow<List<SourcePluginRuntimeState>>(emptyList())
-    private val _mediaSources = MutableStateFlow<List<MediaSource>?>(null)
+    private val _mediaSourcesReady = MutableStateFlow(false)
 
     val states: StateFlow<List<SourcePluginRuntimeState>> = _states.asStateFlow()
-    val mediaSources: Flow<List<MediaSource>> = _mediaSources.filterNotNull()
+
+    /**
+     * 已註冊的來源插件，只包含當前模式可見的插件：
+     * mature 插件不註冊進一般模式的搜尋與選源流程，一般插件也不進成熟模式。
+     * 首次載入完成前不發射。
+     */
+    val mediaSources: Flow<List<MediaSource>> =
+        combine(loaded, appMode, _mediaSourcesReady) { plugins, mode, ready ->
+            if (!ready) {
+                null
+            } else {
+                plugins.values
+                    .filter { isPluginVisibleInMode(it.installed.manifest.mature, mode) }
+                    .map { it.source }
+            }
+        }.filter { it != null }.map { it!! }
 
     suspend fun loadInstalled() = reloadMutex.withLock {
         try {
@@ -85,13 +108,13 @@ class SourcePluginRegistry(
                 }
                 loaded.value = next
                 _states.value = states
-                _mediaSources.value = next.values.map { it.source }
+                _mediaSourcesReady.value = true
                 previous.values.filter { next[it.installed.id] !== it }.forEach { close(it) }
             }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            _mediaSources.compareAndSet(null, emptyList())
+            _mediaSourcesReady.value = true
             throw error
         }
     }
@@ -126,13 +149,25 @@ class SourcePluginRegistry(
         return plugin.resolve(request)
     }
 
-    fun plugin(pluginId: String): SourcePlugin? = loaded.value[pluginId]?.loaded?.plugin
+    fun plugin(pluginId: String): SourcePlugin? =
+        loaded.value[pluginId]?.loaded?.plugin ?: builtInById[pluginId]
+
+    /** 已載入且符合 mature 標記的插件 ID，依安裝順序。 */
+    fun loadedPluginIds(mature: Boolean): List<String> {
+        val installedIds = loaded.value.values
+            .filter { it.installed.manifest.mature == mature }
+            .map { it.installed.id }
+        val builtInIds = builtInById.values
+            .filter { it.metadata.mature == mature && it.metadata.id !in installedIds }
+            .map { it.metadata.id }
+        return installedIds + builtInIds
+    }
 
     override fun close() {
         synchronized(runtimeLock) {
             closed = true
             loaded.getAndUpdate { emptyMap() }.values.forEach { close(it) }
-            _mediaSources.value = emptyList()
+            _mediaSourcesReady.value = true
             _states.value = emptyList()
         }
     }

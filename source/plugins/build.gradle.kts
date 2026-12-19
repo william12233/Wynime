@@ -28,7 +28,14 @@ val pluginIds = listOf(
     "akianime",
     "mxdm",
     "bfzy",
+    "huangguo",
 )
+
+// Declared plugin API version per plugin. API 4 is additive over API 3, so
+// existing plugins keep declaring 3 and are not repackaged for the new API;
+// only plugins using API 4 features declare 4.
+val pluginApiVersions = mapOf("huangguo" to 4)
+fun pluginApiVersion(pluginId: String): Int = pluginApiVersions[pluginId] ?: 3
 fun isValidSemanticVersion(value: String): Boolean = Regex(
     "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$",
 ).matches(value)
@@ -255,6 +262,8 @@ val verifyPluginArtifactFreshness = tasks.register("verifyPluginArtifactFreshnes
         val d8 = androidPluginD8()
         val indexFile = File(pluginProjectDir, "index.json")
         val indexText = indexFile.readText()
+        // The top-level index pluginApiVersion is the oldest host API that can
+        // read the index; each entry declares its own plugin API version.
         check(Regex("\\\"pluginApiVersion\\\"\\s*:\\s*3").containsMatchIn(indexText)) {
             "source/plugins/index.json must declare pluginApiVersion=3"
         }
@@ -269,7 +278,10 @@ val verifyPluginArtifactFreshness = tasks.register("verifyPluginArtifactFreshnes
             check(Regex("\\\"version\\\"\\s*:\\s*\\\"${Regex.escape(expectedVersion)}\\\"").containsMatchIn(manifestText)) {
                 "Manifest version mismatch for $pluginId"
             }
-            check(Regex("\\\"pluginApiVersion\\\"\\s*:\\s*3").containsMatchIn(manifestText)) {
+            check(
+                Regex("\\\"pluginApiVersion\\\"\\s*:\\s*${pluginApiVersion(pluginId)}")
+                    .containsMatchIn(manifestText),
+            ) {
                 "Manifest API version mismatch for $pluginId"
             }
             check(Regex("\\\"minHostVersion\\\"\\s*:\\s*\\\"0\\.1\\.3\\\"").containsMatchIn(manifestText)) {

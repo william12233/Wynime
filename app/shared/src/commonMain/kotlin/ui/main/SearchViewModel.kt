@@ -64,8 +64,8 @@ open class SearchViewModel(
     private val queryFlow = MutableStateFlow(initialQuery)
 
     private val nsfwSettingFlow = settingsRepository.uiSettings.flow
-        .map { it.searchSettings.nsfwMode }
-        .stateIn(backgroundScope, SharingStarted.Lazily, NsfwMode.HIDE)
+        .map { it.searchSettings.effectiveNsfwMode }
+        .stateIn(backgroundScope, SharingStarted.Lazily, NsfwMode.BLUR)
 
     private val searchHistoryPager = searchHistoryRepository.getHistoryPager().cachedIn(backgroundScope)
     private val searchState = PagingSearchState(
@@ -92,11 +92,7 @@ open class SearchViewModel(
                     SubjectPreviewItemInfo.compute(
                         subject.subjectInfo,
                         subject.mainEpisodeCount,
-                        nsfwModeSettings = if (explicitR18) {
-                            NsfwMode.DISPLAY
-                        } else {
-                            nsfwMode
-                        },
+                        nsfwModeSettings = nsfwMode,
                         relatedPersonList = subject.lightSubjectRelations.lightRelatedPersonInfoList,
                         characters = subject.lightSubjectRelations.lightRelatedCharacterInfoList,
                     )

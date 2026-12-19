@@ -17,6 +17,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -32,6 +33,11 @@ import androidx.navigation3.ui.NavDisplay
 import com.wynime.app.data.models.subject.SubjectInfo
 import com.wynime.app.domain.search.SubjectSearchQuery
 import com.wynime.app.domain.session.auth.OAuthPlatform
+import com.wynime.app.domain.mature.MatureSubjectCard
+import com.wynime.app.domain.mature.MatureSubjectRef
+import com.wynime.app.mode.AppMode
+import com.wynime.app.mode.AppModeController
+import com.wynime.app.mode.LocalAppModeController
 import com.wynime.app.navigation.WynimeNavigator
 import com.wynime.app.navigation.LocalNavigator
 import com.wynime.app.navigation.MainScreenPage
@@ -62,6 +68,14 @@ import com.wynime.app.ui.foundation.widgets.LocalToaster
 import com.wynime.app.ui.foundation.widgets.TopAppBarActionButton
 import com.wynime.app.ui.lang.Lang
 import com.wynime.app.ui.lang.main_network_check_failed
+import com.wynime.app.ui.mature.MatureDetailScreen
+import com.wynime.app.ui.mature.MatureDetailViewModel
+import com.wynime.app.ui.mature.MatureMainScreen
+import com.wynime.app.ui.mature.MaturePlayerScreen
+import com.wynime.app.ui.mature.MaturePlayerViewModel
+import com.wynime.app.ui.mature.MatureMainViewModel
+import com.wynime.app.ui.mature.MatureSearchScreen
+import com.wynime.app.ui.mature.MatureSearchViewModel
 import com.wynime.app.ui.oauth.OAuthAuthorizeScreen
 import com.wynime.app.ui.oauth.OAuthAuthorizeViewModel
 import com.wynime.app.ui.playback.PlaybackHistoryScreen
@@ -83,14 +97,31 @@ import com.wynime.app.ui.subject.relations.SubjectRelationGraphScreen
 import com.wynime.app.ui.subject.relations.SubjectRelationGraphViewModel
 import com.wynime.app.ui.user.SelfInfoStateProducer
 import org.jetbrains.compose.resources.stringResource
+import org.koin.mp.KoinPlatform
 
 @Composable
 fun WynimeAppContent(wynimeNavigator: WynimeNavigator) {
     val wynimeAppViewModel = viewModel<WynimeAppViewModel>()
     val appState = wynimeAppViewModel.appState.collectAsStateWithLifecycle(null).value ?: return
 
-    val backStack = rememberWynimeBackStack(appState.initialNavRoute)
+    // 模式狀態只在記憶體：重開 App 回到一般模式。兩種模式各有獨立導航堆疊，
+    // 切回一般模式時清除成熟模式堆疊；成熟模式堆疊不做 saveable 保存。
+    val appModeController = remember {
+        KoinPlatform.getKoin().getOrNull<AppModeController>() ?: AppModeController()
+    }
+    val appMode by appModeController.mode.collectAsStateWithLifecycle()
+    val generalBackStack = rememberWynimeBackStack(appState.initialNavRoute)
+    val matureBackStack = remember {
+        mutableStateListOf<NavRoutes>(NavRoutes.MatureMain())
+    }
+    val backStack = if (appMode == AppMode.Mature) matureBackStack else generalBackStack
     wynimeNavigator.setBackStack(backStack)
+    LaunchedEffect(appMode) {
+        if (appMode == AppMode.General) {
+            matureBackStack.clear()
+            matureBackStack.add(NavRoutes.MatureMain())
+        }
+    }
     LaunchedEffect(backStack.lastOrNull()) {
         when (backStack.lastOrNull()) {
             is NavRoutes.SubjectDetail, is NavRoutes.EpisodeDetail -> wynimeAppViewModel.requestCollectionPull()
@@ -101,6 +132,7 @@ fun WynimeAppContent(wynimeNavigator: WynimeNavigator) {
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         CompositionLocalProvider(
             LocalNavigator provides wynimeNavigator,
+            LocalAppModeController provides appModeController,
             LocalBrowserNavigator providesDefault wynimeAppViewModel.browserNavigator,
         ) {
             ProvideWynimeMotionCompositionLocals {
@@ -108,11 +140,12 @@ fun WynimeAppContent(wynimeNavigator: WynimeNavigator) {
                     wynimeNavigator,
                     backStack,
                     appState.mainSceneInitialPage,
+                    appModeController,
                     Modifier.fillMaxSize(),
                 )
                 BangumiSessionExpiredPromptHost(
                     viewModel = wynimeAppViewModel,
-                    enabled = appState.initialNavRoute is NavRoutes.Main,
+                    enabled = appMode == AppMode.General && appState.initialNavRoute is NavRoutes.Main,
                     onLogin = {
                         wynimeNavigator.navigateBangumiAuthorize()
                     },
@@ -127,6 +160,7 @@ private fun WynimeAppContentImpl(
     wynimeNavigator: WynimeNavigator,
     backStack: List<NavRoutes>,
     mainSceneInitialPage: MainScreenPage,
+    appModeController: AppModeController,
     modifier: Modifier = Modifier,
 ) {
 
@@ -137,7 +171,14 @@ private fun WynimeAppContentImpl(
     NavDisplay(
         backStack = backStack,
         modifier = modifier,
-        onBack = { wynimeNavigator.popBackStack() },
+        onBack = {
+            // 成熟模式根頁返回：回到一般模式（堆疊由根層清除）。
+            if (backStack.size == 1 && backStack.firstOrNull() is NavRoutes.MatureMain) {
+                appModeController.switchTo(AppMode.General)
+            } else {
+                wynimeNavigator.popBackStack()
+            }
+        },
         entryDecorators = listOf(
 
             rememberSaveableStateHolderNavEntryDecorator(),
@@ -472,6 +513,109 @@ private fun WynimeAppContentImpl(
                             },
                         )
                     },
+                )
+            }
+            entry<NavRoutes.MatureMain> { route ->
+                val navigationLayoutType =
+                    WynimeNavigationSuiteDefaults.calculateLayoutType(
+                        currentWindowAdaptiveInfo1(),
+                    )
+                val vm = viewModel { MatureMainViewModel() }
+                var currentPage by rememberSaveable { mutableStateOf(route.initialPage) }
+                MatureMainScreen(
+                    viewModel = vm,
+                    page = currentPage,
+                    onNavigateToPage = { currentPage = it },
+                    onNavigateToSearch = { wynimeNavigator.navigateMatureSearch() },
+                    onNavigateToSettings = { wynimeNavigator.navigateSettings(it) },
+                    onClickSubject = { card ->
+                        wynimeNavigator.navigateMatureDetail(
+                            card.ref.pluginId,
+                            card.ref.subjectId,
+                            card.title,
+                            card.coverUrl,
+                        )
+                    },
+                    cacheContent = {
+                        // 快取頁與一般模式共用下載管理畫面，項目依模式過濾。
+                        // 成熟模式播放路徑由來源插件解析能力提供，整合前不接 Bangumi 集數頁。
+                        DownloadManagementScreen(
+                            vm = viewModel { createDownloadManagementViewModel() },
+                            selfInfo = null,
+                            onPlay = { },
+                            onClickLogin = { },
+                            onNavigateCacheDetail = { wynimeNavigator.navigateCacheDetails(it) },
+                            modifier = Modifier.fillMaxSize(),
+                            navigationIcon = { },
+                            windowInsets = windowInsets,
+                        )
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                    navigationLayoutType = navigationLayoutType,
+                )
+            }
+            entry<NavRoutes.MatureSearch> { route ->
+                val vm = viewModel(key = route.toString()) {
+                    MatureSearchViewModel(initialKeyword = route.keyword)
+                }
+                MatureSearchScreen(
+                    viewModel = vm,
+                    onNavigateBack = { wynimeNavigator.popBackStack(route, inclusive = true) },
+                    onClickSubject = { card ->
+                        wynimeNavigator.navigateMatureDetail(
+                            card.ref.pluginId,
+                            card.ref.subjectId,
+                            card.title,
+                            card.coverUrl,
+                        )
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                    windowInsets = windowInsets,
+                )
+            }
+            entry<NavRoutes.MatureDetail> { route ->
+                val vm = viewModel(key = route.toString()) {
+                    MatureDetailViewModel(
+                        card = MatureSubjectCard(
+                            ref = MatureSubjectRef(
+                                route.pluginId,
+                                route.subjectId,
+                            ),
+                            title = route.title,
+                            coverUrl = route.coverUrl,
+                        ),
+                    )
+                }
+                MatureDetailScreen(
+                    viewModel = vm,
+                    onNavigateBack = { wynimeNavigator.popBackStack(route, inclusive = true) },
+                    onClickEpisode = { channel, episode ->
+                        wynimeNavigator.navigateMaturePlayer(
+                            NavRoutes.MaturePlayer(
+                                pluginId = route.pluginId,
+                                subjectId = route.subjectId,
+                                channelId = channel.id,
+                                episodeId = episode.id,
+                                title = route.title,
+                                episodeTitle = episode.name,
+                                coverUrl = route.coverUrl,
+                            ),
+                        )
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                    windowInsets = windowInsets,
+                )
+            }
+            entry<NavRoutes.MaturePlayer> { route ->
+                val context = LocalContext.current
+                val vm = viewModel(key = route.toString()) {
+                    MaturePlayerViewModel(route = route, context = context)
+                }
+                MaturePlayerScreen(
+                    viewModel = vm,
+                    onNavigateBack = { wynimeNavigator.popBackStack(route, inclusive = true) },
+                    modifier = Modifier.fillMaxSize(),
+                    windowInsets = windowInsets,
                 )
             }
             entry<NavRoutes.Schedule> { route ->

@@ -73,6 +73,18 @@ class TokenRepository(
         }
     }
 
+    val accountSave: Flow<TokenSave.AccountSave?> = dataStore.data.map { it.account }
+
+    suspend fun setAccountSave(account: TokenSave.AccountSave?) {
+        dataStore.updateData { it.copy(account = account) }
+    }
+
+    suspend fun updateAccountSave(transform: (TokenSave.AccountSave) -> TokenSave.AccountSave) {
+        dataStore.updateData { save ->
+            save.account?.let { save.copy(account = transform(it)) } ?: save
+        }
+    }
+
     suspend fun getTokenSaveSnapshot(): TokenSave {
         return dataStore.data.map { it }.first()
     }
@@ -87,7 +99,22 @@ class TokenRepository(
 data class TokenSave internal constructor(
     val refreshToken: String? = null,
     val accessTokens: AccessTokens? = null,
+    val account: AccountSave? = null,
 ) {
+    @Serializable
+    data class AccountSave(
+        val accountId: String,
+        val email: String? = null,
+        val displayName: String? = null,
+        val avatarUrl: String? = null,
+        val accessToken: String,
+        val accessExpiresAtMillis: Long,
+        val refreshToken: String,
+        val refreshExpiresAtMillis: Long,
+        val deviceId: String,
+        val bangumiLinked: Boolean = false,
+    )
+
     @Serializable
     data class AccessTokens(
         val bangumiAccessToken: String?,

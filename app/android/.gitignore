@@ -2,3 +2,5 @@
 release/
 debug/
 google-services.json
+!src/debug/
+!src/debug/**

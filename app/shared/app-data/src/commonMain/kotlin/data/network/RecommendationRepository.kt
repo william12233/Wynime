@@ -46,7 +46,7 @@ class RecommendationRepository(
         val account = combine(tokenRepository.refreshToken, tokenRepository.session) { _, _ ->
             trackingMetadata.accountKey()
         }.distinctUntilChanged()
-        val nsfw = settingsRepository.uiSettings.flow.map { it.searchSettings.nsfwMode }.distinctUntilChanged()
+        val nsfw = settingsRepository.uiSettings.flow.map { it.searchSettings.effectiveNsfwMode }.distinctUntilChanged()
         return combine(account, nsfw, ::Pair).flatMapLatest { (accountKey, nsfwMode) ->
             flow {
                 val preferences = try {

@@ -1,8 +1,19 @@
 {
   "openapi": "3.0.3",
-  "info": { "title": "Wynime Cloud", "version": "1.0.0" },
-  "servers": [{ "url": "https://wynime-bangumi-broker.wzhou785.workers.dev" }],
-  "security": [{ "cloudSession": [] }],
+  "info": {
+    "title": "Wynime Cloud",
+    "version": "1.2.0"
+  },
+  "servers": [
+    {
+      "url": "https://wynime-bangumi-broker.wzhou785.workers.dev"
+    }
+  ],
+  "security": [
+    {
+      "cloudSession": []
+    }
+  ],
   "paths": {
     "/healthz": {
       "get": {
@@ -11,7 +22,13 @@
         "responses": {
           "200": {
             "description": "Worker is reachable",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Healthz" } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Healthz"
+                }
+              }
+            }
           }
         }
       }
@@ -21,16 +38,34 @@
         "operationId": "syncCollections",
         "requestBody": {
           "required": true,
-          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CollectionSyncRequest" } } }
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectionSyncRequest"
+              }
+            }
+          }
         },
         "responses": {
           "200": {
             "description": "Merged collection state",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CollectionSyncResponse" } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionSyncResponse"
+                }
+              }
+            }
           },
-          "400": { "description": "Invalid collection sync request" },
-          "401": { "description": "Session requires refresh" },
-          "503": { "description": "Collection storage unavailable" }
+          "400": {
+            "description": "Invalid collection sync request"
+          },
+          "401": {
+            "description": "Session requires refresh"
+          },
+          "503": {
+            "description": "Collection storage unavailable"
+          }
         }
       }
     },
@@ -40,133 +75,1081 @@
         "responses": {
           "200": {
             "description": "Authenticated Durable Object storage probe",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CollectionStorageProbe" } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionStorageProbe"
+                }
+              }
+            }
           },
-          "401": { "description": "Session requires refresh" },
-          "503": { "description": "Collection storage unavailable" }
+          "401": {
+            "description": "Session requires refresh"
+          },
+          "503": {
+            "description": "Collection storage unavailable"
+          }
         }
       }
     },
     "/api/v1/collections/{subjectId}/removal": {
-      "parameters": [{ "name": "subjectId", "in": "path", "required": true, "schema": { "type": "integer", "format": "int32", "minimum": 1 } }],
+      "parameters": [
+        {
+          "name": "subjectId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          }
+        }
+      ],
       "post": {
         "operationId": "createCollectionRemoval",
-        "responses": { "200": { "description": "Removal awaiting a web action or confirmation", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CollectionRemoval" } } } } }
+        "responses": {
+          "200": {
+            "description": "Removal awaiting a web action or confirmation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionRemoval"
+                }
+              }
+            }
+          }
+        }
       },
       "get": {
         "operationId": "getCollectionRemoval",
-        "responses": { "200": { "description": "Current removal state", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CollectionRemoval" } } } }, "404": { "description": "Operation missing or expired" } }
+        "responses": {
+          "200": {
+            "description": "Current removal state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionRemoval"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Operation missing or expired"
+          }
+        }
       }
     },
     "/api/v1/collections/{subjectId}/removal/confirm": {
-      "parameters": [{ "name": "subjectId", "in": "path", "required": true, "schema": { "type": "integer", "format": "int32", "minimum": 1 } }],
+      "parameters": [
+        {
+          "name": "subjectId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          }
+        }
+      ],
       "post": {
         "operationId": "confirmCollectionRemoval",
-        "responses": { "200": { "description": "Verified remote state", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CollectionRemoval" } } } }, "401": { "description": "Session requires refresh" }, "409": { "description": "Authenticated account differs" }, "502": { "description": "Bangumi verification failed" } }
+        "responses": {
+          "200": {
+            "description": "Verified remote state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionRemoval"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session requires refresh"
+          },
+          "409": {
+            "description": "Authenticated account differs"
+          },
+          "502": {
+            "description": "Bangumi verification failed"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/google": {
+      "post": {
+        "operationId": "loginWithGoogle",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountSession"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleLoginRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/refresh": {
+      "post": {
+        "operationId": "refreshAccountSession",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountTokens"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "operationId": "logoutAccountSession",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/account": {
+      "get": {
+        "operationId": "getAccount",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountProfile"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/account/devices": {
+      "get": {
+        "operationId": "listAccountDevices",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountDevices"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/account/devices/revoke": {
+      "post": {
+        "operationId": "revokeAccountDevice",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeDeviceRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/account/delete": {
+      "post": {
+        "operationId": "deleteAccount",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteAccountRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/account/bangumi/link/start": {
+      "post": {
+        "operationId": "startBangumiLink",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorizeUrl"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BangumiLinkStartRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/account/bangumi/link/complete": {
+      "post": {
+        "operationId": "completeBangumiLink",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BangumiLinkStatus"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BangumiLinkCompleteRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/account/bangumi/unlink": {
+      "post": {
+        "operationId": "unlinkBangumi",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BangumiLinkStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/account/bangumi/status": {
+      "get": {
+        "operationId": "getBangumiLinkStatus",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BangumiLinkStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/account/bangumi/access-token": {
+      "post": {
+        "operationId": "getBangumiAccessToken",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BangumiAccessToken"
+                }
+              }
+            }
+          }
+        }
       }
     }
   },
   "components": {
-    "securitySchemes": { "cloudSession": { "type": "http", "scheme": "bearer" } },
+    "securitySchemes": {
+      "cloudSession": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
     "schemas": {
       "Healthz": {
         "type": "object",
-        "required": ["ok", "serverTimeMillis", "apiVersion"],
+        "required": [
+          "ok",
+          "serverTimeMillis",
+          "apiVersion"
+        ],
         "properties": {
-          "ok": { "type": "boolean" },
-          "serverTimeMillis": { "type": "integer", "format": "int64" },
-          "apiVersion": { "type": "integer", "format": "int32", "minimum": 1 }
+          "ok": {
+            "type": "boolean"
+          },
+          "serverTimeMillis": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "apiVersion": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          }
         }
       },
       "CollectionSyncRequest": {
         "type": "object",
-        "required": ["deviceId", "cursor", "mode", "changes"],
+        "required": [
+          "deviceId",
+          "cursor",
+          "mode",
+          "changes"
+        ],
         "properties": {
-          "deviceId": { "type": "string", "minLength": 1, "maxLength": 256 },
-          "cursor": { "type": "integer", "format": "int64", "minimum": 0 },
-          "mode": { "type": "string", "enum": ["fast", "reconcile"] },
-          "fullSnapshot": { "type": "boolean" },
-          "subjectIds": { "type": "array", "maxItems": 200, "items": { "type": "integer", "format": "int32", "minimum": 1 } },
-          "includeEpisodes": { "type": "boolean" },
-          "changes": { "type": "array", "maxItems": 200, "items": { "$ref": "#/components/schemas/CollectionSyncMutation" } }
+          "deviceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "cursor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "fast",
+              "reconcile"
+            ]
+          },
+          "fullSnapshot": {
+            "type": "boolean"
+          },
+          "subjectIds": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            }
+          },
+          "includeEpisodes": {
+            "type": "boolean"
+          },
+          "changes": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/CollectionSyncMutation"
+            }
+          }
         }
       },
       "CollectionSyncMutation": {
         "type": "object",
-        "required": ["mutationId", "deviceId", "kind", "subjectId", "modifiedAt", "changedFields"],
+        "required": [
+          "mutationId",
+          "deviceId",
+          "kind",
+          "subjectId",
+          "modifiedAt",
+          "changedFields"
+        ],
         "properties": {
-          "mutationId": { "type": "string", "minLength": 1, "maxLength": 256 },
-          "deviceId": { "type": "string", "minLength": 1, "maxLength": 256 },
-          "kind": { "type": "string", "enum": ["subject", "episode"] },
-          "subjectId": { "type": "integer", "format": "int32", "minimum": 1 },
-          "episodeId": { "type": "integer", "format": "int32", "minimum": 1 },
-          "modifiedAt": { "type": "integer", "format": "int64", "minimum": 0 },
-          "fieldModifiedAt": { "type": "object", "additionalProperties": { "type": "integer", "format": "int64", "minimum": 0 } },
-          "changedFields": { "type": "array", "minItems": 1, "maxItems": 7, "items": { "type": "string" } },
-          "collectionType": { "type": "string", "nullable": true },
-          "rate": { "type": "integer", "format": "int32", "nullable": true },
-          "comment": { "type": "string", "nullable": true },
-          "tags": { "type": "array", "nullable": true, "items": { "type": "string" } },
-          "private": { "type": "boolean", "nullable": true },
-          "episodeStatus": { "type": "integer", "format": "int32", "nullable": true },
-          "volumeStatus": { "type": "integer", "format": "int32", "nullable": true }
+          "mutationId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "deviceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "subject",
+              "episode"
+            ]
+          },
+          "subjectId": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          },
+          "episodeId": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          },
+          "modifiedAt": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "fieldModifiedAt": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          "changedFields": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 7,
+            "items": {
+              "type": "string"
+            }
+          },
+          "collectionType": {
+            "type": "string",
+            "nullable": true
+          },
+          "rate": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "comment": {
+            "type": "string",
+            "nullable": true
+          },
+          "tags": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "string"
+            }
+          },
+          "private": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "episodeStatus": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "volumeStatus": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          }
         }
       },
       "CollectionSyncRecord": {
         "type": "object",
-        "required": ["kind", "subjectId", "deleted", "fieldModifiedAt", "revision"],
+        "required": [
+          "kind",
+          "subjectId",
+          "deleted",
+          "fieldModifiedAt",
+          "revision"
+        ],
         "properties": {
-          "kind": { "type": "string", "enum": ["subject", "episode"] },
-          "subjectId": { "type": "integer", "format": "int32" },
-          "episodeId": { "type": "integer", "format": "int32", "nullable": true },
-          "collectionType": { "type": "string", "nullable": true },
-          "rate": { "type": "integer", "format": "int32", "nullable": true },
-          "comment": { "type": "string", "nullable": true },
-          "tags": { "type": "array", "nullable": true, "items": { "type": "string" } },
-          "private": { "type": "boolean", "nullable": true },
-          "episodeStatus": { "type": "integer", "format": "int32", "nullable": true },
-          "volumeStatus": { "type": "integer", "format": "int32", "nullable": true },
-          "deleted": { "type": "boolean" },
-          "fieldModifiedAt": { "type": "object", "additionalProperties": { "type": "integer", "format": "int64" } },
-          "revision": { "type": "integer", "format": "int64" }
+          "kind": {
+            "type": "string",
+            "enum": [
+              "subject",
+              "episode"
+            ]
+          },
+          "subjectId": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "episodeId": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "collectionType": {
+            "type": "string",
+            "nullable": true
+          },
+          "rate": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "comment": {
+            "type": "string",
+            "nullable": true
+          },
+          "tags": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "string"
+            }
+          },
+          "private": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "episodeStatus": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "volumeStatus": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "fieldModifiedAt": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          }
         }
       },
       "CollectionSyncAccepted": {
         "type": "object",
-        "required": ["mutationId", "revision", "changed"],
+        "required": [
+          "mutationId",
+          "revision",
+          "changed"
+        ],
         "properties": {
-          "mutationId": { "type": "string" },
-          "revision": { "type": "integer", "format": "int64" },
-          "changed": { "type": "boolean" }
+          "mutationId": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "changed": {
+            "type": "boolean"
+          }
         }
       },
       "CollectionSyncResponse": {
         "type": "object",
-        "required": ["cursor", "records", "accepted", "upstreamStatus", "pendingCount"],
+        "required": [
+          "cursor",
+          "records",
+          "accepted",
+          "upstreamStatus",
+          "pendingCount"
+        ],
         "properties": {
-          "cursor": { "type": "integer", "format": "int64" },
-          "records": { "type": "array", "items": { "$ref": "#/components/schemas/CollectionSyncRecord" } },
-          "accepted": { "type": "array", "items": { "$ref": "#/components/schemas/CollectionSyncAccepted" } },
-          "upstreamStatus": { "type": "string", "enum": ["not_requested", "pending", "unavailable", "synced"] },
-          "pendingCount": { "type": "integer", "format": "int32", "minimum": 0 }
+          "cursor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CollectionSyncRecord"
+            }
+          },
+          "accepted": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CollectionSyncAccepted"
+            }
+          },
+          "upstreamStatus": {
+            "type": "string",
+            "enum": [
+              "not_requested",
+              "pending",
+              "unavailable",
+              "synced"
+            ]
+          },
+          "pendingCount": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
         }
       },
       "CollectionStorageProbe": {
         "type": "object",
-        "required": ["ok", "storageLatencyMs", "roundTripLatencyMs"],
+        "required": [
+          "ok",
+          "storageLatencyMs",
+          "roundTripLatencyMs"
+        ],
         "properties": {
-          "ok": { "type": "boolean" },
-          "storageLatencyMs": { "type": "integer", "format": "int64" },
-          "roundTripLatencyMs": { "type": "integer", "format": "int64" }
+          "ok": {
+            "type": "boolean"
+          },
+          "storageLatencyMs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "roundTripLatencyMs": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "Ok": {
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "OkExpires": {
+        "type": "object",
+        "required": [
+          "ok",
+          "expiresInSeconds"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "expiresInSeconds": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "RefreshRequest": {
+        "type": "object",
+        "required": [
+          "refreshToken"
+        ],
+        "properties": {
+          "refreshToken": {
+            "type": "string"
+          }
+        }
+      },
+      "AccountTokens": {
+        "type": "object",
+        "required": [
+          "accessToken",
+          "accessExpiresAtMillis",
+          "refreshToken",
+          "refreshExpiresAtMillis",
+          "accountId"
+        ],
+        "properties": {
+          "accessToken": {
+            "type": "string"
+          },
+          "accessExpiresAtMillis": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "refreshToken": {
+            "type": "string"
+          },
+          "refreshExpiresAtMillis": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "accountId": {
+            "type": "string"
+          }
+        }
+      },
+      "AccountSession": {
+        "type": "object",
+        "required": [
+          "accessToken",
+          "accessExpiresAtMillis",
+          "refreshToken",
+          "refreshExpiresAtMillis",
+          "accountId",
+          "isNewAccount",
+          "bangumiLinked"
+        ],
+        "properties": {
+          "accessToken": {
+            "type": "string"
+          },
+          "accessExpiresAtMillis": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "refreshToken": {
+            "type": "string"
+          },
+          "refreshExpiresAtMillis": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "accountId": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "nullable": true
+          },
+          "isNewAccount": {
+            "type": "boolean"
+          },
+          "bangumiLinked": {
+            "type": "boolean"
+          },
+          "displayName": {
+            "type": "string",
+            "nullable": true
+          },
+          "avatarUrl": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "AccountProfile": {
+        "type": "object",
+        "required": [
+          "accountId",
+          "createdAtMillis",
+          "bangumiLinked"
+        ],
+        "properties": {
+          "accountId": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "nullable": true
+          },
+          "createdAtMillis": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "bangumiLinked": {
+            "type": "boolean"
+          },
+          "bangumiUserKey": {
+            "type": "string",
+            "nullable": true
+          },
+          "displayName": {
+            "type": "string",
+            "nullable": true
+          },
+          "avatarUrl": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "AccountDevice": {
+        "type": "object",
+        "required": [
+          "deviceId",
+          "createdAtMillis",
+          "lastUsedAtMillis",
+          "expiresAtMillis",
+          "current"
+        ],
+        "properties": {
+          "deviceId": {
+            "type": "string"
+          },
+          "deviceName": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAtMillis": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "lastUsedAtMillis": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expiresAtMillis": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "current": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AccountDevices": {
+        "type": "object",
+        "required": [
+          "devices"
+        ],
+        "properties": {
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountDevice"
+            }
+          }
+        }
+      },
+      "RevokeDeviceRequest": {
+        "type": "object",
+        "required": [
+          "deviceId"
+        ],
+        "properties": {
+          "deviceId": {
+            "type": "string"
+          }
+        }
+      },
+      "DeleteAccountRequest": {
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email"
+          }
+        }
+      },
+      "BangumiLinkStartRequest": {
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "state": {
+            "type": "string"
+          },
+          "redirectUri": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "AuthorizeUrl": {
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "BangumiLinkCompleteRequest": {
+        "type": "object",
+        "required": [
+          "ticket"
+        ],
+        "properties": {
+          "ticket": {
+            "type": "string"
+          }
+        }
+      },
+      "BangumiLinkStatus": {
+        "type": "object",
+        "required": [
+          "bangumiLinked"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "bangumiLinked": {
+            "type": "boolean"
+          },
+          "bangumiUserKey": {
+            "type": "string",
+            "nullable": true
+          },
+          "linkedAtMillis": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "legacyDataAdopted": {
+            "type": "boolean"
+          }
+        }
+      },
+      "BangumiAccessToken": {
+        "type": "object",
+        "required": [
+          "bangumiAccessToken",
+          "expiresAtMillis"
+        ],
+        "properties": {
+          "bangumiAccessToken": {
+            "type": "string"
+          },
+          "expiresAtMillis": {
+            "type": "integer",
+            "format": "int64"
+          }
         }
       },
       "CollectionRemoval": {
-        "type": "object", "required": ["subjectId", "status", "webUrl", "expiresAt"],
+        "type": "object",
+        "required": [
+          "subjectId",
+          "status",
+          "webUrl",
+          "expiresAt"
+        ],
         "properties": {
-          "subjectId": { "type": "integer", "format": "int32" },
-          "status": { "type": "string", "enum": ["awaiting_web_action", "confirmed"] },
-          "webUrl": { "type": "string" },
-          "expiresAt": { "type": "integer", "format": "int64" }
+          "subjectId": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "awaiting_web_action",
+              "confirmed"
+            ]
+          },
+          "webUrl": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "GoogleLoginRequest": {
+        "type": "object",
+        "required": [
+          "deviceId"
+        ],
+        "properties": {
+          "idToken": {
+            "type": "string",
+            "nullable": true
+          },
+          "authorizationCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "redirectUri": {
+            "type": "string",
+            "nullable": true
+          },
+          "deviceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "deviceName": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 128
+          }
         }
       }
     }

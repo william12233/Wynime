@@ -9,6 +9,7 @@ import type {
   SessionRecord,
 } from "./protocol";
 import { isPlaybackChangeNewer } from "./playback-policy";
+import { executeAccountCommand, type AccountCommand } from "./account-ops";
 import type { CollectionRemoval } from "./collection-removal";
 
 interface StoredPlaybackRecord extends PlaybackServerChange {
@@ -17,6 +18,7 @@ interface StoredPlaybackRecord extends PlaybackServerChange {
 }
 
 type RpcCommand =
+  | AccountCommand
   | { op: "putCollectionRemoval"; userKey: string; record: CollectionRemoval }
   | { op: "getCollectionRemoval"; userKey: string; subjectId: number; now: number }
   | {
@@ -132,6 +134,8 @@ export class ReplayMarker {
         return null;
       case "playbackSync":
         return this.syncPlayback(command.userKey, command.request);
+      default:
+        return executeAccountCommand(this.state.storage, command);
     }
   }
 

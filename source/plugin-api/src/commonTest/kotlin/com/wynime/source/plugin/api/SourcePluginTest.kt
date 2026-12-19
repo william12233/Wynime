@@ -1,3 +1,5 @@
+@file:Suppress("DEPRECATION")
+
 package com.wynime.source.plugin.api
 
 import kotlinx.serialization.encodeToString
@@ -5,7 +7,10 @@ import kotlinx.serialization.json.Json
 import kotlin.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SourcePluginTest {
@@ -51,5 +56,99 @@ class SourcePluginTest {
             decoded.requestHeaders(),
         )
         assertEquals(media.expiresAt, decoded.expiresAt)
+    }
+
+    @Test
+    fun apiVersionCompatibilityAcceptsPreviousMajorAndRejectsOthers() {
+        assertEquals(4, SourcePluginApi.CURRENT_VERSION)
+        assertTrue(SourcePluginApi.isCompatible(3))
+        assertTrue(SourcePluginApi.isCompatible(4))
+        assertFalse(SourcePluginApi.isCompatible(2))
+        assertFalse(SourcePluginApi.isCompatible(5))
+    }
+
+    @Test
+    fun legacyConstructorsKeepApi3Defaults() {
+        @Suppress("DEPRECATION")
+        val metadata = SourcePluginMetadata(
+            id = "legacy",
+            displayName = "Legacy",
+            version = "1.0.0",
+            website = "https://example.com",
+            pluginApiVersion = 3,
+            minHostVersion = "0.1.3",
+            supportedPlatforms = setOf(SourcePluginPlatform.DESKTOP),
+        )
+        assertFalse(metadata.mature)
+        assertTrue(metadata.capabilities.isEmpty())
+
+        @Suppress("DEPRECATION")
+        val subject = SourceSubject(id = "1", title = "Title", coverUrl = "https://example.com/c.jpg")
+        assertNull(subject.coverTransform)
+        assertNull(subject.coverAspectRatio)
+        assertNull(subject.episodeCount)
+
+        @Suppress("DEPRECATION")
+        val details = SourceSubjectDetails(subject = subject, channels = emptyList())
+        assertNull(details.description)
+        assertTrue(details.tags.isEmpty())
+    }
+
+    @Test
+    fun coverTransformRoundTripsAndValidatesKeyAndIvLength() {
+        val subject = SourceSubject(
+            id = "1",
+            title = "Title",
+            coverUrl = "https://example.com/c.jpg",
+            coverTransform = SourceCoverTransform.AesCbc(
+                key = "0123456789abcdef",
+                iv = "fedcba9876543210",
+            ),
+            coverAspectRatio = 0.75f,
+            episodeCount = 21,
+        )
+        val json = Json { encodeDefaults = true }
+        val encoded = json.encodeToString(subject)
+        assertTrue(encoded.contains("\"type\":\"aes-cbc\""))
+        assertEquals(subject, json.decodeFromString(SourceSubject.serializer(), encoded))
+
+        assertFailsWith<IllegalArgumentException> {
+            SourceCoverTransform.AesCbc(key = "short", iv = "fedcba9876543210")
+        }
+        assertFailsWith<IllegalArgumentException> {
+            SourceCoverTransform.AesCbc(key = "0123456789abcdef", iv = "short")
+        }
+    }
+
+    @Test
+    fun browseDefaultsMeanUnsupported() = kotlinx.coroutines.test.runTest {
+        val plugin = object : SourcePlugin {
+            override val metadata: SourcePluginMetadata = SourcePluginMetadata(
+                id = "legacy",
+                displayName = "Legacy",
+                version = "1.0.0",
+                website = "https://example.com",
+                pluginApiVersion = 3,
+                minHostVersion = "0.1.3",
+                supportedPlatforms = setOf(SourcePluginPlatform.DESKTOP),
+            )
+
+            override suspend fun checkConnection(): SourceConnectionStatus =
+                SourceConnectionStatus(SourceConnectionState.CONNECTED)
+
+            override suspend fun search(request: SourceSearchRequest): List<SourceSubject> = emptyList()
+
+            override suspend fun getSubject(subjectId: String): SourceSubjectDetails =
+                SourceSubjectDetails(SourceSubject(subjectId, subjectId), emptyList())
+
+            override suspend fun resolve(request: SourceResolveRequest): ResolvedMedia =
+                ResolvedMedia("id", "https://example.com/v.m3u8", ResolvedMediaFormat.HLS)
+
+            override fun close() = Unit
+        }
+
+        assertNull(plugin.browseHome())
+        assertTrue(plugin.listCategories().isEmpty())
+        assertNull(plugin.browse(SourceBrowseRequest()))
     }
 }

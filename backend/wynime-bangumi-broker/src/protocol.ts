@@ -14,6 +14,11 @@ export interface Env {
   ANDROID_APP_SHA256_CERT_FINGERPRINT?: string;
   ANDROID_APP_PACKAGES?: string;
   ANDROID_APP_SHA256_CERT_FINGERPRINTS?: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_IDS?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  GOOGLE_TOKEN_URL?: string;
+  GOOGLE_TOKENINFO_URL?: string;
 }
 
 export interface PlaybackChange {
@@ -60,6 +65,8 @@ export interface OAuthStateRecord {
   status: "pending" | "complete" | "error";
   ticketHash?: string;
   error?: string;
+  purpose?: "login" | "link";
+  accountId?: string;
 }
 
 export interface OAuthTicketRecord {
@@ -151,4 +158,47 @@ export interface CollectionStoreMarkSyncedResponse {
 export interface CollectionStorageProbeResponse {
   ok: true;
   storageLatencyMs: number;
+}
+
+export interface AccountBangumiLink {
+  userKey: string;
+  payloadCiphertext: string;
+  linkedAt: number;
+  legacyDataAdoptedAt: number;
+}
+
+export interface AccountRecord {
+  accountId: string;
+  googleSub: string;
+  email?: string;
+  displayName?: string;
+  avatarUrl?: string;
+  createdAt: number;
+  bangumi?: AccountBangumiLink;
+}
+
+export interface AccountDeviceRecord {
+  deviceId: string;
+  deviceName?: string;
+  familyId: string;
+  sessionHash: string;
+  createdAt: number;
+  lastUsedAt: number;
+  expiresAt: number;
+}
+
+export interface AccountSessionRecord {
+  accountId: string;
+  deviceId: string;
+  familyId: string;
+  createdAt: number;
+  lastUsedAt: number;
+  expiresAt: number;
+}
+
+export interface AccountAccessTokenPayload {
+  typ: "account-access";
+  accountId: string;
+  deviceId: string;
+  expiresAt: number;
 }

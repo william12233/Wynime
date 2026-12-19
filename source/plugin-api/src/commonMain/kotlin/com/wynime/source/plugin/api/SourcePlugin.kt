@@ -4,6 +4,38 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlin.time.Instant
 
+/**
+ * Plugin API version policy.
+ *
+ * API 4 is additive over API 3: optional browse/catalog methods with default
+ * implementations, the [SourcePluginMetadata.mature] flag, plugin capabilities
+ * and cover transforms. Every changed data type keeps its API 3 constructor, so
+ * a plugin compiled against API 3 loads and runs unchanged on an API 4 host.
+ *
+ * A host accepts a plugin when its declared `pluginApiVersion` is within
+ * [MIN_SUPPORTED_VERSION]..[CURRENT_VERSION]. A plugin that uses API 4
+ * features must declare 4, so older hosts reject it instead of loading it
+ * without the matching host support (for example mature-content filtering).
+ */
+object SourcePluginApi {
+    const val CURRENT_VERSION: Int = 4
+    const val MIN_SUPPORTED_VERSION: Int = 3
+
+    fun isCompatible(pluginApiVersion: Int): Boolean =
+        pluginApiVersion in MIN_SUPPORTED_VERSION..CURRENT_VERSION
+}
+
+@Serializable
+enum class SourcePluginCapability {
+    /** The plugin provides home-page sections through [SourcePlugin.browseHome]. */
+    @SerialName("browse")
+    BROWSE,
+
+    /** The plugin provides a category list and paged category browsing. */
+    @SerialName("categories")
+    CATEGORIES,
+}
+
 @Serializable
 data class SourcePluginMetadata(
     val id: String,
@@ -17,7 +49,43 @@ data class SourcePluginMetadata(
     val supportedPlatforms: Set<SourcePluginPlatform>,
 
     val defaultSubtitleLanguageIds: List<String> = listOf("zh-Hans"),
-)
+
+    /**
+     * True when the source serves age-restricted content. The host only
+     * surfaces mature plugins inside its mature mode and never registers them
+     * for general search or source selection.
+     */
+    val mature: Boolean = false,
+    val capabilities: Set<SourcePluginCapability> = emptySet(),
+) {
+
+    @Deprecated("Legacy Plugin API constructor", level = DeprecationLevel.WARNING)
+    constructor(
+        id: String,
+        displayName: String,
+        version: String,
+        website: String,
+        description: String = "",
+        iconUrl: String? = null,
+        pluginApiVersion: Int,
+        minHostVersion: String,
+        supportedPlatforms: Set<SourcePluginPlatform>,
+        defaultSubtitleLanguageIds: List<String> = listOf("zh-Hans"),
+    ) : this(
+        id,
+        displayName,
+        version,
+        website,
+        description,
+        iconUrl,
+        pluginApiVersion,
+        minHostVersion,
+        supportedPlatforms,
+        defaultSubtitleLanguageIds,
+        mature = false,
+        capabilities = emptySet(),
+    )
+}
 
 @Serializable
 enum class SourcePluginPlatform {
@@ -29,6 +97,46 @@ enum class SourcePluginPlatform {
     IOS,
 }
 
+/**
+ * How the host image pipeline must transform the bytes fetched from
+ * [SourceSubject.coverUrl] before decoding them as an image. The plugin only
+ * declares the transform; fetching, caching and decoding stay with the host.
+ */
+@Serializable
+sealed interface SourceCoverTransform {
+
+    /**
+     * AES in CBC mode. [key] and [iv] are the site's public client parameters
+     * as text; the host uses their UTF-8 bytes directly (key length selects
+     * AES-128/192/256, [iv] must be 16 bytes).
+     */
+    @Serializable
+    @SerialName("aes-cbc")
+    data class AesCbc(
+        val key: String,
+        val iv: String,
+        val padding: SourceCoverPadding = SourceCoverPadding.PKCS7,
+    ) : SourceCoverTransform {
+        init {
+            require(key.encodeToByteArray().size in setOf(16, 24, 32)) {
+                "AES key must be 16, 24 or 32 UTF-8 bytes"
+            }
+            require(iv.encodeToByteArray().size == 16) {
+                "AES-CBC IV must be 16 UTF-8 bytes"
+            }
+        }
+    }
+}
+
+@Serializable
+enum class SourceCoverPadding {
+    @SerialName("pkcs7")
+    PKCS7,
+
+    @SerialName("none")
+    NONE,
+}
+
 @Serializable
 data class SourceSubject(
     val id: String,
@@ -36,7 +144,26 @@ data class SourceSubject(
     val alternativeTitles: List<String> = emptyList(),
     val detailUrl: String? = null,
     val coverUrl: String? = null,
-)
+
+    /** Transform the host must apply to the cover bytes, if any. */
+    val coverTransform: SourceCoverTransform? = null,
+
+    /** Cover width / height ratio declared by the source, when known. */
+    val coverAspectRatio: Float? = null,
+
+    /** Total episode count declared by the source, when known. */
+    val episodeCount: Int? = null,
+) {
+
+    @Deprecated("Legacy Plugin API constructor", level = DeprecationLevel.WARNING)
+    constructor(
+        id: String,
+        title: String,
+        alternativeTitles: List<String> = emptyList(),
+        detailUrl: String? = null,
+        coverUrl: String? = null,
+    ) : this(id, title, alternativeTitles, detailUrl, coverUrl, null, null, null)
+}
 
 @Serializable
 data class SourceChannel(
@@ -64,6 +191,63 @@ data class SourceChannelEpisodes(
 data class SourceSubjectDetails(
     val subject: SourceSubject,
     val channels: List<SourceChannelEpisodes>,
+
+    val description: String? = null,
+    val tags: List<String> = emptyList(),
+) {
+
+    @Deprecated("Legacy Plugin API constructor", level = DeprecationLevel.WARNING)
+    constructor(
+        subject: SourceSubject,
+        channels: List<SourceChannelEpisodes>,
+    ) : this(subject, channels, null, emptyList())
+}
+
+/** A browsable category declared by a plugin with the categories capability. */
+@Serializable
+data class SourceCategory(
+    val id: String,
+    val displayName: String,
+)
+
+/**
+ * One home-page section. When [categoryId] is set, the host can open the full
+ * category list through [SourcePlugin.browse]; [nextCursor] continues this
+ * section's own list when the plugin supports paging it directly.
+ */
+@Serializable
+data class SourceBrowseSection(
+    val id: String,
+    val title: String,
+    val items: List<SourceSubject> = emptyList(),
+    val categoryId: String? = null,
+    val nextCursor: String? = null,
+)
+
+@Serializable
+data class SourceBrowseHome(
+    val sections: List<SourceBrowseSection> = emptyList(),
+)
+
+/**
+ * A paged category request. [cursor] is opaque to the host: it passes back
+ * the [SourceBrowsePage.nextCursor] of the previous page unchanged, and uses
+ * null for the first page. A null [categoryId] means the plugin's default
+ * (all-content) list.
+ */
+@Serializable
+data class SourceBrowseRequest(
+    val categoryId: String? = null,
+    val cursor: String? = null,
+    val limit: Int = 30,
+)
+
+@Serializable
+data class SourceBrowsePage(
+    val items: List<SourceSubject> = emptyList(),
+
+    /** Cursor for the next page, or null when the list is exhausted. */
+    val nextCursor: String? = null,
 )
 
 @Serializable
@@ -341,6 +525,25 @@ interface SourcePlugin : AutoCloseable {
     suspend fun getSubject(subjectId: String): SourceSubjectDetails
 
     suspend fun resolve(request: SourceResolveRequest): ResolvedMedia
+
+    /**
+     * Home-page sections for plugins declaring [SourcePluginCapability.BROWSE].
+     * The default returns null, meaning the plugin has no browse home; plugins
+     * compiled against API 3 inherit this default unchanged.
+     */
+    suspend fun browseHome(): SourceBrowseHome? = null
+
+    /**
+     * Categories for plugins declaring [SourcePluginCapability.CATEGORIES].
+     * The default returns an empty list.
+     */
+    suspend fun listCategories(): List<SourceCategory> = emptyList()
+
+    /**
+     * One page of a category list. The default returns null, meaning paged
+     * browsing is not supported.
+     */
+    suspend fun browse(request: SourceBrowseRequest): SourceBrowsePage? = null
 
     fun matchWebResource(url: String): SourceWebResourceMatch = SourceWebResourceMatch.Continue
 

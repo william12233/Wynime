@@ -13,7 +13,9 @@
         "desktop",
         "android"
       ],
-      "manifest": "manifests/next.json"
+      "manifest": "manifests/next.json",
+      "pluginApiVersion": 3,
+      "mature": false
     },
     {
       "id": "girigiri",
@@ -26,7 +28,9 @@
         "desktop",
         "android"
       ],
-      "manifest": "manifests/girigiri.json"
+      "manifest": "manifests/girigiri.json",
+      "pluginApiVersion": 3,
+      "mature": false
     },
     {
       "id": "2rk",
@@ -39,7 +43,9 @@
         "desktop",
         "android"
       ],
-      "manifest": "manifests/2rk.json"
+      "manifest": "manifests/2rk.json",
+      "pluginApiVersion": 3,
+      "mature": false
     },
     {
       "id": "baimao",
@@ -52,7 +58,9 @@
         "desktop",
         "android"
       ],
-      "manifest": "manifests/baimao.json"
+      "manifest": "manifests/baimao.json",
+      "pluginApiVersion": 3,
+      "mature": false
     },
     {
       "id": "akianime",
@@ -65,7 +73,9 @@
         "desktop",
         "android"
       ],
-      "manifest": "manifests/akianime.json"
+      "manifest": "manifests/akianime.json",
+      "pluginApiVersion": 3,
+      "mature": false
     },
     {
       "id": "mxdm",
@@ -78,7 +88,9 @@
         "desktop",
         "android"
       ],
-      "manifest": "manifests/mxdm.json"
+      "manifest": "manifests/mxdm.json",
+      "pluginApiVersion": 3,
+      "mature": false
     },
     {
       "id": "dmbus",
@@ -91,7 +103,9 @@
         "desktop",
         "android"
       ],
-      "manifest": "manifests/dmbus.json"
+      "manifest": "manifests/dmbus.json",
+      "pluginApiVersion": 3,
+      "mature": false
     },
     {
       "id": "dyttzy",
@@ -104,7 +118,9 @@
         "desktop",
         "android"
       ],
-      "manifest": "manifests/dyttzy.json"
+      "manifest": "manifests/dyttzy.json",
+      "pluginApiVersion": 3,
+      "mature": false
     },
     {
       "id": "bfzy",
@@ -117,7 +133,24 @@
         "desktop",
         "android"
       ],
-      "manifest": "manifests/bfzy.json"
+      "manifest": "manifests/bfzy.json",
+      "pluginApiVersion": 3,
+      "mature": false
+    },
+    {
+      "id": "huangguo",
+      "name": "黃果",
+      "version": "1.1.0",
+      "description": "黃果 AI 短劇與漫劇來源",
+      "website": "https://huangguoai.com/",
+      "icon": "https://huangguoai.com/favicon.ico",
+      "platforms": [
+        "desktop",
+        "android"
+      ],
+      "manifest": "manifests/huangguo.json",
+      "pluginApiVersion": 4,
+      "mature": true
     }
   ]
 }

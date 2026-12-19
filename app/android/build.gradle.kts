@@ -77,6 +77,14 @@ android {
         }
     }
     signingConfigs {
+        // Fixed key for preview builds so they overlay-update each other and
+        // install alongside the release app under the .debug2 applicationId.
+        getByName("debug") {
+            storeFile = file("preview.keystore")
+            storePassword = "wynime-preview"
+            keyAlias = "wynime-preview"
+            keyPassword = "wynime-preview"
+        }
         kotlin.runCatching { getProperty("signing_release_storeFileFromRoot") }
             .getOrNull()
             ?.takeIf { it.isNotBlank() }

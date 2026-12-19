@@ -73,7 +73,13 @@ import com.wynime.app.domain.foundation.VersionExpiryFeatureHandler
 import com.wynime.app.domain.foundation.VersionExpiryService
 import com.wynime.app.domain.foundation.get
 import com.wynime.app.domain.foundation.withValue
+import com.wynime.app.domain.mature.DataStoreMatureLibraryRepository
+import com.wynime.app.domain.mature.SourcePluginMatureBrowseProvider
+import com.wynime.app.domain.mature.MatureBrowseProvider
+import com.wynime.app.domain.mature.createBuiltInMaturePlugins
+import com.wynime.app.domain.mature.MatureLibraryRepository
 import com.wynime.app.domain.media.download.DownloadOperations
+import com.wynime.app.mode.AppModeController
 import com.wynime.app.domain.media.download.MediaDownloadManager
 import com.wynime.app.domain.media.hls.HlsManifestFilter
 import com.wynime.app.domain.media.hls.HlsManifestFilterStatus
@@ -104,6 +110,7 @@ import com.wynime.app.domain.sourceplugin.SourcePluginStorage
 import com.wynime.app.domain.sourceplugin.createSourcePluginLoader
 import com.wynime.app.domain.sourceplugin.currentSourcePluginPlatform
 import com.wynime.app.domain.session.WynimeCloudSyncLifecycle
+import com.wynime.app.domain.session.AccountSessionManager
 import com.wynime.app.domain.session.SessionManager
 import com.wynime.app.domain.session.SessionStateProvider
 import com.wynime.app.domain.session.auth.WynimeCloudSessionRefresher
@@ -157,6 +164,12 @@ private fun KoinApplication.otherModules(
     }
     single<SessionStateProvider> {
         get<SessionManager>().stateProvider
+    }
+    single<AccountSessionManager> {
+        AccountSessionManager(
+            tokenRepository = get(),
+            cloudClient = get(),
+        )
     }
     single<HttpClientProvider> {
         val tokenRepository = get<TokenRepository>()
@@ -352,12 +365,29 @@ private fun KoinApplication.otherModules(
             hostVersion = currentWynimeBuildConfig.versionName,
         )
     }
+    single<AppModeController> {
+        AppModeController()
+    }
+
+    // 成熟模式內容來源：首頁/分類/搜尋/詳情/解析走 mature 插件（含內建黃果）。
+    single<MatureBrowseProvider> {
+        SourcePluginMatureBrowseProvider(registry = get())
+    }
+
+    single<MatureLibraryRepository> {
+        DataStoreMatureLibraryRepository(
+            store = getContext().dataStores.matureLibraryStore,
+        )
+    }
+
     single<SourcePluginRegistry> {
         SourcePluginRegistry(
             installedRepository = get(),
             installer = get(),
             loader = get(),
             contextFactory = get(),
+            appMode = get<AppModeController>().mode,
+            builtInPlugins = createBuiltInMaturePlugins(contextFactory = get()),
         )
     }
 

@@ -1,0 +1,40 @@
+package com.wynime.app.domain.session
+
+/**
+ * Google OAuth client configuration for Wynime account sign-in.
+ *
+ * [clientId] is filled in once the Google Cloud project is set up; the same
+ * client ID must be configured on the backend (GOOGLE_CLIENT_ID) together
+ * with its secret. [redirectUri] must be registered as an authorized
+ * redirect URI for that client.
+ */
+object GoogleAccountConfig {
+    const val clientId: String = ""
+    const val redirectUri: String = "ani://google-oauth-callback"
+
+    val isConfigured: Boolean get() = clientId.isNotBlank()
+
+    fun authorizeUrl(state: String): String {
+        val params = listOf(
+            "client_id" to clientId,
+            "redirect_uri" to redirectUri,
+            "response_type" to "code",
+            "scope" to "openid email profile",
+            "state" to state,
+            "prompt" to "select_account",
+        ).joinToString("&") { (key, value) -> key + "=" + encodeQueryComponent(value) }
+        return "https://accounts.google.com/o/oauth2/v2/auth?" + params
+    }
+
+    private fun encodeQueryComponent(value: String): String = buildString {
+        for (byte in value.encodeToByteArray()) {
+            val char = byte.toInt().toChar()
+            if (char.isLetterOrDigit() || char in "-._~") {
+                append(char)
+            } else {
+                append('%')
+                append(byte.toInt().and(0xff).toString(16).uppercase().padStart(2, '0'))
+            }
+        }
+    }
+}

@@ -39,6 +39,12 @@ data class SourcePluginIndexEntry(
     val icon: String? = null,
     val platforms: Set<SourcePluginPlatform>,
     val manifest: String,
+    /**
+     * 成熟模式插件標記。商店與來源註冊依 App 模式過濾：
+     * mature 插件只在成熟模式可見，一般插件只在一般模式可見。
+     * 整合點：插件 API metadata 的 mature 標記合併後，索引、manifest 與 metadata 三處保持一致。
+     */
+    val mature: Boolean = false,
 )
 
 @Serializable
@@ -54,6 +60,8 @@ data class SourcePluginManifest(
     val icon: String? = null,
     val platforms: Set<SourcePluginPlatform>,
     val artifacts: Map<SourcePluginPlatform, SourcePluginArtifact>,
+    /** 成熟模式插件標記，與索引條目的 mature 必須一致。 */
+    val mature: Boolean = false,
 ) {
     fun toMetadata(): SourcePluginMetadata = SourcePluginMetadata(
         id = id,

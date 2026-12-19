@@ -129,6 +129,9 @@ class SourcePluginRepositoryClient(
         require(manifest.platforms == entry.platforms) {
             "Manifest platforms do not match index entry ${entry.id}"
         }
+        require(manifest.mature == entry.mature) {
+            "Manifest mature flag does not match index entry ${entry.id}"
+        }
         require(manifest.artifacts.keys.containsAll(manifest.platforms)) {
             "Plugin ${manifest.id} is missing an artifact for a declared platform"
         }

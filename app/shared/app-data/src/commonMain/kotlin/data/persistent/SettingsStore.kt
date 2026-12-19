@@ -17,6 +17,7 @@ import com.wynime.app.data.repository.media.MediaSourceSaves
 import com.wynime.app.data.repository.player.EpisodeHistories
 import com.wynime.app.data.repository.subject.BangumiCollectionSyncState
 import com.wynime.app.data.repository.user.TokenSave
+import com.wynime.app.domain.mature.MatureLibraryData
 import com.wynime.app.domain.sourceplugin.InstalledSourcePlugins
 import com.wynime.app.domain.sourceplugin.SourcePluginRepositoryCache
 import com.wynime.app.domain.media.cache.storage.MediaCacheSave
@@ -128,6 +129,16 @@ abstract class PlatformDataStoreManager {
                 .asDataStoreSerializer({ SourcePluginRepositoryCache() }),
             produceFile = { resolveDataStoreFile("sourcePluginRepositoryCache") },
             corruptionHandler = ReplaceFileCorruptionHandler { SourcePluginRepositoryCache() },
+        )
+    }
+
+    /** 成熟模式收藏、歷史與搜尋紀錄，與一般模式資料分開存放。 */
+    val matureLibraryStore by lazy {
+        DataStoreFactory.create(
+            serializer = MatureLibraryData.serializer()
+                .asDataStoreSerializer({ MatureLibraryData.Empty }),
+            produceFile = { resolveDataStoreFile("matureLibrary") },
+            corruptionHandler = ReplaceFileCorruptionHandler { MatureLibraryData.Empty },
         )
     }
 

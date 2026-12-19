@@ -25,7 +25,7 @@ class SubjectSearchCompletionRepository(
 ) : Repository() {
     private val ignoreDoneAndDroppedFlow =
         settingsRepository.uiSettings.flow.map { it.searchSettings.ignoreDoneAndDroppedSubjects }
-    private val nsfwSettings = settingsRepository.uiSettings.flow.map { it.searchSettings.nsfwMode }
+    private val nsfwSettings = settingsRepository.uiSettings.flow.map { it.searchSettings.effectiveNsfwMode }
 
     fun completionsFlow(query: String): Flow<PagingData<String>> = Pager(
         config = defaultPagingConfig,

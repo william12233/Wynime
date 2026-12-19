@@ -114,6 +114,264 @@ public final class com.wynime.source.plugin.api.ResolvedMediaFormat extends java
     descriptor: ()Lkotlin/Lazy;
 }
 
+[com.wynime.source.plugin.api.SourceBrowseHome]
+Compiled from "SourcePlugin.kt"
+public final class com.wynime.source.plugin.api.SourceBrowseHome {
+  public static final com.wynime.source.plugin.api.SourceBrowseHome$Companion Companion;
+    descriptor: Lcom/wynime/source/plugin/api/SourceBrowseHome$Companion;
+  public com.wynime.source.plugin.api.SourceBrowseHome(java.util.List<com.wynime.source.plugin.api.SourceBrowseSection>);
+    descriptor: (Ljava/util/List;)V
+
+  public com.wynime.source.plugin.api.SourceBrowseHome(java.util.List, int, kotlin.jvm.internal.DefaultConstructorMarker);
+    descriptor: (Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+
+  public final java.util.List<com.wynime.source.plugin.api.SourceBrowseSection> getSections();
+    descriptor: ()Ljava/util/List;
+
+  public final java.util.List<com.wynime.source.plugin.api.SourceBrowseSection> component1();
+    descriptor: ()Ljava/util/List;
+
+  public final com.wynime.source.plugin.api.SourceBrowseHome copy(java.util.List<com.wynime.source.plugin.api.SourceBrowseSection>);
+    descriptor: (Ljava/util/List;)Lcom/wynime/source/plugin/api/SourceBrowseHome;
+
+  public static com.wynime.source.plugin.api.SourceBrowseHome copy$default(com.wynime.source.plugin.api.SourceBrowseHome, java.util.List, int, java.lang.Object);
+    descriptor: (Lcom/wynime/source/plugin/api/SourceBrowseHome;Ljava/util/List;ILjava/lang/Object;)Lcom/wynime/source/plugin/api/SourceBrowseHome;
+
+  public java.lang.String toString();
+    descriptor: ()Ljava/lang/String;
+
+  public int hashCode();
+    descriptor: ()I
+
+  public boolean equals(java.lang.Object);
+    descriptor: (Ljava/lang/Object;)Z
+
+  public static final void write$Self$com_wynime_plugin_api(com.wynime.source.plugin.api.SourceBrowseHome, kotlinx.serialization.encoding.CompositeEncoder, kotlinx.serialization.descriptors.SerialDescriptor);
+    descriptor: (Lcom/wynime/source/plugin/api/SourceBrowseHome;Lkotlinx/serialization/encoding/CompositeEncoder;Lkotlinx/serialization/descriptors/SerialDescriptor;)V
+
+  public com.wynime.source.plugin.api.SourceBrowseHome(int, java.util.List, kotlinx.serialization.internal.SerializationConstructorMarker);
+    descriptor: (ILjava/util/List;Lkotlinx/serialization/internal/SerializationConstructorMarker;)V
+
+  public com.wynime.source.plugin.api.SourceBrowseHome();
+    descriptor: ()V
+
+  public static final kotlin.Lazy[] access$get$childSerializers$cp();
+    descriptor: ()[Lkotlin/Lazy;
+}
+
+[com.wynime.source.plugin.api.SourceBrowsePage]
+Compiled from "SourcePlugin.kt"
+public final class com.wynime.source.plugin.api.SourceBrowsePage {
+  public static final com.wynime.source.plugin.api.SourceBrowsePage$Companion Companion;
+    descriptor: Lcom/wynime/source/plugin/api/SourceBrowsePage$Companion;
+  public com.wynime.source.plugin.api.SourceBrowsePage(java.util.List<com.wynime.source.plugin.api.SourceSubject>, java.lang.String);
+    descriptor: (Ljava/util/List;Ljava/lang/String;)V
+
+  public com.wynime.source.plugin.api.SourceBrowsePage(java.util.List, java.lang.String, int, kotlin.jvm.internal.DefaultConstructorMarker);
+    descriptor: (Ljava/util/List;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+
+  public final java.util.List<com.wynime.source.plugin.api.SourceSubject> getItems();
+    descriptor: ()Ljava/util/List;
+
+  public final java.lang.String getNextCursor();
+    descriptor: ()Ljava/lang/String;
+
+  public final java.util.List<com.wynime.source.plugin.api.SourceSubject> component1();
+    descriptor: ()Ljava/util/List;
+
+  public final java.lang.String component2();
+    descriptor: ()Ljava/lang/String;
+
+  public final com.wynime.source.plugin.api.SourceBrowsePage copy(java.util.List<com.wynime.source.plugin.api.SourceSubject>, java.lang.String);
+    descriptor: (Ljava/util/List;Ljava/lang/String;)Lcom/wynime/source/plugin/api/SourceBrowsePage;
+
+  public static com.wynime.source.plugin.api.SourceBrowsePage copy$default(com.wynime.source.plugin.api.SourceBrowsePage, java.util.List, java.lang.String, int, java.lang.Object);
+    descriptor: (Lcom/wynime/source/plugin/api/SourceBrowsePage;Ljava/util/List;Ljava/lang/String;ILjava/lang/Object;)Lcom/wynime/source/plugin/api/SourceBrowsePage;
+
+  public java.lang.String toString();
+    descriptor: ()Ljava/lang/String;
+
+  public int hashCode();
+    descriptor: ()I
+
+  public boolean equals(java.lang.Object);
+    descriptor: (Ljava/lang/Object;)Z
+
+  public static final void write$Self$com_wynime_plugin_api(com.wynime.source.plugin.api.SourceBrowsePage, kotlinx.serialization.encoding.CompositeEncoder, kotlinx.serialization.descriptors.SerialDescriptor);
+    descriptor: (Lcom/wynime/source/plugin/api/SourceBrowsePage;Lkotlinx/serialization/encoding/CompositeEncoder;Lkotlinx/serialization/descriptors/SerialDescriptor;)V
+
+  public com.wynime.source.plugin.api.SourceBrowsePage(int, java.util.List, java.lang.String, kotlinx.serialization.internal.SerializationConstructorMarker);
+    descriptor: (ILjava/util/List;Ljava/lang/String;Lkotlinx/serialization/internal/SerializationConstructorMarker;)V
+
+  public com.wynime.source.plugin.api.SourceBrowsePage();
+    descriptor: ()V
+
+  public static final kotlin.Lazy[] access$get$childSerializers$cp();
+    descriptor: ()[Lkotlin/Lazy;
+}
+
+[com.wynime.source.plugin.api.SourceBrowseRequest]
+Compiled from "SourcePlugin.kt"
+public final class com.wynime.source.plugin.api.SourceBrowseRequest {
+  public static final com.wynime.source.plugin.api.SourceBrowseRequest$Companion Companion;
+    descriptor: Lcom/wynime/source/plugin/api/SourceBrowseRequest$Companion;
+  public com.wynime.source.plugin.api.SourceBrowseRequest(java.lang.String, java.lang.String, int);
+    descriptor: (Ljava/lang/String;Ljava/lang/String;I)V
+
+  public com.wynime.source.plugin.api.SourceBrowseRequest(java.lang.String, java.lang.String, int, int, kotlin.jvm.internal.DefaultConstructorMarker);
+    descriptor: (Ljava/lang/String;Ljava/lang/String;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+
+  public final java.lang.String getCategoryId();
+    descriptor: ()Ljava/lang/String;
+
+  public final java.lang.String getCursor();
+    descriptor: ()Ljava/lang/String;
+
+  public final int getLimit();
+    descriptor: ()I
+
+  public final java.lang.String component1();
+    descriptor: ()Ljava/lang/String;
+
+  public final java.lang.String component2();
+    descriptor: ()Ljava/lang/String;
+
+  public final int component3();
+    descriptor: ()I
+
+  public final com.wynime.source.plugin.api.SourceBrowseRequest copy(java.lang.String, java.lang.String, int);
+    descriptor: (Ljava/lang/String;Ljava/lang/String;I)Lcom/wynime/source/plugin/api/SourceBrowseRequest;
+
+  public static com.wynime.source.plugin.api.SourceBrowseRequest copy$default(com.wynime.source.plugin.api.SourceBrowseRequest, java.lang.String, java.lang.String, int, int, java.lang.Object);
+    descriptor: (Lcom/wynime/source/plugin/api/SourceBrowseRequest;Ljava/lang/String;Ljava/lang/String;IILjava/lang/Object;)Lcom/wynime/source/plugin/api/SourceBrowseRequest;
+
+  public java.lang.String toString();
+    descriptor: ()Ljava/lang/String;
+
+  public int hashCode();
+    descriptor: ()I
+
+  public boolean equals(java.lang.Object);
+    descriptor: (Ljava/lang/Object;)Z
+
+  public static final void write$Self$com_wynime_plugin_api(com.wynime.source.plugin.api.SourceBrowseRequest, kotlinx.serialization.encoding.CompositeEncoder, kotlinx.serialization.descriptors.SerialDescriptor);
+    descriptor: (Lcom/wynime/source/plugin/api/SourceBrowseRequest;Lkotlinx/serialization/encoding/CompositeEncoder;Lkotlinx/serialization/descriptors/SerialDescriptor;)V
+
+  public com.wynime.source.plugin.api.SourceBrowseRequest(int, java.lang.String, java.lang.String, int, kotlinx.serialization.internal.SerializationConstructorMarker);
+    descriptor: (ILjava/lang/String;Ljava/lang/String;ILkotlinx/serialization/internal/SerializationConstructorMarker;)V
+
+  public com.wynime.source.plugin.api.SourceBrowseRequest();
+    descriptor: ()V
+}
+
+[com.wynime.source.plugin.api.SourceBrowseSection]
+Compiled from "SourcePlugin.kt"
+public final class com.wynime.source.plugin.api.SourceBrowseSection {
+  public static final com.wynime.source.plugin.api.SourceBrowseSection$Companion Companion;
+    descriptor: Lcom/wynime/source/plugin/api/SourceBrowseSection$Companion;
+  public com.wynime.source.plugin.api.SourceBrowseSection(java.lang.String, java.lang.String, java.util.List<com.wynime.source.plugin.api.SourceSubject>, java.lang.String, java.lang.String);
+    descriptor: (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;)V
+
+  public com.wynime.source.plugin.api.SourceBrowseSection(java.lang.String, java.lang.String, java.util.List, java.lang.String, java.lang.String, int, kotlin.jvm.internal.DefaultConstructorMarker);
+    descriptor: (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+
+  public final java.lang.String getId();
+    descriptor: ()Ljava/lang/String;
+
+  public final java.lang.String getTitle();
+    descriptor: ()Ljava/lang/String;
+
+  public final java.util.List<com.wynime.source.plugin.api.SourceSubject> getItems();
+    descriptor: ()Ljava/util/List;
+
+  public final java.lang.String getCategoryId();
+    descriptor: ()Ljava/lang/String;
+
+  public final java.lang.String getNextCursor();
+    descriptor: ()Ljava/lang/String;
+
+  public final java.lang.String component1();
+    descriptor: ()Ljava/lang/String;
+
+  public final java.lang.String component2();
+    descriptor: ()Ljava/lang/String;
+
+  public final java.util.List<com.wynime.source.plugin.api.SourceSubject> component3();
+    descriptor: ()Ljava/util/List;
+
+  public final java.lang.String component4();
+    descriptor: ()Ljava/lang/String;
+
+  public final java.lang.String component5();
+    descriptor: ()Ljava/lang/String;
+
+  public final com.wynime.source.plugin.api.SourceBrowseSection copy(java.lang.String, java.lang.String, java.util.List<com.wynime.source.plugin.api.SourceSubject>, java.lang.String, java.lang.String);
+    descriptor: (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;)Lcom/wynime/source/plugin/api/SourceBrowseSection;
+
+  public static com.wynime.source.plugin.api.SourceBrowseSection copy$default(com.wynime.source.plugin.api.SourceBrowseSection, java.lang.String, java.lang.String, java.util.List, java.lang.String, java.lang.String, int, java.lang.Object);
+    descriptor: (Lcom/wynime/source/plugin/api/SourceBrowseSection;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/wynime/source/plugin/api/SourceBrowseSection;
+
+  public java.lang.String toString();
+    descriptor: ()Ljava/lang/String;
+
+  public int hashCode();
+    descriptor: ()I
+
+  public boolean equals(java.lang.Object);
+    descriptor: (Ljava/lang/Object;)Z
+
+  public static final void write$Self$com_wynime_plugin_api(com.wynime.source.plugin.api.SourceBrowseSection, kotlinx.serialization.encoding.CompositeEncoder, kotlinx.serialization.descriptors.SerialDescriptor);
+    descriptor: (Lcom/wynime/source/plugin/api/SourceBrowseSection;Lkotlinx/serialization/encoding/CompositeEncoder;Lkotlinx/serialization/descriptors/SerialDescriptor;)V
+
+  public com.wynime.source.plugin.api.SourceBrowseSection(int, java.lang.String, java.lang.String, java.util.List, java.lang.String, java.lang.String, kotlinx.serialization.internal.SerializationConstructorMarker);
+    descriptor: (ILjava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/internal/SerializationConstructorMarker;)V
+
+  public static final kotlin.Lazy[] access$get$childSerializers$cp();
+    descriptor: ()[Lkotlin/Lazy;
+}
+
+[com.wynime.source.plugin.api.SourceCategory]
+Compiled from "SourcePlugin.kt"
+public final class com.wynime.source.plugin.api.SourceCategory {
+  public static final com.wynime.source.plugin.api.SourceCategory$Companion Companion;
+    descriptor: Lcom/wynime/source/plugin/api/SourceCategory$Companion;
+  public com.wynime.source.plugin.api.SourceCategory(java.lang.String, java.lang.String);
+    descriptor: (Ljava/lang/String;Ljava/lang/String;)V
+
+  public final java.lang.String getId();
+    descriptor: ()Ljava/lang/String;
+
+  public final java.lang.String getDisplayName();
+    descriptor: ()Ljava/lang/String;
+
+  public final java.lang.String component1();
+    descriptor: ()Ljava/lang/String;
+
+  public final java.lang.String component2();
+    descriptor: ()Ljava/lang/String;
+
+  public final com.wynime.source.plugin.api.SourceCategory copy(java.lang.String, java.lang.String);
+    descriptor: (Ljava/lang/String;Ljava/lang/String;)Lcom/wynime/source/plugin/api/SourceCategory;
+
+  public static com.wynime.source.plugin.api.SourceCategory copy$default(com.wynime.source.plugin.api.SourceCategory, java.lang.String, java.lang.String, int, java.lang.Object);
+    descriptor: (Lcom/wynime/source/plugin/api/SourceCategory;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/wynime/source/plugin/api/SourceCategory;
+
+  public java.lang.String toString();
+    descriptor: ()Ljava/lang/String;
+
+  public int hashCode();
+    descriptor: ()I
+
+  public boolean equals(java.lang.Object);
+    descriptor: (Ljava/lang/Object;)Z
+
+  public static final void write$Self$com_wynime_plugin_api(com.wynime.source.plugin.api.SourceCategory, kotlinx.serialization.encoding.CompositeEncoder, kotlinx.serialization.descriptors.SerialDescriptor);
+    descriptor: (Lcom/wynime/source/plugin/api/SourceCategory;Lkotlinx/serialization/encoding/CompositeEncoder;Lkotlinx/serialization/descriptors/SerialDescriptor;)V
+
+  public com.wynime.source.plugin.api.SourceCategory(int, java.lang.String, java.lang.String, kotlinx.serialization.internal.SerializationConstructorMarker);
+    descriptor: (ILjava/lang/String;Ljava/lang/String;Lkotlinx/serialization/internal/SerializationConstructorMarker;)V
+}
+
 [com.wynime.source.plugin.api.SourceChannel]
 Compiled from "SourcePlugin.kt"
 public final class com.wynime.source.plugin.api.SourceChannel {
@@ -273,6 +531,35 @@ public final class com.wynime.source.plugin.api.SourceConnectionStatus {
 
   public static final kotlin.Lazy[] access$get$childSerializers$cp();
     descriptor: ()[Lkotlin/Lazy;
+}
+
+[com.wynime.source.plugin.api.SourceCoverPadding]
+Compiled from "SourcePlugin.kt"
+public final class com.wynime.source.plugin.api.SourceCoverPadding extends java.lang.Enum<com.wynime.source.plugin.api.SourceCoverPadding> {
+  public static final com.wynime.source.plugin.api.SourceCoverPadding$Companion Companion;
+    descriptor: Lcom/wynime/source/plugin/api/SourceCoverPadding$Companion;
+  public static final com.wynime.source.plugin.api.SourceCoverPadding PKCS7;
+    descriptor: Lcom/wynime/source/plugin/api/SourceCoverPadding;
+  public static final com.wynime.source.plugin.api.SourceCoverPadding NONE;
+    descriptor: Lcom/wynime/source/plugin/api/SourceCoverPadding;
+  public static com.wynime.source.plugin.api.SourceCoverPadding[] values();
+    descriptor: ()[Lcom/wynime/source/plugin/api/SourceCoverPadding;
+
+  public static com.wynime.source.plugin.api.SourceCoverPadding valueOf(java.lang.String);
+    descriptor: (Ljava/lang/String;)Lcom/wynime/source/plugin/api/SourceCoverPadding;
+
+  public static kotlin.enums.EnumEntries<com.wynime.source.plugin.api.SourceCoverPadding> getEntries();
+    descriptor: ()Lkotlin/enums/EnumEntries;
+
+  public static final kotlin.Lazy access$get$cachedSerializer$delegate$cp();
+    descriptor: ()Lkotlin/Lazy;
+}
+
+[com.wynime.source.plugin.api.SourceCoverTransform]
+Compiled from "SourcePlugin.kt"
+public interface com.wynime.source.plugin.api.SourceCoverTransform {
+  public static final com.wynime.source.plugin.api.SourceCoverTransform$Companion Companion;
+    descriptor: Lcom/wynime/source/plugin/api/SourceCoverTransform$Companion;
 }
 
 [com.wynime.source.plugin.api.SourceDiagnostics]
@@ -779,14 +1066,76 @@ public interface com.wynime.source.plugin.api.SourcePlugin extends java.lang.Aut
   public abstract java.lang.Object resolve(com.wynime.source.plugin.api.SourceResolveRequest, kotlin.coroutines.Continuation<? super com.wynime.source.plugin.api.ResolvedMedia>);
     descriptor: (Lcom/wynime/source/plugin/api/SourceResolveRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 
+  public default java.lang.Object browseHome(kotlin.coroutines.Continuation<? super com.wynime.source.plugin.api.SourceBrowseHome>);
+    descriptor: (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+
+  public static java.lang.Object browseHome$suspendImpl(com.wynime.source.plugin.api.SourcePlugin, kotlin.coroutines.Continuation<? super com.wynime.source.plugin.api.SourceBrowseHome>);
+    descriptor: (Lcom/wynime/source/plugin/api/SourcePlugin;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+
+  public default java.lang.Object listCategories(kotlin.coroutines.Continuation<? super java.util.List<com.wynime.source.plugin.api.SourceCategory>>);
+    descriptor: (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+
+  public static java.lang.Object listCategories$suspendImpl(com.wynime.source.plugin.api.SourcePlugin, kotlin.coroutines.Continuation<? super java.util.List<com.wynime.source.plugin.api.SourceCategory>>);
+    descriptor: (Lcom/wynime/source/plugin/api/SourcePlugin;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+
+  public default java.lang.Object browse(com.wynime.source.plugin.api.SourceBrowseRequest, kotlin.coroutines.Continuation<? super com.wynime.source.plugin.api.SourceBrowsePage>);
+    descriptor: (Lcom/wynime/source/plugin/api/SourceBrowseRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+
+  public static java.lang.Object browse$suspendImpl(com.wynime.source.plugin.api.SourcePlugin, com.wynime.source.plugin.api.SourceBrowseRequest, kotlin.coroutines.Continuation<? super com.wynime.source.plugin.api.SourceBrowsePage>);
+    descriptor: (Lcom/wynime/source/plugin/api/SourcePlugin;Lcom/wynime/source/plugin/api/SourceBrowseRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+
   public default com.wynime.source.plugin.api.SourceWebResourceMatch matchWebResource(java.lang.String);
     descriptor: (Ljava/lang/String;)Lcom/wynime/source/plugin/api/SourceWebResourceMatch;
 
   public abstract void close();
     descriptor: ()V
 
+  public static java.lang.Object access$browseHome$jd(com.wynime.source.plugin.api.SourcePlugin, kotlin.coroutines.Continuation);
+    descriptor: (Lcom/wynime/source/plugin/api/SourcePlugin;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+
+  public static java.lang.Object access$listCategories$jd(com.wynime.source.plugin.api.SourcePlugin, kotlin.coroutines.Continuation);
+    descriptor: (Lcom/wynime/source/plugin/api/SourcePlugin;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+
+  public static java.lang.Object access$browse$jd(com.wynime.source.plugin.api.SourcePlugin, com.wynime.source.plugin.api.SourceBrowseRequest, kotlin.coroutines.Continuation);
+    descriptor: (Lcom/wynime/source/plugin/api/SourcePlugin;Lcom/wynime/source/plugin/api/SourceBrowseRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+
   public static com.wynime.source.plugin.api.SourceWebResourceMatch access$matchWebResource$jd(com.wynime.source.plugin.api.SourcePlugin, java.lang.String);
     descriptor: (Lcom/wynime/source/plugin/api/SourcePlugin;Ljava/lang/String;)Lcom/wynime/source/plugin/api/SourceWebResourceMatch;
+}
+
+[com.wynime.source.plugin.api.SourcePluginApi]
+Compiled from "SourcePlugin.kt"
+public final class com.wynime.source.plugin.api.SourcePluginApi {
+  public static final com.wynime.source.plugin.api.SourcePluginApi INSTANCE;
+    descriptor: Lcom/wynime/source/plugin/api/SourcePluginApi;
+  public static final int CURRENT_VERSION;
+    descriptor: I
+  public static final int MIN_SUPPORTED_VERSION;
+    descriptor: I
+  public final boolean isCompatible(int);
+    descriptor: (I)Z
+}
+
+[com.wynime.source.plugin.api.SourcePluginCapability]
+Compiled from "SourcePlugin.kt"
+public final class com.wynime.source.plugin.api.SourcePluginCapability extends java.lang.Enum<com.wynime.source.plugin.api.SourcePluginCapability> {
+  public static final com.wynime.source.plugin.api.SourcePluginCapability$Companion Companion;
+    descriptor: Lcom/wynime/source/plugin/api/SourcePluginCapability$Companion;
+  public static final com.wynime.source.plugin.api.SourcePluginCapability BROWSE;
+    descriptor: Lcom/wynime/source/plugin/api/SourcePluginCapability;
+  public static final com.wynime.source.plugin.api.SourcePluginCapability CATEGORIES;
+    descriptor: Lcom/wynime/source/plugin/api/SourcePluginCapability;
+  public static com.wynime.source.plugin.api.SourcePluginCapability[] values();
+    descriptor: ()[Lcom/wynime/source/plugin/api/SourcePluginCapability;
+
+  public static com.wynime.source.plugin.api.SourcePluginCapability valueOf(java.lang.String);
+    descriptor: (Ljava/lang/String;)Lcom/wynime/source/plugin/api/SourcePluginCapability;
+
+  public static kotlin.enums.EnumEntries<com.wynime.source.plugin.api.SourcePluginCapability> getEntries();
+    descriptor: ()Lkotlin/enums/EnumEntries;
+
+  public static final kotlin.Lazy access$get$cachedSerializer$delegate$cp();
+    descriptor: ()Lkotlin/Lazy;
 }
 
 [com.wynime.source.plugin.api.SourcePluginContext]
@@ -849,11 +1198,11 @@ Compiled from "SourcePlugin.kt"
 public final class com.wynime.source.plugin.api.SourcePluginMetadata {
   public static final com.wynime.source.plugin.api.SourcePluginMetadata$Companion Companion;
     descriptor: Lcom/wynime/source/plugin/api/SourcePluginMetadata$Companion;
-  public com.wynime.source.plugin.api.SourcePluginMetadata(java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, int, java.lang.String, java.util.Set<? extends com.wynime.source.plugin.api.SourcePluginPlatform>, java.util.List<java.lang.String>);
-    descriptor: (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;Ljava/util/Set;Ljava/util/List;)V
+  public com.wynime.source.plugin.api.SourcePluginMetadata(java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, int, java.lang.String, java.util.Set<? extends com.wynime.source.plugin.api.SourcePluginPlatform>, java.util.List<java.lang.String>, boolean, java.util.Set<? extends com.wynime.source.plugin.api.SourcePluginCapability>);
+    descriptor: (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;Ljava/util/Set;Ljava/util/List;ZLjava/util/Set;)V
 
-  public com.wynime.source.plugin.api.SourcePluginMetadata(java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, int, java.lang.String, java.util.Set, java.util.List, int, kotlin.jvm.internal.DefaultConstructorMarker);
-    descriptor: (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;Ljava/util/Set;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+  public com.wynime.source.plugin.api.SourcePluginMetadata(java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, int, java.lang.String, java.util.Set, java.util.List, boolean, java.util.Set, int, kotlin.jvm.internal.DefaultConstructorMarker);
+    descriptor: (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;Ljava/util/Set;Ljava/util/List;ZLjava/util/Set;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 
   public final java.lang.String getId();
     descriptor: ()Ljava/lang/String;
@@ -885,6 +1234,18 @@ public final class com.wynime.source.plugin.api.SourcePluginMetadata {
   public final java.util.List<java.lang.String> getDefaultSubtitleLanguageIds();
     descriptor: ()Ljava/util/List;
 
+  public final boolean getMature();
+    descriptor: ()Z
+
+  public final java.util.Set<com.wynime.source.plugin.api.SourcePluginCapability> getCapabilities();
+    descriptor: ()Ljava/util/Set;
+
+  public com.wynime.source.plugin.api.SourcePluginMetadata(java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, int, java.lang.String, java.util.Set<? extends com.wynime.source.plugin.api.SourcePluginPlatform>, java.util.List<java.lang.String>);
+    descriptor: (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;Ljava/util/Set;Ljava/util/List;)V
+
+  public com.wynime.source.plugin.api.SourcePluginMetadata(java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, int, java.lang.String, java.util.Set, java.util.List, int, kotlin.jvm.internal.DefaultConstructorMarker);
+    descriptor: (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;Ljava/util/Set;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+
   public final java.lang.String component1();
     descriptor: ()Ljava/lang/String;
 
@@ -915,11 +1276,17 @@ public final class com.wynime.source.plugin.api.SourcePluginMetadata {
   public final java.util.List<java.lang.String> component10();
     descriptor: ()Ljava/util/List;
 
-  public final com.wynime.source.plugin.api.SourcePluginMetadata copy(java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, int, java.lang.String, java.util.Set<? extends com.wynime.source.plugin.api.SourcePluginPlatform>, java.util.List<java.lang.String>);
-    descriptor: (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;Ljava/util/Set;Ljava/util/List;)Lcom/wynime/source/plugin/api/SourcePluginMetadata;
+  public final boolean component11();
+    descriptor: ()Z
 
-  public static com.wynime.source.plugin.api.SourcePluginMetadata copy$default(com.wynime.source.plugin.api.SourcePluginMetadata, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, int, java.lang.String, java.util.Set, java.util.List, int, java.lang.Object);
-    descriptor: (Lcom/wynime/source/plugin/api/SourcePluginMetadata;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;Ljava/util/Set;Ljava/util/List;ILjava/lang/Object;)Lcom/wynime/source/plugin/api/SourcePluginMetadata;
+  public final java.util.Set<com.wynime.source.plugin.api.SourcePluginCapability> component12();
+    descriptor: ()Ljava/util/Set;
+
+  public final com.wynime.source.plugin.api.SourcePluginMetadata copy(java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, int, java.lang.String, java.util.Set<? extends com.wynime.source.plugin.api.SourcePluginPlatform>, java.util.List<java.lang.String>, boolean, java.util.Set<? extends com.wynime.source.plugin.api.SourcePluginCapability>);
+    descriptor: (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;Ljava/util/Set;Ljava/util/List;ZLjava/util/Set;)Lcom/wynime/source/plugin/api/SourcePluginMetadata;
+
+  public static com.wynime.source.plugin.api.SourcePluginMetadata copy$default(com.wynime.source.plugin.api.SourcePluginMetadata, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, int, java.lang.String, java.util.Set, java.util.List, boolean, java.util.Set, int, java.lang.Object);
+    descriptor: (Lcom/wynime/source/plugin/api/SourcePluginMetadata;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;Ljava/util/Set;Ljava/util/List;ZLjava/util/Set;ILjava/lang/Object;)Lcom/wynime/source/plugin/api/SourcePluginMetadata;
 
   public java.lang.String toString();
     descriptor: ()Ljava/lang/String;
@@ -933,8 +1300,8 @@ public final class com.wynime.source.plugin.api.SourcePluginMetadata {
   public static final void write$Self$com_wynime_plugin_api(com.wynime.source.plugin.api.SourcePluginMetadata, kotlinx.serialization.encoding.CompositeEncoder, kotlinx.serialization.descriptors.SerialDescriptor);
     descriptor: (Lcom/wynime/source/plugin/api/SourcePluginMetadata;Lkotlinx/serialization/encoding/CompositeEncoder;Lkotlinx/serialization/descriptors/SerialDescriptor;)V
 
-  public com.wynime.source.plugin.api.SourcePluginMetadata(int, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, int, java.lang.String, java.util.Set, java.util.List, kotlinx.serialization.internal.SerializationConstructorMarker);
-    descriptor: (ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;Ljava/util/Set;Ljava/util/List;Lkotlinx/serialization/internal/SerializationConstructorMarker;)V
+  public com.wynime.source.plugin.api.SourcePluginMetadata(int, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, int, java.lang.String, java.util.Set, java.util.List, boolean, java.util.Set, kotlinx.serialization.internal.SerializationConstructorMarker);
+    descriptor: (ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;Ljava/util/Set;Ljava/util/List;ZLjava/util/Set;Lkotlinx/serialization/internal/SerializationConstructorMarker;)V
 
   public static final kotlin.Lazy[] access$get$childSerializers$cp();
     descriptor: ()[Lkotlin/Lazy;
@@ -1163,11 +1530,11 @@ Compiled from "SourcePlugin.kt"
 public final class com.wynime.source.plugin.api.SourceSubject {
   public static final com.wynime.source.plugin.api.SourceSubject$Companion Companion;
     descriptor: Lcom/wynime/source/plugin/api/SourceSubject$Companion;
-  public com.wynime.source.plugin.api.SourceSubject(java.lang.String, java.lang.String, java.util.List<java.lang.String>, java.lang.String, java.lang.String);
-    descriptor: (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;)V
+  public com.wynime.source.plugin.api.SourceSubject(java.lang.String, java.lang.String, java.util.List<java.lang.String>, java.lang.String, java.lang.String, com.wynime.source.plugin.api.SourceCoverTransform, java.lang.Float, java.lang.Integer);
+    descriptor: (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Lcom/wynime/source/plugin/api/SourceCoverTransform;Ljava/lang/Float;Ljava/lang/Integer;)V
 
-  public com.wynime.source.plugin.api.SourceSubject(java.lang.String, java.lang.String, java.util.List, java.lang.String, java.lang.String, int, kotlin.jvm.internal.DefaultConstructorMarker);
-    descriptor: (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+  public com.wynime.source.plugin.api.SourceSubject(java.lang.String, java.lang.String, java.util.List, java.lang.String, java.lang.String, com.wynime.source.plugin.api.SourceCoverTransform, java.lang.Float, java.lang.Integer, int, kotlin.jvm.internal.DefaultConstructorMarker);
+    descriptor: (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Lcom/wynime/source/plugin/api/SourceCoverTransform;Ljava/lang/Float;Ljava/lang/Integer;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 
   public final java.lang.String getId();
     descriptor: ()Ljava/lang/String;
@@ -1184,6 +1551,21 @@ public final class com.wynime.source.plugin.api.SourceSubject {
   public final java.lang.String getCoverUrl();
     descriptor: ()Ljava/lang/String;
 
+  public final com.wynime.source.plugin.api.SourceCoverTransform getCoverTransform();
+    descriptor: ()Lcom/wynime/source/plugin/api/SourceCoverTransform;
+
+  public final java.lang.Float getCoverAspectRatio();
+    descriptor: ()Ljava/lang/Float;
+
+  public final java.lang.Integer getEpisodeCount();
+    descriptor: ()Ljava/lang/Integer;
+
+  public com.wynime.source.plugin.api.SourceSubject(java.lang.String, java.lang.String, java.util.List<java.lang.String>, java.lang.String, java.lang.String);
+    descriptor: (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;)V
+
+  public com.wynime.source.plugin.api.SourceSubject(java.lang.String, java.lang.String, java.util.List, java.lang.String, java.lang.String, int, kotlin.jvm.internal.DefaultConstructorMarker);
+    descriptor: (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+
   public final java.lang.String component1();
     descriptor: ()Ljava/lang/String;
 
@@ -1199,11 +1581,20 @@ public final class com.wynime.source.plugin.api.SourceSubject {
   public final java.lang.String component5();
     descriptor: ()Ljava/lang/String;
 
-  public final com.wynime.source.plugin.api.SourceSubject copy(java.lang.String, java.lang.String, java.util.List<java.lang.String>, java.lang.String, java.lang.String);
-    descriptor: (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;)Lcom/wynime/source/plugin/api/SourceSubject;
+  public final com.wynime.source.plugin.api.SourceCoverTransform component6();
+    descriptor: ()Lcom/wynime/source/plugin/api/SourceCoverTransform;
 
-  public static com.wynime.source.plugin.api.SourceSubject copy$default(com.wynime.source.plugin.api.SourceSubject, java.lang.String, java.lang.String, java.util.List, java.lang.String, java.lang.String, int, java.lang.Object);
-    descriptor: (Lcom/wynime/source/plugin/api/SourceSubject;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/wynime/source/plugin/api/SourceSubject;
+  public final java.lang.Float component7();
+    descriptor: ()Ljava/lang/Float;
+
+  public final java.lang.Integer component8();
+    descriptor: ()Ljava/lang/Integer;
+
+  public final com.wynime.source.plugin.api.SourceSubject copy(java.lang.String, java.lang.String, java.util.List<java.lang.String>, java.lang.String, java.lang.String, com.wynime.source.plugin.api.SourceCoverTransform, java.lang.Float, java.lang.Integer);
+    descriptor: (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Lcom/wynime/source/plugin/api/SourceCoverTransform;Ljava/lang/Float;Ljava/lang/Integer;)Lcom/wynime/source/plugin/api/SourceSubject;
+
+  public static com.wynime.source.plugin.api.SourceSubject copy$default(com.wynime.source.plugin.api.SourceSubject, java.lang.String, java.lang.String, java.util.List, java.lang.String, java.lang.String, com.wynime.source.plugin.api.SourceCoverTransform, java.lang.Float, java.lang.Integer, int, java.lang.Object);
+    descriptor: (Lcom/wynime/source/plugin/api/SourceSubject;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Lcom/wynime/source/plugin/api/SourceCoverTransform;Ljava/lang/Float;Ljava/lang/Integer;ILjava/lang/Object;)Lcom/wynime/source/plugin/api/SourceSubject;
 
   public java.lang.String toString();
     descriptor: ()Ljava/lang/String;
@@ -1217,8 +1608,8 @@ public final class com.wynime.source.plugin.api.SourceSubject {
   public static final void write$Self$com_wynime_plugin_api(com.wynime.source.plugin.api.SourceSubject, kotlinx.serialization.encoding.CompositeEncoder, kotlinx.serialization.descriptors.SerialDescriptor);
     descriptor: (Lcom/wynime/source/plugin/api/SourceSubject;Lkotlinx/serialization/encoding/CompositeEncoder;Lkotlinx/serialization/descriptors/SerialDescriptor;)V
 
-  public com.wynime.source.plugin.api.SourceSubject(int, java.lang.String, java.lang.String, java.util.List, java.lang.String, java.lang.String, kotlinx.serialization.internal.SerializationConstructorMarker);
-    descriptor: (ILjava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Lkotlinx/serialization/internal/SerializationConstructorMarker;)V
+  public com.wynime.source.plugin.api.SourceSubject(int, java.lang.String, java.lang.String, java.util.List, java.lang.String, java.lang.String, com.wynime.source.plugin.api.SourceCoverTransform, java.lang.Float, java.lang.Integer, kotlinx.serialization.internal.SerializationConstructorMarker);
+    descriptor: (ILjava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;Lcom/wynime/source/plugin/api/SourceCoverTransform;Ljava/lang/Float;Ljava/lang/Integer;Lkotlinx/serialization/internal/SerializationConstructorMarker;)V
 
   public static final kotlin.Lazy[] access$get$childSerializers$cp();
     descriptor: ()[Lkotlin/Lazy;
@@ -1229,8 +1620,11 @@ Compiled from "SourcePlugin.kt"
 public final class com.wynime.source.plugin.api.SourceSubjectDetails {
   public static final com.wynime.source.plugin.api.SourceSubjectDetails$Companion Companion;
     descriptor: Lcom/wynime/source/plugin/api/SourceSubjectDetails$Companion;
-  public com.wynime.source.plugin.api.SourceSubjectDetails(com.wynime.source.plugin.api.SourceSubject, java.util.List<com.wynime.source.plugin.api.SourceChannelEpisodes>);
-    descriptor: (Lcom/wynime/source/plugin/api/SourceSubject;Ljava/util/List;)V
+  public com.wynime.source.plugin.api.SourceSubjectDetails(com.wynime.source.plugin.api.SourceSubject, java.util.List<com.wynime.source.plugin.api.SourceChannelEpisodes>, java.lang.String, java.util.List<java.lang.String>);
+    descriptor: (Lcom/wynime/source/plugin/api/SourceSubject;Ljava/util/List;Ljava/lang/String;Ljava/util/List;)V
+
+  public com.wynime.source.plugin.api.SourceSubjectDetails(com.wynime.source.plugin.api.SourceSubject, java.util.List, java.lang.String, java.util.List, int, kotlin.jvm.internal.DefaultConstructorMarker);
+    descriptor: (Lcom/wynime/source/plugin/api/SourceSubject;Ljava/util/List;Ljava/lang/String;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 
   public final com.wynime.source.plugin.api.SourceSubject getSubject();
     descriptor: ()Lcom/wynime/source/plugin/api/SourceSubject;
@@ -1238,17 +1632,32 @@ public final class com.wynime.source.plugin.api.SourceSubjectDetails {
   public final java.util.List<com.wynime.source.plugin.api.SourceChannelEpisodes> getChannels();
     descriptor: ()Ljava/util/List;
 
+  public final java.lang.String getDescription();
+    descriptor: ()Ljava/lang/String;
+
+  public final java.util.List<java.lang.String> getTags();
+    descriptor: ()Ljava/util/List;
+
+  public com.wynime.source.plugin.api.SourceSubjectDetails(com.wynime.source.plugin.api.SourceSubject, java.util.List<com.wynime.source.plugin.api.SourceChannelEpisodes>);
+    descriptor: (Lcom/wynime/source/plugin/api/SourceSubject;Ljava/util/List;)V
+
   public final com.wynime.source.plugin.api.SourceSubject component1();
     descriptor: ()Lcom/wynime/source/plugin/api/SourceSubject;
 
   public final java.util.List<com.wynime.source.plugin.api.SourceChannelEpisodes> component2();
     descriptor: ()Ljava/util/List;
 
-  public final com.wynime.source.plugin.api.SourceSubjectDetails copy(com.wynime.source.plugin.api.SourceSubject, java.util.List<com.wynime.source.plugin.api.SourceChannelEpisodes>);
-    descriptor: (Lcom/wynime/source/plugin/api/SourceSubject;Ljava/util/List;)Lcom/wynime/source/plugin/api/SourceSubjectDetails;
+  public final java.lang.String component3();
+    descriptor: ()Ljava/lang/String;
 
-  public static com.wynime.source.plugin.api.SourceSubjectDetails copy$default(com.wynime.source.plugin.api.SourceSubjectDetails, com.wynime.source.plugin.api.SourceSubject, java.util.List, int, java.lang.Object);
-    descriptor: (Lcom/wynime/source/plugin/api/SourceSubjectDetails;Lcom/wynime/source/plugin/api/SourceSubject;Ljava/util/List;ILjava/lang/Object;)Lcom/wynime/source/plugin/api/SourceSubjectDetails;
+  public final java.util.List<java.lang.String> component4();
+    descriptor: ()Ljava/util/List;
+
+  public final com.wynime.source.plugin.api.SourceSubjectDetails copy(com.wynime.source.plugin.api.SourceSubject, java.util.List<com.wynime.source.plugin.api.SourceChannelEpisodes>, java.lang.String, java.util.List<java.lang.String>);
+    descriptor: (Lcom/wynime/source/plugin/api/SourceSubject;Ljava/util/List;Ljava/lang/String;Ljava/util/List;)Lcom/wynime/source/plugin/api/SourceSubjectDetails;
+
+  public static com.wynime.source.plugin.api.SourceSubjectDetails copy$default(com.wynime.source.plugin.api.SourceSubjectDetails, com.wynime.source.plugin.api.SourceSubject, java.util.List, java.lang.String, java.util.List, int, java.lang.Object);
+    descriptor: (Lcom/wynime/source/plugin/api/SourceSubjectDetails;Lcom/wynime/source/plugin/api/SourceSubject;Ljava/util/List;Ljava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lcom/wynime/source/plugin/api/SourceSubjectDetails;
 
   public java.lang.String toString();
     descriptor: ()Ljava/lang/String;
@@ -1262,8 +1671,8 @@ public final class com.wynime.source.plugin.api.SourceSubjectDetails {
   public static final void write$Self$com_wynime_plugin_api(com.wynime.source.plugin.api.SourceSubjectDetails, kotlinx.serialization.encoding.CompositeEncoder, kotlinx.serialization.descriptors.SerialDescriptor);
     descriptor: (Lcom/wynime/source/plugin/api/SourceSubjectDetails;Lkotlinx/serialization/encoding/CompositeEncoder;Lkotlinx/serialization/descriptors/SerialDescriptor;)V
 
-  public com.wynime.source.plugin.api.SourceSubjectDetails(int, com.wynime.source.plugin.api.SourceSubject, java.util.List, kotlinx.serialization.internal.SerializationConstructorMarker);
-    descriptor: (ILcom/wynime/source/plugin/api/SourceSubject;Ljava/util/List;Lkotlinx/serialization/internal/SerializationConstructorMarker;)V
+  public com.wynime.source.plugin.api.SourceSubjectDetails(int, com.wynime.source.plugin.api.SourceSubject, java.util.List, java.lang.String, java.util.List, kotlinx.serialization.internal.SerializationConstructorMarker);
+    descriptor: (ILcom/wynime/source/plugin/api/SourceSubject;Ljava/util/List;Ljava/lang/String;Ljava/util/List;Lkotlinx/serialization/internal/SerializationConstructorMarker;)V
 
   public static final kotlin.Lazy[] access$get$childSerializers$cp();
     descriptor: ()[Lkotlin/Lazy;

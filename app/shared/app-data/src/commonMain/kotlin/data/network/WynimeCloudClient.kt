@@ -5,7 +5,19 @@ import com.wynime.cloud.models.CollectionRemoval
 import com.wynime.cloud.models.CollectionStorageProbe
 import com.wynime.cloud.models.CollectionSyncRequest
 import com.wynime.cloud.models.CollectionSyncResponse
+import com.wynime.cloud.models.AccountDevices
+import com.wynime.cloud.models.AccountProfile
+import com.wynime.cloud.models.AccountSession
+import com.wynime.cloud.models.AccountTokens
+import com.wynime.cloud.models.AuthorizeUrl
+import com.wynime.cloud.models.BangumiLinkCompleteRequest
+import com.wynime.cloud.models.BangumiLinkStartRequest
+import com.wynime.cloud.models.BangumiLinkStatus
+import com.wynime.cloud.models.DeleteAccountRequest
+import com.wynime.cloud.models.GoogleLoginRequest
 import com.wynime.cloud.models.Healthz
+import com.wynime.cloud.models.RefreshRequest
+import com.wynime.cloud.models.RevokeDeviceRequest
 import io.ktor.client.call.body
 import io.ktor.client.plugins.ClientRequestException
 import io.ktor.client.request.bearerAuth
@@ -48,6 +60,63 @@ class WynimeCloudClient(
     suspend fun confirmCollectionRemoval(sessionToken: String, subjectId: Int): CollectionRemoval = use { http ->
         DefaultApi(BASE_URL, http).apply { setBearerToken(sessionToken) }
             .confirmCollectionRemoval(subjectId).body()
+    }
+
+
+    suspend fun loginWithGoogle(request: GoogleLoginRequest): AccountSession = use { http ->
+        DefaultApi(BASE_URL, http).loginWithGoogle(request).body()
+    }
+
+    suspend fun refreshAccountSession(refreshToken: String): AccountTokens = use { http ->
+        DefaultApi(BASE_URL, http).refreshAccountSession(RefreshRequest(refreshToken)).body()
+    }
+
+    suspend fun logoutAccountSession(refreshToken: String) {
+        use { http -> DefaultApi(BASE_URL, http).logoutAccountSession(RefreshRequest(refreshToken)).body<Unit>() }
+    }
+
+    suspend fun getAccount(accessToken: String): AccountProfile = use { http ->
+        DefaultApi(BASE_URL, http).apply { setBearerToken(accessToken) }.getAccount().body()
+    }
+
+    suspend fun listAccountDevices(accessToken: String): AccountDevices = use { http ->
+        DefaultApi(BASE_URL, http).apply { setBearerToken(accessToken) }.listAccountDevices().body()
+    }
+
+    suspend fun revokeAccountDevice(accessToken: String, deviceId: String) {
+        use { http ->
+            DefaultApi(BASE_URL, http).apply { setBearerToken(accessToken) }
+                .revokeAccountDevice(RevokeDeviceRequest(deviceId)).body<Unit>()
+        }
+    }
+
+    suspend fun deleteAccount(accessToken: String, email: String) {
+        use { http ->
+            DefaultApi(BASE_URL, http).apply { setBearerToken(accessToken) }
+                .deleteAccount(DeleteAccountRequest(email)).body<Unit>()
+        }
+    }
+
+    suspend fun startBangumiLink(
+        accessToken: String,
+        state: String,
+        redirectUri: String? = null,
+    ): AuthorizeUrl = use { http ->
+        DefaultApi(BASE_URL, http).apply { setBearerToken(accessToken) }
+            .startBangumiLink(BangumiLinkStartRequest(state = state, redirectUri = redirectUri)).body()
+    }
+
+    suspend fun completeBangumiLink(accessToken: String, ticket: String): BangumiLinkStatus = use { http ->
+        DefaultApi(BASE_URL, http).apply { setBearerToken(accessToken) }
+            .completeBangumiLink(BangumiLinkCompleteRequest(ticket)).body()
+    }
+
+    suspend fun unlinkBangumi(accessToken: String): BangumiLinkStatus = use { http ->
+        DefaultApi(BASE_URL, http).apply { setBearerToken(accessToken) }.unlinkBangumi().body()
+    }
+
+    suspend fun getBangumiLinkStatus(accessToken: String): BangumiLinkStatus = use { http ->
+        DefaultApi(BASE_URL, http).apply { setBearerToken(accessToken) }.getBangumiLinkStatus().body()
     }
 
     suspend fun startBangumiOAuth(

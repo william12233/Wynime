@@ -95,8 +95,15 @@ enum class NsfwMode {
 @Immutable
 data class SearchSettings(
     val ignoreDoneAndDroppedSubjects: Boolean = false,
+    /**
+     * 舊版設定欄位，保留序列化相容。一般模式的 Bangumi NSFW 條目固定模糊，
+     * 實際行為一律以 [effectiveNsfwMode] 為準，不讀取此值。
+     */
     val nsfwMode: NsfwMode = NsfwMode.BLUR,
 ) {
+    /** 一般模式固定模糊，不提供隱藏或直接顯示的選項。 */
+    val effectiveNsfwMode: NsfwMode get() = NsfwMode.BLUR
+
     companion object {
         @Stable
         val Default = SearchSettings()

@@ -9,7 +9,7 @@ import com.wynime.app.domain.session.AccountSessionManager
 import com.wynime.app.domain.session.GoogleAccountConfig
 import com.wynime.app.domain.session.auth.OAuthCallbackRegistry
 import com.wynime.app.ui.foundation.AbstractViewModel
-import com.wynime.cloud.models.AccountDevice
+import com.wynime.app.domain.session.AccountDeviceInfoInfo
 import com.wynime.utils.platform.Uuid
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -22,8 +22,8 @@ class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
 
     val account = accountManager.account
 
-    private val _devices = MutableStateFlow<List<AccountDevice>>(emptyList())
-    val devices: StateFlow<List<AccountDevice>> = _devices.asStateFlow()
+    private val _devices = MutableStateFlow<List<AccountDeviceInfo>>(emptyList())
+    val devices: StateFlow<List<AccountDeviceInfo>> = _devices.asStateFlow()
 
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
@@ -66,7 +66,7 @@ class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
 
     suspend fun refreshDevices() {
         runCatching { accountManager.listDevices() }
-            .onSuccess { _devices.value = it?.devices.orEmpty() }
+            .onSuccess { _devices.value = it }
     }
 
     suspend fun revokeDevice(deviceId: String) {

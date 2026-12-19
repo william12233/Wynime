@@ -7,9 +7,7 @@ import kotlinx.coroutines.sync.withLock
 import com.wynime.app.data.network.WynimeCloudClient
 import com.wynime.app.data.repository.user.TokenRepository
 import com.wynime.app.data.repository.user.TokenSave
-import com.wynime.cloud.models.AccountDevices
 import com.wynime.cloud.models.AccountProfile
-import com.wynime.cloud.models.BangumiLinkStatus
 import com.wynime.cloud.models.GoogleLoginRequest
 import com.wynime.utils.platform.currentPlatform
 import com.wynime.utils.platform.Uuid
@@ -136,9 +134,16 @@ class AccountSessionManager(
         }
     }
 
-    suspend fun listDevices(): AccountDevices? {
-        val token = validAccessToken() ?: return null
-        return cloudClient.listAccountDevices(token)
+    suspend fun listDevices(): List<AccountDeviceInfo> {
+        val token = validAccessToken() ?: return emptyList()
+        return cloudClient.listAccountDevices(token).devices.map { device ->
+            AccountDeviceInfo(
+                deviceId = device.deviceId,
+                deviceName = device.deviceName,
+                current = device.current,
+                lastUsedAtMillis = device.lastUsedAtMillis,
+            )
+        }
     }
 
     suspend fun revokeDevice(deviceId: String) {
@@ -157,25 +162,25 @@ class AccountSessionManager(
         return cloudClient.startBangumiLink(token, state, redirectUri).url
     }
 
-    suspend fun completeBangumiLink(ticket: String): BangumiLinkStatus? {
+    suspend fun completeBangumiLink(ticket: String): Boolean? {
         val token = validAccessToken() ?: return null
         val status = cloudClient.completeBangumiLink(token, ticket)
         tokenRepository.updateAccountSave { it.copy(bangumiLinked = status.bangumiLinked) }
-        return status
+        return status.bangumiLinked
     }
 
-    suspend fun unlinkBangumi(): BangumiLinkStatus? {
+    suspend fun unlinkBangumi(): Boolean? {
         val token = validAccessToken() ?: return null
         val status = cloudClient.unlinkBangumi(token)
         tokenRepository.updateAccountSave { it.copy(bangumiLinked = status.bangumiLinked) }
-        return status
+        return status.bangumiLinked
     }
 
-    suspend fun bangumiLinkStatus(): BangumiLinkStatus? {
+    suspend fun bangumiLinkStatus(): Boolean? {
         val token = validAccessToken() ?: return null
         val status = cloudClient.getBangumiLinkStatus(token)
         tokenRepository.updateAccountSave { it.copy(bangumiLinked = status.bangumiLinked) }
-        return status
+        return status.bangumiLinked
     }
 
     private suspend fun currentDeviceId(): String {
@@ -188,3 +193,10 @@ class AccountSessionManager(
         const val ACCESS_REFRESH_MARGIN_MS = 60_000L
     }
 }
+
+data class AccountDeviceInfo(
+    val deviceId: String,
+    val deviceName: String?,
+    val current: Boolean,
+    val lastUsedAtMillis: Long,
+)

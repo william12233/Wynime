@@ -39,17 +39,18 @@ jobs:
         run: |
           mkdir -p preview-out
           find app/android/build/outputs/apk -name '*.apk' -exec cp {} preview-out/ \;
+          cp source/plugins/artifacts/source-huangguo-android.jar preview-out/
           ls -la preview-out
       - uses: actions/upload-artifact@v4
         with:
           name: wynime-preview-apk
-          path: preview-out/*.apk
+          path: preview-out/
       - name: Publish preview release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="preview-${{ github.run_number }}"
-          gh release create "$tag" preview-out/*.apk \
+          gh release create "$tag" preview-out/*.apk preview-out/*.jar \
             --title "Wynime 預覽版 $tag" \
-            --notes "預覽版，與正式版並存安裝（applicationId 後綴 .debug2，名稱 Wynime 預覽版）。固定簽章，可覆蓋更新。" \
+            --notes "預覽版，與正式版並存安裝（applicationId 後綴 .debug2，名稱 Wynime 預覽版）。固定簽章，可覆蓋更新。另下載 source-huangguo-android.jar，切換 NSFW 模式後，在來源插件商店選取套件安裝。" \
             --prerelease --target "${{ github.sha }}"

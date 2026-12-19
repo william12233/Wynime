@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -196,6 +197,7 @@ internal fun EpisodeSelectorRow(
     onToggleWatched: (() -> Unit)?,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    checkedForDownload: Boolean? = null,
 ) {
     val watched = item.collectionType.isDoneOrDropped()
     val color = contentColorForWatchStatus(item.collectionType, item.isKnownBroadcast)
@@ -223,7 +225,9 @@ internal fun EpisodeSelectorRow(
                         modifier = Modifier.size(18.dp),
                     )
                 }
-                if (selected) {
+                if (checkedForDownload != null) {
+                    Checkbox(checked = checkedForDownload, onCheckedChange = null, enabled = enabled)
+                } else if (selected) {
                     PlayingIcon(contentDescription = stringResource(Lang.subject_episode_now_playing))
                 }
             }

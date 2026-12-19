@@ -49,7 +49,7 @@ import com.wynime.app.domain.mature.SourceDownloads
 import com.wynime.app.domain.media.hls.HlsPlaybackOptions
 import com.wynime.app.domain.media.hls.HlsPlaybackPreparer
 import com.wynime.app.domain.media.hls.HlsPlaybackProxySession
-import com.wynime.app.domain.media.player.MediaCacheProgressInfo
+import com.wynime.app.domain.player.CacheProgressProvider
 import com.wynime.app.domain.player.VideoLoadingState
 import com.wynime.app.domain.settings.GetVideoScaffoldConfigUseCase
 import com.wynime.app.navigation.NavRoutes
@@ -103,7 +103,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -142,6 +141,7 @@ class MaturePlayerViewModel(
     private val hlsPreparer: HlsPlaybackPreparer by inject()
 
     val player: MediampPlayer = playerFactory.create(context, backgroundScope.coroutineContext)
+    val cacheProgressInfoFlow = CacheProgressProvider(player, backgroundScope).cacheProgressInfoFlow
 
     private val _loadState = MutableStateFlow(MaturePlayerLoadState.Resolving)
     private val loadState: StateFlow<MaturePlayerLoadState> = _loadState.asStateFlow()
@@ -369,7 +369,7 @@ internal fun SourceEpisodePage(
     }
     val controls = rememberVideoControllerState()
     val slider = rememberMediaProgressSliderState(player, onPreview = {}, onPreviewFinished = { player.seekTo(it) })
-    val cache = remember { flowOf(MediaCacheProgressInfo.Empty) }
+    val cache = vm.cacheProgressInfoFlow
     val transfers by vm.downloads.transfers.collectAsStateWithLifecycle(emptyList())
     val cached = transfers.filter {
         it.item.card.ref == vm.card.ref && it.item.channel == vm.channel &&
@@ -492,6 +492,7 @@ internal fun MatureEpisodeRow(
     cached: Boolean,
     onClick: () -> Unit,
     enabled: Boolean = true,
+    checkedForDownload: Boolean? = null,
 ) {
     val number = (index + 1).toString()
     EpisodeSelectorRow(
@@ -509,5 +510,6 @@ internal fun MatureEpisodeRow(
         onToggleWatched = null,
         modifier = Modifier.testTag("mature_episode_${episode.id}"),
         enabled = enabled,
+        checkedForDownload = checkedForDownload,
     )
 }

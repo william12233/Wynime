@@ -255,7 +255,8 @@ fun SourceDetailsPage(
                                 MatureEpisodeRow(
                                     episode = episode,
                                     index = index,
-                                    selected = if (selecting) episode.id in chosen else episode.id == last?.episodeId,
+                                    selected = !selecting && episode.id == last?.episodeId,
+                                    checkedForDownload = if (selecting) episode.id in chosen else null,
                                     cached = Triple(card.ref, selectedChannel.id, episode.id) in cached,
                                     enabled = !selecting || !queuedEpisode(episode),
                                     onClick = {

@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -14,6 +16,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import com.wynime.app.data.models.preference.ThemeSettings
+import com.wynime.app.ui.foundation.theme.LocalThemeSettings
 import com.wynime.app.domain.mature.MatureSubjectCard
 import com.wynime.app.domain.mature.MatureHomeSection
 import com.wynime.app.domain.mature.MatureSubjectRef
@@ -26,6 +30,13 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.math.abs
 
+@Composable
+private fun TestTheme(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalThemeSettings provides ThemeSettings.Default) {
+        MaterialTheme(content = content)
+    }
+}
+
 class MatureMainContentTest {
     @Test
     fun sectionOpensAndRequestsAnotherPage() = runWynimeComposeUiTest {
@@ -33,7 +44,7 @@ class MatureMainContentTest {
         val section = MatureHomeSection("plugin:latest", "最新上線", listOf(item), nextCursor = "2")
         var requested: String? = null
         setContent {
-            MaterialTheme {
+            TestTheme {
                 ProvideWynimeMotionCompositionLocals {
                     Box(Modifier.size(400.dp, 800.dp)) {
                         MatureMainContent(
@@ -64,7 +75,7 @@ class MatureMainContentTest {
     @Test
     fun `home shows empty state without source plugin`() = runWynimeComposeUiTest {
         setContent {
-            MaterialTheme {
+            TestTheme {
                 ProvideWynimeMotionCompositionLocals {
                     Box(Modifier.size(400.dp, 800.dp).testTag("mature_root")) {
                         MatureMainContent(
@@ -103,7 +114,7 @@ class MatureMainContentTest {
             ),
         )
         setContent {
-            MaterialTheme {
+            TestTheme {
                 ProvideWynimeMotionCompositionLocals {
                     Box(Modifier.size(400.dp, 800.dp)) {
                         MatureMainContent(

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { build } from "esbuild";
 import { Miniflare, Response, convertV4MiniflareOptions } from "miniflare";
 
@@ -8,8 +10,10 @@ assert.equal(config.name, "wynime-bangumi-broker-staging");
 const { outputFiles } = await build({ entryPoints: [config.main], bundle: true, format: "esm", write: false });
 let authorized = true;
 let remoteStatus = 200;
-const runtime = new Miniflare(convertV4MiniflareOptions({
+const storage = await mkdtemp(join(tmpdir(), "wynime-sync-"));
+const options = convertV4MiniflareOptions({
   name: config.name,
+  resourcePersistencePath: storage,
   modules: true,
   script: outputFiles[0].text,
   compatibilityDate: config.compatibility_date,
@@ -42,7 +46,8 @@ const runtime = new Miniflare(convertV4MiniflareOptions({
       sub: "mock-user", email: "test@example.invalid", email_verified: true,
     });
   },
-}));
+});
+let runtime = new Miniflare(options);
 
 async function call(path, body, token, status = 200) {
   const headers = { "content-type": "application/json" };
@@ -106,6 +111,11 @@ try {
     { deviceId: "desktop", cursor: 0, mode: "reconcile", changes: [] }, pc.accessToken);
   assert.equal(imported.records.length, 2);
   assert.equal(imported.upstreamStatus, "synced");
+  assert.deepEqual(imported.records.map(r => r.subjectId).sort(), [1, 2]);
+  // Reopen the SQLite files with a fresh Worker, without another upstream import.
+  await runtime.dispose();
+  runtime = new Miniflare(options);
+  assert.deepEqual((await sync(phone.accessToken, [])).records, imported.records);
   const reconcile = (changes = []) => call("/api/v1/collections/sync",
     { deviceId: "desktop", cursor: 0, mode: "reconcile", changes }, pc.accessToken);
   authorized = false;
@@ -135,4 +145,5 @@ try {
   console.log("Local staging smoke passed with SQLite Durable Objects and mocked Google and Bangumi.");
 } finally {
   await runtime.dispose();
+  await rm(storage, { recursive: true, force: true });
 }

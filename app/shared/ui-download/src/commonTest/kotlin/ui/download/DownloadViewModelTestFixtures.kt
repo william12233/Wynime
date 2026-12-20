@@ -93,6 +93,7 @@ internal fun testDownloadCache(
     creationTime: Long = episodeId * 100L,
     state: MediaCacheState = MediaCacheState.IN_PROGRESS,
     range: EpisodeRange? = null,
+    mature: Boolean = false,
 ): TestMediaCache {
     val media = TestMediaList.first().copy(mediaId = "media-$subjectId-$episodeId", episodeRange = range)
     return TestMediaCache(
@@ -104,6 +105,7 @@ internal fun testDownloadCache(
             episodeSort = EpisodeSort(episodeId),
             episodeName = "Episode $episodeId",
             creationTime = creationTime,
+            mature = mature,
         ),
     ).apply { this.state.value = state }
 }

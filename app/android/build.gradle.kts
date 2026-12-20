@@ -56,6 +56,7 @@ android {
     compileSdk = getIntProperty("android.compile.sdk")
     defaultConfig {
         applicationId = "com.wynime.app"
+        manifestPlaceholders["appLabel"] = "@string/app_name"
         minSdk = getIntProperty("android.min.sdk")
         targetSdk = getIntProperty("android.compile.sdk")
         versionCode = androidVersionCode(project.version.toString())
@@ -130,6 +131,7 @@ android {
             )
         }
         debug {
+            manifestPlaceholders["appLabel"] = "@string/wynime_preview_app_name"
             applicationIdSuffix = getLocalProperty("wynime.android.debug.applicationIdSuffix") ?: ".debug2"
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("debug")

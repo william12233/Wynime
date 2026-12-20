@@ -11,6 +11,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -23,6 +24,7 @@ import com.wynime.app.domain.media.cache.MediaCacheState
 import com.wynime.app.domain.media.cache.engine.MediaStats
 import com.wynime.app.domain.media.download.DownloadOperations
 import com.wynime.app.domain.media.download.MediaDownloadManager
+import com.wynime.app.mode.AppMode
 import com.wynime.app.ui.download.components.DownloadStatus
 import com.wynime.datasources.api.topic.FileSize.Companion.bytes
 import com.wynime.datasources.api.topic.UnifiedCollectionType
@@ -56,6 +58,25 @@ class DownloadManagementViewModelTest {
         assertNull(unknown.imageUrl)
         assertNull(unknown.totalEpisodeCount)
         assertEquals(listOf(5), unknown.entries.map { it.episodeId })
+    }
+
+    @Test
+    fun `switching modes filters existing cache entries without removing them`() = withFixture {
+        val regular = testDownloadCache(11, subjectId = 1)
+        val secondMode = testDownloadCache(22, subjectId = 2, mature = true)
+        storage.listFlow.value = listOf(regular, secondMode)
+
+        val general = awaitState { !it.isLoading && it.entries.isNotEmpty() }
+        assertEquals(listOf(11), general.entries.map { it.episodeId })
+
+        appMode.value = AppMode.Mature
+        val mature = awaitState { it.entries.any { entry -> entry.episodeId == 22 } }
+        assertEquals(listOf(22), mature.entries.map { it.episodeId })
+
+        appMode.value = AppMode.General
+        val returned = awaitState { it.entries.any { entry -> entry.episodeId == 11 } }
+        assertEquals(listOf(11), returned.entries.map { it.episodeId })
+        assertEquals(listOf(regular, secondMode), storage.listFlow.value)
     }
 
     @Test
@@ -187,9 +208,11 @@ class DownloadManagementViewModelTest {
             ),
             operations,
         )
+        val appMode = MutableStateFlow(AppMode.General)
         val vm = DownloadManagementViewModel(
             downloadManager, subjects, histories, operations, presenters,
-            StandardTestDispatcher(testScope.testScheduler),
+            appMode = appMode,
+            coroutineContext = StandardTestDispatcher(testScope.testScheduler),
         )
 
         init {

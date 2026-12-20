@@ -1,10 +1,10 @@
 package com.wynime.app.ui.settings.account
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import com.wynime.app.data.repository.user.TokenSave
 import com.wynime.app.domain.session.AccountSessionManager
 import com.wynime.app.domain.session.GoogleAccountConfig
 import com.wynime.app.domain.session.auth.OAuthCallbackRegistry
@@ -15,7 +15,6 @@ import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
-import kotlin.time.Duration.Companion.seconds
 
 class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
     private val accountManager: AccountSessionManager by inject()
@@ -30,6 +29,14 @@ class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
 
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
+
+    private val _waiting = MutableStateFlow(false)
+    val waiting = _waiting.asStateFlow()
+    private var cancelled = false
+
+    fun cancelAuthorization() {
+        if (_waiting.value) cancelled = true
+    }
 
     val googleConfigured: Boolean get() = GoogleAccountConfig.isConfigured
 
@@ -56,12 +63,12 @@ class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
             onOpenUrl(url)
             val callback = awaitCallback(state)
             val ticket = callback.ticket ?: error(callback.error ?: "Bangumi 綁定已取消。")
-            accountManager.completeBangumiLink(ticket)
+            check(accountManager.completeBangumiLink(ticket) == true) { "綁定未完成，請重新登入。" }
         }
     }
 
     suspend fun unlinkBangumi() {
-        runBusy { accountManager.unlinkBangumi() }
+        runBusy { check(accountManager.unlinkBangumi() == false) { "解除綁定未完成，請重試。" } }
     }
 
     suspend fun refreshDevices() {
@@ -91,12 +98,22 @@ class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
     }
 
     private suspend fun awaitCallback(state: String): OAuthCallbackRegistry.Callback {
-        val deadline = Clock.System.now() + 5.minutes
-        while (Clock.System.now() < deadline) {
-            OAuthCallbackRegistry.take(state)?.let { return it }
-            delay(500)
+        cancelled = false
+        _waiting.value = true
+        try {
+            val deadline = Clock.System.now() + 5.minutes
+            while (Clock.System.now() < deadline) {
+                check(!cancelled) { "已取消授權，可重新嘗試。" }
+                OAuthCallbackRegistry.take(state)?.let {
+                    check(it.error == null) { "授權未完成，請重試。" }
+                    return it
+                }
+                delay(250)
+            }
+            error("等待授權結果逾時，請重試。")
+        } finally {
+            _waiting.value = false
         }
-        error("等待授權結果逾時，請重試。")
     }
 
     private suspend fun runBusy(block: suspend () -> Unit) {
@@ -106,8 +123,8 @@ class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
         try {
             block()
         } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
-            _error.value = e.message ?: "操作失敗，請稍後再試。"
+            if (e is CancellationException) throw e
+            _error.value = if (e is IllegalStateException) e.message else "操作失敗，請稍後再試。"
         } finally {
             _busy.value = false
         }

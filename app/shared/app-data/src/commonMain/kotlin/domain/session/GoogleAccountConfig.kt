@@ -1,5 +1,7 @@
 package com.wynime.app.domain.session
 
+import com.wynime.app.data.network.WynimeCloudClient
+
 /**
  * Google OAuth client configuration for Wynime account sign-in.
  *
@@ -9,8 +11,14 @@ package com.wynime.app.domain.session
  * redirect URI for that client.
  */
 object GoogleAccountConfig {
-    const val clientId: String = ""
-    const val redirectUri: String = "ani://google-oauth-callback"
+    var clientId: String = ""
+        private set
+    val redirectUri get() = "https://${WynimeCloudClient.brokerHost}/app/oauth-complete"
+
+    fun configurePreview(id: String) {
+        WynimeCloudClient.useStaging()
+        clientId = id
+    }
 
     val isConfigured: Boolean get() = clientId.isNotBlank()
 

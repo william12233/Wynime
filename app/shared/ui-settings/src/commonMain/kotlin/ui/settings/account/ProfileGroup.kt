@@ -55,6 +55,7 @@ fun SettingsScope.ProfileGroup(
     val account by accountVm.account.collectAsStateWithLifecycle(initialValue = null)
     val devices by accountVm.devices.collectAsStateWithLifecycle()
     val accountError by accountVm.error.collectAsStateWithLifecycle()
+    val waiting by accountVm.waiting.collectAsStateWithLifecycle()
     val accountBusy by accountVm.busy.collectAsStateWithLifecycle()
     var confirmDeletion by remember(account?.accountId) { mutableStateOf(false) }
     if (confirmDeletion) {
@@ -88,6 +89,14 @@ fun SettingsScope.ProfileGroup(
 
 
         Group({ Text("Wynime 帳號") }) {
+            if (waiting) {
+                TextItem(
+                    title = { Text("取消授權") },
+                    description = { Text("正在等待瀏覽器完成授權。") },
+                    onClick = { accountVm.cancelAuthorization() },
+                    modifier = Modifier.testTag("wynime-cancel-authorization"),
+                )
+            }
             if (account == null) {
                 TextItem(
                     title = { Text("使用 Google 登入") },

@@ -3,6 +3,7 @@ package com.wynime.android
 import android.app.Application
 import android.util.Log
 import com.wynime.app.BuildConfig
+import com.wynime.app.domain.session.GoogleAccountConfig
 import dev.gitlive.firebase.Firebase
 import dev.gitlive.firebase.analytics.analytics
 import dev.gitlive.firebase.initialize
@@ -60,6 +61,9 @@ class WynimeApplication : Application() {
     @OptIn(ExperimentalUuidApi::class)
     override fun onCreate() {
         super.onCreate()
+        if (BuildConfig.DEBUG && BuildConfig.OAUTH_SCHEME == "ani-preview") {
+            GoogleAccountConfig.configurePreview(BuildConfig.GOOGLE_CLIENT_ID)
+        }
         val startupTimeMonitor = StartupTimeMonitor()
 
         val logsDir = applicationContext.getLogsDir().absolutePath

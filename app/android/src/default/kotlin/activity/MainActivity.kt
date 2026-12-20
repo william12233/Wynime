@@ -50,14 +50,15 @@ class MainActivity : WynimeComponentActivity() {
     private fun handleStartIntent(intent: Intent) {
         val data = intent.data ?: return
         if (data.scheme == "https" &&
-            data.host == OAUTH_CALLBACK_HOST &&
+            data.host == BuildConfig.BROKER_HOST &&
             data.path == OAUTH_CALLBACK_PATH
         ) {
-            publishOAuthCallback(data.getQueryParameter("state"), data.getQueryParameter("ticket"), data.getQueryParameter("error"))
+            publishOAuthCallback(data.getQueryParameter("state"),
+                data.getQueryParameter("ticket") ?: data.getQueryParameter("code"), data.getQueryParameter("error"))
             return
         }
 
-        if (data.scheme != "ani") return
+        if (data.scheme != (if (data.host == "subjects") "ani" else BuildConfig.OAUTH_SCHEME)) return
         when (data.host) {
             "bangumi-oauth-callback" -> {
                 publishOAuthCallback(data.getQueryParameter("state"), data.getQueryParameter("ticket"), data.getQueryParameter("error"))
@@ -155,7 +156,6 @@ class MainActivity : WynimeComponentActivity() {
     }
 
     private companion object {
-        const val OAUTH_CALLBACK_HOST = "wynime-bangumi-broker.wzhou785.workers.dev"
         const val OAUTH_CALLBACK_PATH = "/app/oauth-complete"
     }
 }

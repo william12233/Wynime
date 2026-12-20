@@ -179,8 +179,18 @@ class WynimeCloudClient(
         }
     }
 
-    private companion object {
-        const val BASE_URL = "https://wynime-bangumi-broker.wzhou785.workers.dev"
+    companion object {
+        var brokerHost: String = "wynime-bangumi-broker.wzhou785.workers.dev"
+            private set
+
+        fun storageName(name: String): String =
+            if (brokerHost.startsWith("wynime-bangumi-broker-staging.")) "staging-$name" else name
+
+        fun useStaging() {
+            brokerHost = "wynime-bangumi-broker-staging.wzhou785.workers.dev"
+        }
+
+        private val BASE_URL get() = "https://$brokerHost"
     }
 }
 

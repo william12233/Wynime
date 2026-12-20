@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.serialization.builtins.ListSerializer
 import com.wynime.app.domain.media.cache.storage.MediaCacheSave
+import com.wynime.app.data.network.WynimeCloudClient
 import com.wynime.app.platform.Context
 import com.wynime.utils.io.SystemPath
 import com.wynime.utils.io.inSystem
@@ -19,11 +20,11 @@ internal class PlatformDataStoreManagerAndroid(
     private val context: Context,
 ) : PlatformDataStoreManager() {
     override fun resolveDataStoreFile(name: String): SystemPath {
-        return context.applicationContext.dataStoreFile(name).toKtPath().inSystem
+        return context.applicationContext.dataStoreFile(WynimeCloudClient.storageName(name)).toKtPath().inSystem
     }
 
     private val Context.legacyTokenStoreImpl by preferencesDataStore(
-        "tokens",
+        WynimeCloudClient.storageName("tokens"),
         corruptionHandler = replaceFileCorruptionHandlerForPreferences,
     )
     override val legacyTokenStore: DataStore<Preferences> get() = context.legacyTokenStoreImpl

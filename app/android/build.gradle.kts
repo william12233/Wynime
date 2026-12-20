@@ -51,12 +51,21 @@ private fun androidVersionCode(versionName: String): Int {
     return code
 }
 
+val stagingBroker = providers.gradleProperty("wynime.staging").orNull == "true"
+val previewGoogleClient = providers.environmentVariable("WYNIME_STAGING_GOOGLE_CLIENT_ID").orNull.orEmpty()
+require(previewGoogleClient.isEmpty() || previewGoogleClient.matches(Regex("[A-Za-z0-9_-]+[.]apps[.]googleusercontent[.]com")))
+
 android {
     namespace = "com.wynime.app"
     compileSdk = getIntProperty("android.compile.sdk")
     defaultConfig {
         applicationId = "com.wynime.app"
         manifestPlaceholders["appLabel"] = "@string/app_name"
+        manifestPlaceholders["oauthScheme"] = "ani"
+        manifestPlaceholders["brokerHost"] = "wynime-bangumi-broker.wzhou785.workers.dev"
+        buildConfigField("String", "BROKER_HOST", "\"wynime-bangumi-broker.wzhou785.workers.dev\"")
+        buildConfigField("String", "OAUTH_SCHEME", "\"ani\"")
+        buildConfigField("String", "GOOGLE_CLIENT_ID", "\"\"")
         minSdk = getIntProperty("android.min.sdk")
         targetSdk = getIntProperty("android.compile.sdk")
         versionCode = androidVersionCode(project.version.toString())
@@ -132,7 +141,15 @@ android {
         }
         debug {
             manifestPlaceholders["appLabel"] = "@string/wynime_preview_app_name"
-            applicationIdSuffix = getLocalProperty("wynime.android.debug.applicationIdSuffix") ?: ".debug2"
+            if (stagingBroker) {
+                val host = "wynime-bangumi-broker-staging.wzhou785.workers.dev"
+                manifestPlaceholders["brokerHost"] = host
+                manifestPlaceholders["oauthScheme"] = "ani-preview"
+                buildConfigField("String", "BROKER_HOST", "\"$host\"")
+                buildConfigField("String", "OAUTH_SCHEME", "\"ani-preview\"")
+                buildConfigField("String", "GOOGLE_CLIENT_ID", "\"$previewGoogleClient\"")
+            }
+            applicationIdSuffix = if (stagingBroker) ".debug2" else getLocalProperty("wynime.android.debug.applicationIdSuffix") ?: ".debug2"
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("debug")
         }

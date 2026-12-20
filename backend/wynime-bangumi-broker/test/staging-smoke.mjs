@@ -6,6 +6,8 @@ import { Miniflare, Response, convertV4MiniflareOptions } from "miniflare";
 const config = JSON.parse(await readFile("wrangler.staging.jsonc", "utf8"));
 assert.equal(config.name, "wynime-bangumi-broker-staging");
 const { outputFiles } = await build({ entryPoints: [config.main], bundle: true, format: "esm", write: false });
+let authorized = true;
+let remoteStatus = 200;
 const runtime = new Miniflare(convertV4MiniflareOptions({
   name: config.name,
   modules: true,
@@ -26,6 +28,8 @@ const runtime = new Miniflare(convertV4MiniflareOptions({
     if (path === "/access_token") return Response.json({
       access_token: "mock", refresh_token: "mock-refresh", expires_in: 3600,
     });
+    if (path === "/v0/me" && !authorized) return new Response(null, { status: 401 });
+    if (path === "/v0/users/tester/collections/1") return new Response(null, { status: remoteStatus });
     if (path === "/v0/me") return Response.json({ id: 42, username: "tester" });
     if (path === "/v0/users/tester/collections") {
       return Response.json({ total: 1, data: [{ subject_id: 2, type: 3 }] });
@@ -89,8 +93,27 @@ try {
     { deviceId: "desktop", cursor: 0, mode: "reconcile", changes: [] }, pc.accessToken);
   assert.equal(imported.records.length, 2);
   assert.equal(imported.upstreamStatus, "synced");
+  const reconcile = (changes = []) => call("/api/v1/collections/sync",
+    { deviceId: "desktop", cursor: 0, mode: "reconcile", changes }, pc.accessToken);
+  authorized = false;
+  const removal = { ...change, mutationId: "remove", modifiedAt: Date.now(), collectionType: "NOT_COLLECTED" };
+  const expired = await reconcile([removal]);
+  assert.equal(expired.upstreamStatus, "unavailable");
+  assert.equal(expired.pendingCount, 1);
+  await call("/api/v1/account", undefined, pc.accessToken);
+  assert.equal((await sync(phone.accessToken, [])).records.find(r => r.subjectId === 1).collectionType, "NOT_COLLECTED");
+  authorized = true;
+  for (remoteStatus of [503, 200]) {
+    const blocked = await reconcile();
+    assert.equal(blocked.pendingCount, 1);
+    assert.notEqual(blocked.upstreamStatus, "synced");
+  }
+  remoteStatus = 404;
+  const confirmed = await reconcile();
+  assert.equal(confirmed.pendingCount, 0);
+  assert.equal(confirmed.upstreamStatus, "synced");
   await call("/api/v1/account/bangumi/unlink", {}, pc.accessToken);
-  assert.deepEqual((await sync(phone.accessToken, [])).records, imported.records);
+  assert.deepEqual((await sync(phone.accessToken, [])).records, confirmed.records);
   await call("/api/v1/account/devices/revoke", { deviceId: "phone" }, pc.accessToken);
   await call("/api/v1/account", undefined, phone.accessToken, 401);
   await call("/api/v1/account/delete", { email: "wrong@example.invalid" }, pc.accessToken, 400);

@@ -6,10 +6,13 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "smoke:staging": "node test/staging-smoke.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261001.1",
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261001.0-alpha",
     "typescript": "^5.9.2",
     "vitest": "^3.2.4",
     "wrangler": "^4.34.0"

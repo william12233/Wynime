@@ -176,7 +176,7 @@ class SourcePluginMatureBrowseProvider(
             title = title,
             coverUrl = coverUrl,
             coverTransform = coverTransform?.toMatureCoverTransform(),
-            episodeText = episodeCount?.let { "全 " + it + " 集" },
+            episodeText = episodeCount?.takeIf { it > 0 }?.let { "全 " + it + " 集" },
         )
 
     @OptIn(ExperimentalEncodingApi::class)

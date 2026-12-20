@@ -52,31 +52,11 @@ internal fun SourceDownloadsPage(
     val byId = transfers.value.associateBy { it.item.id.value }
     val groups = transfers.value.groupBy { it.item.card.ref }.map { (ref, rows) ->
         val entries = rows.map { row ->
-            val st = row.state
-            val id = row.item.id.value
-            val status = when {
-                row.failed || st?.status == TransferStatus.FAILED -> DownloadStatus.FAILED
-                st == null || st.status == TransferStatus.PAUSED -> DownloadStatus.PAUSED
-                st.status == TransferStatus.COMPLETED -> DownloadStatus.COMPLETED
-                else -> DownloadStatus.IN_PROGRESS
-            }
-            val fraction = if (status == DownloadStatus.COMPLETED) 1f else
-                st?.takeIf { it.totalSegments > 0 }?.let { (it.segments.count { seg -> seg.isDownloaded }.toFloat() / it.totalSegments).coerceIn(0f, 1f) }
-            DownloadItem(
+            row.toSourceDownloadItem(
                 subjectId = ref.subjectId.toIntOrNull() ?: 0,
                 episodeId = row.item.episode.toIntOrNull() ?: 0,
-                id = id,
                 sort = EpisodeSort(row.item.episode),
-                subjectName = row.item.card.title,
-                displayName = row.item.name,
-                creationTime = st?.timestamp,
-                stats = DownloadItem.Stats(
-                    speeds[id]?.bytes ?: FileSize.Unspecified,
-                    fraction.toProgress(),
-                    if (status == DownloadStatus.COMPLETED) (st?.downloadedBytes ?: 0L).bytes else FileSize.Unspecified,
-                ),
-                status = status, engineKey = null, subjectCollectionType = null,
-                mediaSourceId = ref.pluginId,
+                speed = speeds[row.item.id.value],
             )
         }
         SubjectDownloadGroup(
@@ -105,5 +85,40 @@ internal fun SourceDownloadsPage(
         onViewDetail = { entry -> byId[entry.id]?.let(detail) },
         onClickLogin = {},
         windowInsets = windowInsets,
+    )
+}
+
+
+internal fun SourceTransfer.toSourceDownloadItem(
+    subjectId: Int,
+    episodeId: Int,
+    sort: EpisodeSort,
+    speed: Long? = null,
+): DownloadItem {
+    val st = state
+    val id = item.id.value
+    val status = when {
+        failed || st?.status == TransferStatus.FAILED -> DownloadStatus.FAILED
+        st == null || st.status == TransferStatus.PAUSED -> DownloadStatus.PAUSED
+        st.status == TransferStatus.COMPLETED -> DownloadStatus.COMPLETED
+        else -> DownloadStatus.IN_PROGRESS
+    }
+    val fraction = if (status == DownloadStatus.COMPLETED) 1f else
+        st?.takeIf { it.totalSegments > 0 }?.let { (it.segments.count { seg -> seg.isDownloaded }.toFloat() / it.totalSegments).coerceIn(0f, 1f) }
+    return DownloadItem(
+        subjectId = subjectId,
+        episodeId = episodeId,
+        id = id,
+        sort = sort,
+        subjectName = item.card.title,
+        displayName = item.name,
+        creationTime = st?.timestamp,
+        stats = DownloadItem.Stats(
+            speed?.bytes ?: FileSize.Unspecified,
+            fraction.toProgress(),
+            if (status == DownloadStatus.COMPLETED) (st?.downloadedBytes ?: 0L).bytes else FileSize.Unspecified,
+        ),
+        status = status, engineKey = null, subjectCollectionType = null,
+        mediaSourceId = item.card.ref.pluginId,
     )
 }

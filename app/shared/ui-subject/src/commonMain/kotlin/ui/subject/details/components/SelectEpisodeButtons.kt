@@ -11,6 +11,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.wynime.app.ui.lang.Lang
+import com.wynime.app.ui.lang.subject_episode_select_play
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import com.wynime.app.data.models.subject.SubjectProgressInfo
@@ -29,20 +32,26 @@ fun SubjectDetailsDefaults.SelectEpisodeButtons(
     onPlay: (episodeId: Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    SubjectPlaybackActions(onShowEpisodeList, modifier) {
+        SubjectProgressButton(
+            state,
+            onPlay = { state.episodeIdToPlay?.let(onPlay) },
+            Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+fun SubjectPlaybackActions(
+    onShowEpisodeList: () -> Unit,
+    modifier: Modifier = Modifier,
+    primary: @Composable () -> Unit,
+) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         IconButton(onShowEpisodeList) {
-            Icon(Icons.Outlined.Dataset, null)
+            Icon(Icons.Outlined.Dataset, stringResource(Lang.subject_episode_select_play))
         }
-
-        Box(Modifier.weight(1f)) {
-            SubjectProgressButton(
-                state,
-                onPlay = {
-                    state.episodeIdToPlay?.let(onPlay)
-                },
-                Modifier.fillMaxWidth(),
-            )
-        }
+        Box(Modifier.weight(1f)) { primary() }
     }
 }
 

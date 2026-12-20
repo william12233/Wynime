@@ -15,7 +15,7 @@ import com.wynime.app.ui.foundation.FilledTonalCombinedClickButton
 internal fun EpisodeSortSquareButton(
     item: EpisodeListItem,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     colors: EpisodeListColors = EpisodeListDefaults.colors(),
 ) {

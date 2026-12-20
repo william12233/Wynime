@@ -11,7 +11,7 @@ import com.wynime.app.data.models.preference.EpisodeListProgressTheme
 fun EpisodeListFlowRow(
     episodes: List<EpisodeListItem>,
     onClick: (episode: EpisodeListItem) -> Unit,
-    onLongClick: (episode: EpisodeListItem) -> Unit,
+    onLongClick: ((episode: EpisodeListItem) -> Unit)?,
     modifier: Modifier = Modifier,
     theme: EpisodeListProgressTheme = EpisodeListProgressTheme.Default,
 ) {
@@ -24,7 +24,7 @@ fun EpisodeListFlowRow(
             EpisodeSortSquareButton(
                 episode,
                 onClick = { onClick(episode) },
-                onLongClick = { onLongClick(episode) },
+                onLongClick = onLongClick?.let { action -> { action(episode) } },
                 colors = EpisodeListDefaults.colors(theme),
             )
         }

@@ -64,7 +64,7 @@ fun EpisodeGridCell(
     item: EpisodeListItem,
     isPlaying: Boolean,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     height: Dp = 80.dp,
     showImage: Boolean = true,
@@ -105,7 +105,7 @@ fun EpisodeGridCell(
                 indication = LocalIndication.current,
                 role = Role.Button,
                 onClick = onClick,
-                onLongClickLabel = longClickLabel,
+                onLongClickLabel = longClickLabel.takeIf { onLongClick != null },
                 onLongClick = onLongClick,
             ),
         shape = RoundedCornerShape(12.dp),
@@ -147,7 +147,7 @@ fun EpisodeGridCell(
                     null
                 },
             )
-            if (isDone) {
+            if (isDone && onLongClick != null) {
                 EpisodeWatchedBadge(
                     onStill = still != null,
                     onClick = onLongClick,
@@ -276,7 +276,7 @@ fun EpisodesRow(
     episodes: List<EpisodeListItem>,
     currentEpisodeId: Int?,
     onEpisodeClick: (EpisodeListItem) -> Unit,
-    onEpisodeLongClick: (EpisodeListItem) -> Unit,
+    onEpisodeLongClick: ((EpisodeListItem) -> Unit)?,
     modifier: Modifier = Modifier,
     cellWidth: Dp = 128.dp,
     cellHeight: Dp = 72.dp,
@@ -302,7 +302,7 @@ fun EpisodesRow(
                 item,
                 isPlaying = item.episodeId == currentEpisodeId,
                 onClick = { onEpisodeClick(item) },
-                onLongClick = { onEpisodeLongClick(item) },
+                onLongClick = onEpisodeLongClick?.let { action -> { action(item) } },
                 modifier = Modifier.width(cellWidth),
                 height = cellHeight,
                 showImage = showImages,

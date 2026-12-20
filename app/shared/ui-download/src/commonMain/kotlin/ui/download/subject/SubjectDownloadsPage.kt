@@ -43,7 +43,7 @@ fun SubjectDownloadsPage(
     state: SubjectDownloadsUiState,
     selection: DownloadSelectionState,
     actions: SubjectDownloadActions,
-    sourceInfoProvider: MediaSourceInfoProvider,
+    sourceInfoProvider: MediaSourceInfoProvider?,
     onPlay: (DownloadItem) -> Unit,
     onViewDetail: ((DownloadItem) -> Unit)?,
     modifier: Modifier = Modifier,

@@ -47,7 +47,7 @@ fun EpisodeListDialog(
     onDismissRequest: () -> Unit,
     onCacheClick: () -> Unit,
     onEpisodeClick: (episode: EpisodeListItem) -> Unit,
-    onCollectionUpdate: (episode: EpisodeListItem) -> Unit,
+    onCollectionUpdate: ((episode: EpisodeListItem) -> Unit)?,
     onSubjectDetailsClick: (() -> Unit)? = null,
     properties: DialogProperties = DialogProperties(),
 ) {
@@ -113,13 +113,15 @@ fun EpisodeListDialog(
                     HorizontalDivider()
                     Spacer(Modifier.height(16.dp))
 
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Lightbulb, null)
+                    if (onCollectionUpdate != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.Lightbulb, null)
 
-                        Text(
-                            stringResource(Lang.subject_episode_long_press_mark_watched),
-                            Modifier.padding(start = 4.dp),
-                        )
+                            Text(
+                                stringResource(Lang.subject_episode_long_press_mark_watched),
+                                Modifier.padding(start = 4.dp),
+                            )
+                        }
                     }
 
                     Row(Modifier.padding(top = 16.dp).align(Alignment.End)) {

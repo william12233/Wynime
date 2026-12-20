@@ -582,6 +582,11 @@ private fun WynimeAppContentImpl(
                 SourceDetailsPage(
                     viewModel = vm,
                     onNavigateBack = { wynimeNavigator.popBackStack(route, inclusive = true) },
+                    onNavigateHome = {
+                        backStack.filterIsInstance<NavRoutes.MatureMain>().firstOrNull()?.let {
+                            wynimeNavigator.popBackStack(it, inclusive = false)
+                        }
+                    },
                     onClickEpisode = { channel, episode ->
                         wynimeNavigator.navigateMaturePlayer(
                             NavRoutes.MaturePlayer(
@@ -592,6 +597,20 @@ private fun WynimeAppContentImpl(
                                 title = route.title,
                                 episodeTitle = episode.name,
                                 coverUrl = route.coverUrl,
+                            ),
+                        )
+                    },
+                    onClickDownloadedEpisode = { item ->
+                        wynimeNavigator.navigateMaturePlayer(
+                            NavRoutes.MaturePlayer(
+                                pluginId = item.card.ref.pluginId,
+                                subjectId = item.card.ref.subjectId,
+                                channelId = item.channel,
+                                episodeId = item.episode,
+                                title = item.card.title,
+                                episodeTitle = item.name,
+                                coverUrl = item.card.coverUrl,
+                                downloadOnly = true,
                             ),
                         )
                     },

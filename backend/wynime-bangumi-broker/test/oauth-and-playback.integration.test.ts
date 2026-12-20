@@ -732,6 +732,26 @@ describe("Wynime collection Durable Object", () => {
     expect(upstream).toHaveBeenCalledTimes(1);
   });
 
+  it("reaches newer writes even when a full batch of removals still needs confirmation", async () => {
+    const storage = new MemoryStorage();
+    const store = new CollectionStore({ storage } as any);
+    const sync = async (changes: object[]) => {
+      const response = await store.fetch(new Request("https://store.test/rpc", {
+        method: "POST",
+        body: JSON.stringify({ op: "sync", request: { mode: "reconcile", deviceId: "phone", cursor: 0, changes } }),
+      }));
+      const body = await response.json() as { result: { pendingChanges: { subjectId: number }[] } };
+      return body.result.pendingChanges.map(row => row.subjectId);
+    };
+    const changes = Array.from({ length: 21 }, (_, i) => ({
+      kind: "subject", subjectId: i + 1, deviceId: "phone", mutationId: "change-" + i, modifiedAt: i + 1,
+      changedFields: ["collectionType"], collectionType: i === 20 ? "DONE" : "NOT_COLLECTED",
+    }));
+    expect(await sync(changes)).toHaveLength(20);
+    expect(await sync([])).toEqual([21]);
+    expect(await sync([])).toContain(1);
+  });
+
   it("bounds a device clock that is far in the future", async () => {
     const { marker } = createMarker();
     const env = createWorkerEnv(marker);

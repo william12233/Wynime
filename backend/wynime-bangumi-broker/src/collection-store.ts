@@ -271,7 +271,16 @@ export class CollectionStore {
   }
 
   private async readPendingBatch(storage: DurableObjectTransaction): Promise<CollectionSyncMutation[]> {
-    const index = await storage.list<string>({ prefix: PENDING_ORDER_PREFIX, limit: MAX_UPSTREAM_BATCH });
+    // A page of unconfirmed removals must not starve later writes.
+    const resume = await storage.get<string>("pending-resume");
+    const options = { prefix: PENDING_ORDER_PREFIX, limit: MAX_UPSTREAM_BATCH };
+    let index = await storage.list<string>({ ...options, startAfter: resume });
+    if (resume && !index.size) index = await storage.list<string>(options);
+    if (index.size === MAX_UPSTREAM_BATCH) {
+      await storage.put("pending-resume", [...index.keys()].pop()!);
+    } else if (resume) {
+      await storage.delete("pending-resume");
+    }
     const keys = [...index.values()].map((id) => PENDING_PREFIX + id);
     const pending = await getBatch<CollectionSyncMutation>(storage, keys);
     return keys.flatMap((key) => {

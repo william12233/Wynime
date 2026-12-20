@@ -1,4 +1,4 @@
-pluginApiVersion=3
+pluginApiVersion=4
 format=javap-public-signatures-v1
 
 [com.wynime.source.plugin.api.ResolvedMedia]

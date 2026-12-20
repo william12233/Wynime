@@ -8,17 +8,17 @@ plugins {
 }
 
 val desktopApiClasses = layout.buildDirectory.dir("classes/kotlin/desktop/main")
-val publicAbiSnapshot = layout.projectDirectory.file("abi/public-api-v3.txt").asFile
-val apiVersionSource = rootProject.file(
-    "app/shared/app-data/src/commonMain/kotlin/domain/sourceplugin/SourcePluginRepositoryModels.kt",
+val publicAbiSnapshot = layout.projectDirectory.file("abi/public-api-v4.txt").asFile
+val apiVersionSource = file(
+    "src/commonMain/kotlin/com/wynime/source/plugin/api/SourcePlugin.kt",
 )
 
-fun sourcePluginApiVersion(): Int = Regex("SOURCE_PLUGIN_API_VERSION\\s*=\\s*(\\d+)")
+fun sourcePluginApiVersion(): Int = Regex("const val CURRENT_VERSION: Int\\s*=\\s*(\\d+)")
     .find(apiVersionSource.readText())
     ?.groupValues
     ?.get(1)
     ?.toInt()
-    ?: error("SOURCE_PLUGIN_API_VERSION was not found in ${apiVersionSource.absolutePath}")
+    ?: error("CURRENT_VERSION was not found in ${apiVersionSource.absolutePath}")
 
 fun javapOutput(classpath: File, className: String): String {
     val javap = sequenceOf(
@@ -66,6 +66,8 @@ fun publicAbiSnapshotText(): String {
 val writePublicAbiSnapshot = tasks.register("writePublicAbiSnapshot") {
     notCompatibleWithConfigurationCache("The ABI snapshot invokes javap during task execution.")
     dependsOn(tasks.named("compileKotlinDesktop"))
+    inputs.file(apiVersionSource)
+    inputs.dir(desktopApiClasses)
     outputs.file(publicAbiSnapshot)
     doLast {
         publicAbiSnapshot.parentFile.mkdirs()
@@ -75,7 +77,10 @@ val writePublicAbiSnapshot = tasks.register("writePublicAbiSnapshot") {
 }
 
 val verifyPublicAbiSnapshot = tasks.register("verifyPublicAbiSnapshot") {
+    mustRunAfter(writePublicAbiSnapshot)
     dependsOn(tasks.named("compileKotlinDesktop"))
+    inputs.file(apiVersionSource)
+    inputs.dir(desktopApiClasses)
     inputs.file(publicAbiSnapshot)
     notCompatibleWithConfigurationCache(
         "The ABI verifier invokes javap against the compiled class directory during task execution.",
@@ -92,7 +97,7 @@ val verifyPublicAbiSnapshot = tasks.register("verifyPublicAbiSnapshot") {
                 .find(expected)?.groupValues?.get(1)?.toIntOrNull()
             val currentVersion = sourcePluginApiVersion()
             val action = if (snapshotVersion == currentVersion) {
-                "bump SOURCE_PLUGIN_API_VERSION before accepting a breaking public ABI change"
+                "bump CURRENT_VERSION before accepting a breaking public ABI change"
             } else {
                 "regenerate and review public-api-v${currentVersion}.txt"
             }

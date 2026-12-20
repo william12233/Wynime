@@ -318,6 +318,42 @@ describe("google account", () => {
 });
 
 describe("Bangumi binding", () => {
+  it("reports staging identity and advertises only the configured preview app", async () => {
+    const { env } = createEnv();
+    env.WYNIME_ENVIRONMENT = "staging";
+    const health = await request(env, "/healthz");
+    await expect(health.json()).resolves.toMatchObject({ ok: true, environment: "staging" });
+
+    const unconfigured = await request(env, "/.well-known/assetlinks.json");
+    await expect(unconfigured.json()).resolves.toEqual([]);
+
+    env.ANDROID_APP_PACKAGES = "com.wynime.app.debug2";
+    env.ANDROID_APP_SHA256_CERT_FINGERPRINTS = "test-preview-certificate";
+    const configured = await request(env, "/.well-known/assetlinks.json");
+    await expect(configured.json()).resolves.toEqual([{
+      relation: ["delegate_permission/common.handle_all_urls"],
+      target: {
+        namespace: "android_app",
+        package_name: "com.wynime.app.debug2",
+        sha256_cert_fingerprints: ["test-preview-certificate"],
+      },
+    }]);
+  });
+
+  it("does not fall back to the production app link on staging", async () => {
+    const { env } = createEnv();
+    env.WYNIME_ENVIRONMENT = "staging";
+    delete env.APP_LINK_REDIRECT_URI;
+    const session = await login(env, "staging@example.com");
+    const start = await request(
+      env,
+      "/api/v1/account/bangumi/link/start",
+      post({ state: "staging-state-1234567890" }, session.accessToken),
+    );
+    expect(start.status).toBe(503);
+    await expect(start.json()).resolves.toEqual({ error: "app_link_not_configured" });
+  });
+
   it("links Bangumi, adopts legacy sync keys, and unlinks", async () => {
     const { env, markerStorage } = createEnv();
     const session = await login(env, "link@example.com");

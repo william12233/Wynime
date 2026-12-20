@@ -67,7 +67,12 @@ async function route(request: Request, env: Env): Promise<Response> {
     return assetLinks(env);
   }
   if (url.pathname === "/healthz" && request.method === "GET") {
-    return json({ ok: true, serverTimeMillis: Date.now(), apiVersion: COLLECTION_SYNC_API_VERSION });
+    return json({
+      ok: true,
+      serverTimeMillis: Date.now(),
+      apiVersion: COLLECTION_SYNC_API_VERSION,
+      ...(env.WYNIME_ENVIRONMENT === "staging" ? { environment: "staging" } : {}),
+    });
   }
   if (url.pathname === "/app/oauth-complete" && request.method === "GET") {
     return oauthAppLinkFallback(url, env);
@@ -1200,7 +1205,11 @@ function validatePlaybackChange(value: unknown): PlaybackChange {
 }
 
 function selectAppRedirectUri(requested: string | null, env: Env): string {
-  const appLink = env.APP_LINK_REDIRECT_URI || DEFAULT_APP_LINK_REDIRECT_URI;
+  const configuredAppLink = env.APP_LINK_REDIRECT_URI?.trim();
+  if (!configuredAppLink && env.WYNIME_ENVIRONMENT === "staging") {
+    throw new HttpError(503, "app_link_not_configured");
+  }
+  const appLink = configuredAppLink || DEFAULT_APP_LINK_REDIRECT_URI;
   const customScheme = env.CUSTOM_SCHEME_REDIRECT_URI || DEFAULT_CUSTOM_SCHEME_REDIRECT_URI;
   const candidate = requested || appLink;
   if (candidate !== appLink && candidate !== customScheme) {
@@ -1284,7 +1293,7 @@ function escapeHtml(value: string): string {
 }
 
 async function assetLinks(env: Env): Promise<Response> {
-  const statements = [
+  const statements = env.WYNIME_ENVIRONMENT === "staging" ? [] : [
     {
       relation: ["delegate_permission/common.handle_all_urls"],
       target: {

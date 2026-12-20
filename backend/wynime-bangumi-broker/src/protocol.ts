@@ -1,4 +1,5 @@
 export interface Env {
+  WYNIME_ENVIRONMENT?: "staging";
   REPLAY_MARKERS: DurableObjectNamespace;
   COLLECTION_STORES: DurableObjectNamespace;
   BANGUMI_CLIENT_ID: string;

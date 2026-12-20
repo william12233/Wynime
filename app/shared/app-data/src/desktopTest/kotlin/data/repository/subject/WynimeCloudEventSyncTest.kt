@@ -1,5 +1,12 @@
 package com.wynime.app.data.repository.subject
 
+import com.wynime.app.data.models.subject.RatingInfo
+import com.wynime.app.data.models.subject.SelfRatingInfo
+import com.wynime.app.data.models.subject.SubjectCollectionStats
+import com.wynime.app.data.persistent.database.dao.SubjectCollectionEntity
+import com.wynime.datasources.api.PackedDate
+import com.wynime.datasources.api.topic.UnifiedCollectionType
+import com.wynime.cloud.models.CollectionSyncRequest
 import androidx.datastore.preferences.core.emptyPreferences
 import com.wynime.app.data.network.WynimeCloudClient
 import com.wynime.app.data.network.WynimePlaybackSyncRequest
@@ -171,6 +178,86 @@ class WynimeCloudEventSyncTest {
             runCurrent()
             assertEquals(3, requests)
         } finally {
+            client.close()
+        }
+    }
+
+    private fun subject(
+        subjectId: Int,
+        lastFetched: Long,
+        type: UnifiedCollectionType = UnifiedCollectionType.DOING,
+        score: Int = 0,
+    ) = SubjectCollectionEntity(
+        subjectId = subjectId,
+        name = "subject-$subjectId",
+        nameCn = "条目 $subjectId",
+        summary = "",
+        nsfw = false,
+        imageLarge = "",
+        totalEpisodes = 12,
+        airDate = PackedDate.Invalid,
+        aliases = emptyList(),
+        aliasesFetched = true,
+        tags = emptyList(),
+        collectionStats = SubjectCollectionStats.Zero,
+        ratingInfo = RatingInfo.Empty,
+        completeDate = PackedDate.Invalid,
+        selfRatingInfo = SelfRatingInfo(score = score, comment = null, tags = emptyList(), isPrivate = false),
+        collectionType = type,
+        recurrence = null,
+        lastUpdated = subjectId.toLong(),
+        lastFetched = lastFetched,
+        cachedStaffUpdated = 0,
+        cachedCharactersUpdated = 0,
+    )
+
+    @Test
+    fun `foreground seeds local favorites only once and respects cloud removals`() = runTest {
+        tokens.setAccountSave(TokenSave.AccountSave(
+            accountId = "one", accessToken = "account-access", accessExpiresAtMillis = Long.MAX_VALUE,
+            refreshToken = "refresh", refreshExpiresAtMillis = Long.MAX_VALUE, deviceId = "phone",
+        ))
+        val requests = mutableListOf<CollectionSyncRequest>()
+        val client = mockCloud { request ->
+            when (request.url.encodedPath) {
+                "/healthz" -> respondJson("""{"ok":true,"apiVersion":1,"serverTimeMillis":100}""")
+                "/api/v1/collections/sync" -> {
+                    val body = Json.decodeFromString<CollectionSyncRequest>((request.body as TextContent).text)
+                    requests.add(body)
+                    val accepted = body.changes.joinToString { """{"mutationId":"${it.mutationId}","revision":2,"changed":true}""" }
+                    val records = if (body.fullSnapshot == true) {
+                        """[{"kind":"subject","subjectId":11,"deleted":true,"fieldModifiedAt":{"collectionType":100},"revision":1}]"""
+                    } else "[]"
+                    respondJson("""{"cursor":2,"records":$records,"accepted":[$accepted],"pendingCount":0,"upstreamStatus":"not_requested"}""")
+                }
+                else -> error("Unexpected URL ${request.url}")
+            }
+        }
+        val database = createTestWynimeDatabase(StandardTestDispatcher(testScheduler))
+        try {
+            database.subjectCollection().upsert(listOf(subject(10, 1), subject(11, 1)))
+            val store = MemoryDataStore(BangumiCollectionSyncState())
+            val syncer = BangumiCollectionSyncer(
+                pendingStore = store,
+                cloudClient = WynimeCloudClient(client.asScopedHttpClient()),
+                tokenRepository = tokens,
+                subjectCollectionDao = database.subjectCollection(),
+                episodeCollectionDao = database.episodeCollection(),
+                deviceIdProvider = { "phone" },
+                scope = backgroundScope,
+                sessionStateProvider = session,
+            ).also { it.start() }
+            repeat(2) {
+                syncer.setForeground(true)
+                advanceTimeBy(5000)
+                syncer.setForeground(false)
+                runCurrent()
+            }
+            assertEquals(1, requests.count { it.fullSnapshot == true })
+            assertEquals(listOf(10), requests.flatMap { it.changes }.map { it.subjectId })
+            assertEquals(true, store.data.first().bootstrapCompleted)
+        } finally {
+            database.close()
             client.close()
         }
     }

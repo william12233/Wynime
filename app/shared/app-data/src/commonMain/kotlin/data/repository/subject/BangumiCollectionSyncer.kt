@@ -315,7 +315,7 @@ class BangumiCollectionSyncer(
             val token = syncToken()?.takeIf(String::isNotBlank) ?: return
             syncMutex.withLock {
                 if (pendingOnly && pendingStore.data.first().changes.isEmpty()) return@withLock
-                syncOnce(token, bootstrap = false, reconcile = true)
+                syncOnce(token, bootstrap = !pendingOnly && tokenRepository.accountSave.first() != null, reconcile = true)
             }
         } catch (e: CancellationException) {
             throw e
@@ -338,7 +338,15 @@ class BangumiCollectionSyncer(
         var appliedRecordCount = response.records.size
 
         if (bootstrap && !bootstrapped) {
-            val localChanges = localSnapshotChanges()
+            // Only seed local-only rows. Replaying the cloud snapshot with fresh
+            // timestamps could restore deletions or overwrite another device.
+            val known = response.records.mapTo(hashSetOf()) { it.subjectId to it.episodeId }
+            val removed = response.records.filter { it.deleted && it.episodeId == null }.mapTo(hashSetOf()) { it.subjectId }
+            pendingStore.data.first().changes.mapTo(known) { it.subjectId to it.episodeId }
+            val localChanges = localSnapshotChanges().filterNot {
+                it.subjectId in removed || (it.subjectId to it.episodeId) in known
+            }
+            check(tokenRepository.currentSyncToken() == token) { "Cloud session changed during collection bootstrap" }
             if (localChanges.isNotEmpty()) {
                 mergePendingChanges(localChanges, scheduleSync = false)
                 response = sendAndApply(token, fullSnapshot = false, reconcile = false)

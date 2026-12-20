@@ -356,9 +356,71 @@ async function syncPlayback(request: Request, env: Env): Promise<Response> {
   );
 }
 
+async function adoptLegacy(env: Env, target: string, source: string): Promise<boolean> {
+  const checkpoint = "legacy:" + source;
+  let after = await collectionRpc<string>(env, target, { op: "checkpoint", checkpoint });
+  for (let page = 0; after !== "done" && page < 5; page++) {
+    const batch = await collectionRpc<{ records: StoredRecord[]; next?: string }>(
+      env, source, { op: "exportPage", after: after || undefined });
+    after = batch.next ?? "done";
+    await collectionRpc(env, target, { op: "importPage", records: batch.records, checkpoint, next: after });
+  }
+  return after === "done";
+}
+
+async function importBangumi(env: Env, target: string, grant: BangumiGrant): Promise<boolean> {
+  if (!await adoptLegacy(env, target, grant.userKey)) return false;
+  const checkpoint = "initial:" + grant.userKey;
+  let next = await collectionRpc<string>(env, target, { op: "checkpoint", checkpoint });
+  const base = env.BANGUMI_API_BASE_URL || DEFAULT_API_BASE_URL;
+  const types = ["", "WISH", "DONE", "DOING", "ON_HOLD", "DROPPED"];
+  const id = grant.userKey.slice("bangumi:".length);
+  if (!/^\d+$/.test(id)) throw new Error("invalid_bangumi_id");
+  for (let page = 0; next !== "done" && page < 4; page++) {
+    const offset = Number(next);
+    const response = await fetchWithTimeout(
+      base + "/v0/users/" + id + "/collections?subject_type=2&limit=50&offset=" + offset,
+      { headers: { authorization: "Bearer " + grant.accessToken, "user-agent": "Wynime/1.0" } },
+    );
+    const result = await response.json() as { total: number; data: Record<string, unknown>[] };
+    if (!Array.isArray(result.data) || !isSafeNonNegativeInteger(result.total) ||
+        (!result.data.length && offset < result.total)) throw new Error("invalid_collection_page");
+    const records: StoredRecord[] = result.data.map(row => {
+      if (!isSafePositiveInteger(row.subject_id) || !isSafePositiveInteger(row.type) || !types[row.type]) {
+        throw new Error("invalid_collection_row");
+      }
+      const fields: StoredRecord["fields"] = {};
+      const values = {
+        collectionType: types[row.type], rate: row.rate, tags: row.tags, comment: row.comment,
+        private: row.private, episodeStatus: row.ep_status, volumeStatus: row.vol_status,
+      };
+      for (const [name, value] of Object.entries(values)) {
+        if (value == null) continue;
+        fields[name] = { value, modifiedAt: 0, serverReceivedAt: 0, deviceId: "bangumi",
+          mutationId: "import:" + row.subject_id };
+      }
+      return { kind: "subject", subjectId: row.subject_id, fields, revision: 0 };
+    });
+    const end = offset + records.length;
+    next = end >= result.total ? "done" : String(end);
+    await collectionRpc(env, target, { op: "importPage", records, checkpoint, next });
+  }
+  return next === "done";
+}
+
 async function syncCollections(request: Request, env: Env): Promise<Response> {
   const session = await authenticateSession(request, env);
   const body = validateCollectionSyncRequest(await readJson<unknown>(request));
+  let importReady = true;
+  let linkedGrant: BangumiGrant | undefined;
+  if (body.mode === "reconcile" && session.userKey.startsWith("account:") && session.linked) {
+    try {
+      linkedGrant = await activeGrant(env, session.userKey.slice(8), session.payloadCiphertext);
+      importReady = await importBangumi(env, session.userKey, linkedGrant);
+    } catch {
+      importReady = false;
+    }
+  }
   const stored = await collectionRpc<CollectionStoreSyncResponse>(env, session.userKey, {
     op: "sync",
     request: body,
@@ -366,13 +428,16 @@ async function syncCollections(request: Request, env: Env): Promise<Response> {
   if (body.mode !== "reconcile") {
     return json(publicCollectionSyncResponse(stored));
   }
+  if (!importReady) {
+    return json(publicCollectionSyncResponse({ ...stored, upstreamStatus: "unavailable" }));
+  }
   if (stored.pendingChanges.length === 0) {
     return json(publicCollectionSyncResponse({ ...stored, upstreamStatus: "synced" }));
   }
 
   let grant: BangumiGrant;
   try {
-    grant = await decryptJson<BangumiGrant>(session.payloadCiphertext, env.SESSION_ENCRYPTION_KEY);
+    grant = linkedGrant ?? await decryptJson<BangumiGrant>(session.payloadCiphertext, env.SESSION_ENCRYPTION_KEY);
   } catch {
     return json(publicCollectionSyncResponse({
       ...stored,
@@ -826,20 +891,13 @@ async function completeBangumiLink(request: Request, env: Env): Promise<Response
     now: Date.now(),
   });
   if (!result.ok) throw new HttpError(409, result.error);
-  const target = "account:" + account.accountId;
-  const checkpoint = "legacy:" + payload.grant.userKey;
-  let after = await collectionRpc<string>(env, target, { op: "checkpoint", checkpoint });
-  for (let page = 0; after !== "done" && page < 12; page++) {
-    const batch = await collectionRpc<{ records: StoredRecord[]; next?: string }>(
-      env, payload.grant.userKey, { op: "exportPage", after: after || undefined });
-    after = batch.next ?? "done";
-    await collectionRpc(env, target, { op: "importPage", records: batch.records, checkpoint, next: after });
-  }
+  const adopted = await adoptLegacy(env, "account:" + account.accountId, payload.grant.userKey)
+    .catch(() => false);
   return json({
     ok: true,
     bangumiLinked: true,
     bangumiUserKey: payload.grant.userKey,
-    legacyDataAdopted: after === "done",
+    legacyDataAdopted: adopted,
   });
 }
 
@@ -865,16 +923,13 @@ async function getBangumiLinkStatus(request: Request, env: Env): Promise<Respons
 async function getBangumiAccessToken(request: Request, env: Env): Promise<Response> {
   const { account } = await authenticateAccount(request, env);
   if (!account.bangumi) throw new HttpError(409, "bangumi_not_linked");
-  const grant = await decryptJson<BangumiGrant>(
-    account.bangumi.payloadCiphertext,
-    env.SESSION_ENCRYPTION_KEY,
-  );
-  if (grant.expiresAt > Date.now() + 60_000) {
-    return json({
-      bangumiAccessToken: grant.accessToken,
-      expiresAtMillis: grant.expiresAt,
-    });
-  }
+  const grant = await activeGrant(env, account.accountId, account.bangumi.payloadCiphertext);
+  return json({ bangumiAccessToken: grant.accessToken, expiresAtMillis: grant.expiresAt });
+}
+
+async function activeGrant(env: Env, accountId: string, ciphertext: string): Promise<BangumiGrant> {
+  const grant = await decryptJson<BangumiGrant>(ciphertext, env.SESSION_ENCRYPTION_KEY);
+  if (grant.expiresAt > Date.now() + 60_000) return grant;
   let token: { accessToken: string; refreshToken: string; expiresAt: number };
   try {
     requireOAuthSecrets(env);
@@ -891,15 +946,12 @@ async function getBangumiAccessToken(request: Request, env: Env): Promise<Respon
     refreshToken: token.refreshToken || grant.refreshToken,
     expiresAt: token.expiresAt,
   };
-  await rpc(env, {
-    op: "updateBangumiGrant",
-    accountId: account.accountId,
+  const updated = await rpc<{ ok: boolean }>(env, {
+    op: "updateBangumiGrant", accountId, previous: ciphertext,
     payloadCiphertext: await encryptJson(nextGrant, env.SESSION_ENCRYPTION_KEY),
   });
-  return json({
-    bangumiAccessToken: nextGrant.accessToken,
-    expiresAtMillis: nextGrant.expiresAt,
-  });
+  if (!updated.ok) throw new HttpError(409, "bangumi_link_changed");
+  return nextGrant;
 }
 
 async function issueAccountTokens(
@@ -1071,6 +1123,7 @@ async function authenticateSession(request: Request, env: Env): Promise<SessionR
     return {
       userKey: "account:" + account.accountId,
       expiresAt: payload.expiresAt,
+      linked: true,
       payloadCiphertext: account.bangumi.payloadCiphertext,
     };
   }

@@ -76,6 +76,7 @@ export interface OAuthTicketRecord {
 }
 
 export interface SessionRecord {
+  linked?: boolean;
   userKey: string;
   expiresAt: number;
   payloadCiphertext: string;

@@ -359,7 +359,12 @@ describe("Bangumi binding", () => {
   });
 
   it.each(["owner", "other", "login"])("checks link ticket recipient and purpose (%s)", async (recipient) => {
-    const { env, markerStorage } = createEnv();
+    const { env, markerStorage, collectionStorages } = createEnv();
+    const legacy = new MemoryStorage();
+    collectionStorages.set("bangumi:42", legacy);
+    await legacy.put("record:subject:3", { kind: "subject", subjectId: 3, revision: 1,
+      fields: { collectionType: { value: "WISH", modifiedAt: 1, mutationId: "legacy" } } });
+    let pulls = 0;
     const session = await login(env, "link@example.com");
     const desktop = await login(env, "link@example.com", "desktop");
     const collections = async (token: string, changes: object[] = [], mode = "fast") => {
@@ -376,6 +381,13 @@ describe("Bangumi binding", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
+        if (url.includes("/v0/users/42/collections?")) {
+          if (++pulls === 1) return new Response(null, { status: 503 });
+          return Response.json({ total: 2, data: [
+            { subject_id: 1, type: 1 }, { subject_id: 4, type: 3 },
+          ] });
+        }
+        if (url.includes("/v0/users/-/collections/")) return new Response(null, { status: 204 });
         if (url.endsWith("/access_token")) {
           return new Response(
             JSON.stringify({
@@ -470,7 +482,16 @@ describe("Bangumi binding", () => {
     ).toBe(true);
 
     const linked = await collections(desktop.accessToken, [{ ...change, subjectId: 2, mutationId: "during" }]);
-    expect(linked.records.map((r: any) => r.subjectId)).toEqual([1, 2]);
+    expect(linked.records.map((r: any) => r.subjectId).sort()).toEqual([1, 2, 3]);
+    const failed = await collections(desktop.accessToken, [], "reconcile");
+    expect(failed).toMatchObject({ pendingCount: 2, upstreamStatus: "unavailable" });
+    const imported = await collections(desktop.accessToken, [], "reconcile");
+    expect(imported).toMatchObject({ pendingCount: 0, upstreamStatus: "synced" });
+    expect(imported.records).toHaveLength(4);
+    expect(imported.records).toContainEqual(expect.objectContaining({ subjectId: 1, collectionType: "DONE" }));
+    expect(imported.records).toContainEqual(expect.objectContaining({ subjectId: 4, collectionType: "DOING" }));
+    await collections(desktop.accessToken, [], "reconcile");
+    expect(pulls).toBe(2);
     const unlink = await request(
       env,
       "/api/v1/account/bangumi/unlink",
@@ -478,9 +499,11 @@ describe("Bangumi binding", () => {
     );
     expect(unlink.status).toBe(200);
     const retained = await collections(session.accessToken, [change], "reconcile");
-    expect(retained.records).toEqual(linked.records);
-    expect(retained.pendingCount).toBe(2);
-    expect(retained.upstreamStatus).toBe("unavailable");
+    expect(retained.records).toEqual(imported.records);
+    expect(retained.pendingCount).toBe(0);
+    const offline = await collections(session.accessToken, [{ ...change, subjectId: 5, mutationId: "unlinked" }], "reconcile");
+    expect(offline.pendingCount).toBe(1);
+    expect(offline.upstreamStatus).toBe("unavailable");
     const playback = await request(env, "/api/v1/playback/sync",
       post({ deviceId: "desktop", cursor: 0, changes: [] }, desktop.accessToken));
     await expect(playback.json()).resolves.toMatchObject({ serverChanges: [{ positionMs: 1000 }] });

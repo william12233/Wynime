@@ -46,7 +46,7 @@ export type AccountCommand =
       payloadCiphertext: string;
       now: number;
     }
-  | { op: "updateBangumiGrant"; accountId: string; payloadCiphertext: string }
+  | { op: "updateBangumiGrant"; previous: string; accountId: string; payloadCiphertext: string }
   | { op: "unlinkBangumi"; accountId: string }
   | { op: "deleteAccount"; accountId: string; googleSubHash: string };
 
@@ -79,7 +79,7 @@ export async function executeAccountCommand(
     case "linkBangumi":
       return linkBangumi(storage, command);
     case "updateBangumiGrant":
-      return updateBangumiGrant(storage, command.accountId, command.payloadCiphertext);
+      return updateBangumiGrant(storage, command.accountId, command.payloadCiphertext, command.previous);
     case "unlinkBangumi":
       return unlinkBangumi(storage, command.accountId);
     case "deleteAccount":
@@ -280,10 +280,11 @@ async function updateBangumiGrant(
   storage: DurableObjectStorage,
   accountId: string,
   payloadCiphertext: string,
+  previous: string,
 ) {
   return storage.transaction(async (tx) => {
     const account = await tx.get<AccountRecord>(accountKey(accountId));
-    if (!account?.bangumi) return { ok: false as const, error: "bangumi_not_linked" as const };
+    if (!account?.bangumi || account.bangumi.payloadCiphertext !== previous) return { ok: false as const, error: "bangumi_not_linked" as const };
     const next: AccountRecord = {
       ...account,
       bangumi: { ...account.bangumi, payloadCiphertext },

@@ -48,6 +48,41 @@ class WynimeCloudEventSyncTest {
     }
 
     @Test
+    fun `Wynime playback survives Bangumi expiry and never falls back after logout`() = runTest {
+        tokens.setAccountSave(
+            TokenSave.AccountSave(
+                accountId = "one",
+                accessToken = "account-access",
+                accessExpiresAtMillis = Long.MAX_VALUE,
+                refreshToken = "account-refresh",
+                refreshExpiresAtMillis = Long.MAX_VALUE,
+                deviceId = "phone",
+            ),
+        )
+        session.stateFlow.value = SessionState.Valid(bangumiConnected = false)
+        var calls = 0
+        val client = mockCloud { request ->
+            calls++
+            assertEquals("Bearer account-access", request.headers[HttpHeaders.Authorization])
+            respondJson("""{"cursor":1,"serverChanges":[]}""")
+        }
+        try {
+            val (syncer, history) = playbackDevice(WynimeCloudClient(client.asScopedHttpClient()))
+            syncer.syncOnce()
+            assertEquals(1L, history.lastSyncAtMillisFlow.first())
+            tokens.clear()
+            assertEquals("account-access", tokens.currentSyncToken())
+            tokens.setRefreshToken("old-session")
+            tokens.setAccountSave(null)
+            assertEquals(null, tokens.currentSyncToken())
+            syncer.syncOnce()
+            assertEquals(1, calls)
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test
     fun `computer uploads a change and an idle phone pulls it upon activation`() = runTest {
         var requests = 0
         var revision = 0

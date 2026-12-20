@@ -235,7 +235,7 @@ private fun KoinApplication.otherModules(
             ),
         )
     }
-    single { CollectionRemovalService(get(), get()) }
+    single { CollectionRemovalService(get(), get(), get()) }
     single<SetSubjectCollectionTypeOrDeleteUseCase> { SetSubjectCollectionTypeOrDeleteUseCaseImpl(get()) }
     single<BangumiApiProvider> {
         BangumiApiProvider(
@@ -281,6 +281,7 @@ private fun KoinApplication.otherModules(
     }
     single(createdAtStart = true) {
         PlaybackHistorySyncer(
+            accounts = get(),
             repository = get(),
             cloudClient = get(),
             tokenRepository = get(),
@@ -291,6 +292,8 @@ private fun KoinApplication.otherModules(
     }
     single(createdAtStart = true) {
         BangumiCollectionSyncer(
+            metadata = get(),
+            accounts = get(),
             pendingStore = getContext().dataStores.bangumiCollectionSyncStore,
             cloudClient = get(),
             tokenRepository = get(),

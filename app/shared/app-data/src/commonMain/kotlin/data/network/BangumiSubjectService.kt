@@ -216,6 +216,11 @@ class BangumiSubjectService(
         }
     }
 
+    override suspend fun getCloudSubjectMetadata(subjectId: Int): SubjectCollectionDto = withContext(ioDispatcher) {
+        val subject = bangumiApi.request(useAccessToken = false) { getSubjectById(subjectId) }
+        subject.toWynimeSubjectCollection(null, loadEpisodes(subjectId, publicOnly = true), emptyMap())
+    }
+
     override suspend fun getSubjectCollection(subjectId: Int): SubjectCollectionDto? =
         withContext(ioDispatcher) {
             buildSubjectCollection(subjectId, username = bangumiApi.currentUsername())
@@ -462,6 +467,7 @@ class BangumiSubjectService(
     private suspend fun loadEpisodes(
         subjectId: Int,
         throttle: BangumiSyncRequestThrottle? = null,
+        publicOnly: Boolean = false,
     ): List<BangumiEpisode> {
         val result = ArrayList<BangumiEpisode>()
         val seenEpisodeIds = HashSet<Int>()
@@ -469,7 +475,7 @@ class BangumiSubjectService(
         val limit = 100
         while (true) {
             val page = throttled(throttle) {
-                bangumiApi.request {
+                bangumiApi.request(useAccessToken = !publicOnly) {
                     getEpisodes(subjectId = subjectId, limit = limit, offset = offset)
                 }
             }

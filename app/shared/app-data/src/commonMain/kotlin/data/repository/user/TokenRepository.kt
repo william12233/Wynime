@@ -73,10 +73,20 @@ class TokenRepository(
         }
     }
 
+    val syncIdentity = dataStore.data.map { save ->
+        save.account?.let { "account:" + it.accountId + ":" + it.bangumiLinked }
+            ?: save.refreshToken?.takeUnless { save.usesWynimeAccount }
+    }
+
+    suspend fun currentSyncToken(): String? {
+        val save = dataStore.data.first()
+        return save.account?.accessToken ?: save.refreshToken?.takeUnless { save.usesWynimeAccount }
+    }
+
     val accountSave: Flow<TokenSave.AccountSave?> = dataStore.data.map { it.account }
 
     suspend fun setAccountSave(account: TokenSave.AccountSave?) {
-        dataStore.updateData { it.copy(account = account) }
+        dataStore.updateData { it.copy(account = account, usesWynimeAccount = it.usesWynimeAccount || it.account != null || account != null) }
     }
 
     suspend fun updateAccountSave(transform: (TokenSave.AccountSave) -> TokenSave.AccountSave) {
@@ -100,6 +110,7 @@ data class TokenSave internal constructor(
     val refreshToken: String? = null,
     val accessTokens: AccessTokens? = null,
     val account: AccountSave? = null,
+    val usesWynimeAccount: Boolean = false,
 ) {
     @Serializable
     data class AccountSave(

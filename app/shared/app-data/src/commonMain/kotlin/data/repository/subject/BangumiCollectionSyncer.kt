@@ -1,6 +1,7 @@
 package com.wynime.app.data.repository.subject
 
 import androidx.datastore.core.DataStore
+import com.wynime.app.data.network.SubjectService
 import com.wynime.app.data.network.WynimeCloudClient
 import com.wynime.app.data.persistent.database.dao.EpisodeCollectionDao
 import com.wynime.app.data.persistent.database.dao.SubjectCollectionDao
@@ -10,6 +11,7 @@ import com.wynime.app.data.repository.episode.EpisodeCollectionPendingChanges
 import com.wynime.app.data.repository.episode.EpisodeCollectionSyncEnqueuer
 import com.wynime.app.data.repository.player.LeadingTrailingSyncGate
 import com.wynime.app.data.repository.user.TokenRepository
+import com.wynime.app.domain.session.AccountSessionManager
 import com.wynime.app.domain.session.SessionEvent
 import com.wynime.app.domain.session.SessionStateProvider
 import com.wynime.cloud.models.CollectionSyncMutation
@@ -68,6 +70,7 @@ data class BangumiCollectionSyncState(
     val changes: List<BangumiCollectionPendingChange> = emptyList(),
     val fieldModifiedAt: Map<String, Long> = emptyMap(),
     val bootstrapCompleted: Boolean = false,
+    val deferredRecords: List<CollectionSyncRecord> = emptyList(),
     val quarantinedChanges: List<BangumiCollectionPendingChange> = emptyList(),
 )
 
@@ -123,10 +126,15 @@ class BangumiCollectionSyncer(
     private val scope: CoroutineScope,
     private val sessionStateProvider: SessionStateProvider,
     private val legacyEpisodePendingStore: DataStore<EpisodeCollectionPendingChanges>? = null,
+    private val metadata: SubjectService? = null,
+    private val accounts: AccountSessionManager? = null,
     private val accountKeyProvider: suspend () -> String? = { null },
 ) : BangumiCollectionSyncEnqueuer,
     EpisodeCollectionSyncEnqueuer,
     BangumiCollectionSyncCoordinator {
+
+    private suspend fun syncToken(): String? =
+        if (accounts != null) accounts.syncToken() else tokenRepository.currentSyncToken()
 
     private val syncMutex = Mutex()
     private val foreground = MutableStateFlow(false)
@@ -143,10 +151,10 @@ class BangumiCollectionSyncer(
             migrateLegacyEpisodeChanges()
         }
         sessionJob = scope.launch(CoroutineName("BangumiCollectionSyncer.session")) {
-            combine(foreground, tokenRepository.refreshToken) { active, token ->
-                active && !token.isNullOrBlank()
+            combine(foreground, tokenRepository.syncIdentity) { active, identity ->
+                identity?.takeIf { active && it.isNotBlank() }
             }.distinctUntilChanged().collect { shouldPull ->
-                if (shouldPull) requestSync()
+                if (shouldPull != null) requestSync()
             }
         }
         scope.launch(CoroutineName("BangumiCollectionSyncer.login")) {
@@ -208,7 +216,7 @@ class BangumiCollectionSyncer(
     }
 
     override suspend fun syncNow(reconcile: Boolean): BangumiCollectionSyncResult {
-        val token = tokenRepository.refreshToken.first()?.takeIf(String::isNotBlank)
+        val token = syncToken()?.takeIf(String::isNotBlank)
             ?: return pendingStore.data.first().let { state ->
                 BangumiCollectionSyncResult(
                     cloudSynced = false,
@@ -239,7 +247,7 @@ class BangumiCollectionSyncer(
     }
 
     override suspend fun prepareForCurrentAccount() {
-        val token = tokenRepository.refreshToken.first()?.takeIf(String::isNotBlank) ?: return
+        val token = syncToken()?.takeIf(String::isNotBlank) ?: return
         val accountKey = accountKey(token)
         syncMutex.withLock {
             scopeState(accountKey, resetLocalState = true)
@@ -304,7 +312,7 @@ class BangumiCollectionSyncer(
 
     private suspend fun syncOnRequest(pendingOnly: Boolean) {
         try {
-            val token = tokenRepository.refreshToken.first()?.takeIf(String::isNotBlank) ?: return
+            val token = syncToken()?.takeIf(String::isNotBlank) ?: return
             syncMutex.withLock {
                 if (pendingOnly && pendingStore.data.first().changes.isEmpty()) return@withLock
                 syncOnce(token, bootstrap = false, reconcile = true)
@@ -323,8 +331,8 @@ class BangumiCollectionSyncer(
     ): BangumiCollectionSyncResult {
         ensureCloudApiAvailable()
         val accountKey = accountKey(token)
-        check(tokenRepository.refreshToken.first() == token) { "Cloud session changed during collection sync" }
-        scopeState(accountKey)
+        check(tokenRepository.currentSyncToken() == token) { "Cloud session changed during collection sync" }
+        scopeState(accountKey, resetLocalState = true)
         var bootstrapped = pendingStore.data.first().bootstrapCompleted
         var response = sendAndApply(token, fullSnapshot = bootstrap && !bootstrapped, reconcile = false)
         var appliedRecordCount = response.records.size
@@ -348,7 +356,12 @@ class BangumiCollectionSyncer(
         }
 
         if (reconcile) {
-            while (response.pendingCount > 0) {
+            val linked = tokenRepository.accountSave.first()?.bangumiLinked
+            if (linked == true && response.pendingCount == 0) {
+                response = sendAndApply(token, fullSnapshot = false, reconcile = true)
+                appliedRecordCount += response.records.size
+            }
+            while (response.pendingCount > 0 && linked != false) {
                 val previousCount = response.pendingCount
                 response = sendAndApply(token, fullSnapshot = false, reconcile = true)
                 appliedRecordCount += response.records.size
@@ -358,7 +371,7 @@ class BangumiCollectionSyncer(
 
         return BangumiCollectionSyncResult(
             cloudSynced = true,
-            upstreamStatus = if (reconcile && response.pendingCount == 0) {
+            upstreamStatus = if (reconcile && response.pendingCount == 0 && response.upstreamStatus != CollectionSyncResponse.UpstreamStatus.unavailable) {
                 BangumiCollectionUpstreamStatus.SYNCED
             } else {
                 response.upstreamStatus.toAppStatus()
@@ -384,14 +397,50 @@ class BangumiCollectionSyncer(
             fullSnapshot = fullSnapshot,
             includeEpisodes = true,
         )
-        check(tokenRepository.refreshToken.first() == token) { "Cloud session changed during collection sync" }
+        check(tokenRepository.currentSyncToken() == token) { "Cloud session changed during collection sync" }
         val response = cloudClient.syncCollections(token, request)
-        check(tokenRepository.refreshToken.first() == token) { "Cloud session changed during collection sync" }
-        val clocks = applyRecords(response, state.changes, state.fieldModifiedAt)
+        check(tokenRepository.currentSyncToken() == token) { "Cloud session changed during collection sync" }
+        val records = (state.deferredRecords + response.records)
+            .associateBy { it.subjectId to it.episodeId }.values
+        val deferred = mutableListOf<CollectionSyncRecord>()
+        val attempted = mutableSetOf<Int>()
+        for (record in records) {
+            if (record.deleted || metadata == null) continue
+            val id = record.subjectId
+            val missing = subjectCollectionDao.findById(id).firstOrNull() == null ||
+                record.episodeId?.let { episodeCollectionDao.findByEpisodeId(it).firstOrNull() == null } == true
+            if (!missing) continue
+            if (attempted.size < 10 && attempted.add(id)) {
+                val dto = try {
+                    metadata.getCloudSubjectMetadata(id)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                check(tokenRepository.currentSyncToken() == token) { "Cloud session changed during collection sync" }
+                if (dto != null && dto.id.toInt() == id) {
+                    val now = currentTimeMillis()
+                    if (subjectCollectionDao.findById(id).firstOrNull() == null) {
+                        subjectCollectionDao.upsert(dto.toEntity(lastFetched = now))
+                    }
+                    val existing = episodeCollectionDao.listBySubjectIds(listOf(id)).mapTo(HashSet()) { it.episodeId }
+                    val missingEpisodes = dto.episodes.filter { it.episodeId.toInt() !in existing }
+                    if (missingEpisodes.isNotEmpty()) {
+                        episodeCollectionDao.upsert(missingEpisodes.map { it.toEntity1(id, now) })
+                    }
+                }
+            }
+            if (subjectCollectionDao.findById(id).firstOrNull() == null ||
+                record.episodeId?.let { episodeCollectionDao.findByEpisodeId(it).firstOrNull() == null } == true
+            ) deferred += record
+        }
+        val clocks = applyRecords(response.copy(records = records.toList()), state.changes, state.fieldModifiedAt)
         val accepted = response.accepted.mapTo(HashSet()) { it.mutationId }
         pendingStore.updateData { current ->
             current.copy(
                 cursor = maxOf(current.cursor, response.cursor),
+                deferredRecords = deferred,
                 changes = current.changes.filterNot { it.mutationId in accepted },
                 fieldModifiedAt = clocks,
             )
@@ -410,7 +459,9 @@ class BangumiCollectionSyncer(
         cloudHealthCheckedAt = now
     }
 
-    private suspend fun accountKey(token: String): String = accountKeyProvider()?.takeIf(String::isNotBlank)
+    private suspend fun accountKey(token: String): String =
+        tokenRepository.accountSave.first()?.let { "account:" + it.accountId }
+        ?: accountKeyProvider()?.takeIf(String::isNotBlank)
         ?: "token:${token.hashCode().toUInt().toString(16)}"
 
     private suspend fun scopeState(accountKey: String, resetLocalState: Boolean = false) {
@@ -430,6 +481,7 @@ class BangumiCollectionSyncer(
             state.copy(
                 accountKey = accountKey,
                 cursor = 0,
+                deferredRecords = emptyList(),
                 changes = emptyList(),
                 fieldModifiedAt = emptyMap(),
                 bootstrapCompleted = false,

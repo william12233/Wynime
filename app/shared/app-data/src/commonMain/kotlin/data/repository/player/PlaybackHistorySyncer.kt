@@ -25,6 +25,7 @@ import com.wynime.app.data.repository.Repository
 import com.wynime.app.data.repository.RepositoryException
 import com.wynime.app.data.repository.user.SettingsRepository
 import com.wynime.app.data.repository.user.TokenRepository
+import com.wynime.app.domain.session.AccountSessionManager
 import com.wynime.app.domain.session.SessionEvent
 import com.wynime.app.domain.session.SessionState
 import com.wynime.app.domain.session.SessionStateProvider
@@ -43,7 +44,11 @@ class PlaybackHistorySyncer(
     private val scope: CoroutineScope,
     private val ioDispatcher: CoroutineContext = Dispatchers.IO_,
     requestCooldown: Duration = 5.seconds,
+    private val accounts: AccountSessionManager? = null,
 ) : Repository() {
+    private suspend fun syncToken(): String? =
+        if (accounts != null) accounts.syncToken() else tokenRepository.currentSyncToken()
+
     private val syncMutex = Mutex()
     private val foreground = MutableStateFlow(false)
     private val appliedBatches = MutableStateFlow(0L)
@@ -56,10 +61,12 @@ class PlaybackHistorySyncer(
 
     fun start() {
         scope.launch(CoroutineName("PlaybackHistorySyncer.session")) {
-            combine(foreground, sessionStateProvider.stateFlow, tokenRepository.refreshToken) { active, state, token ->
-                active && state is SessionState.Valid && state.bangumiConnected && !token.isNullOrBlank()
+            combine(foreground, sessionStateProvider.stateFlow, tokenRepository.syncIdentity) { active, state, identity ->
+                identity?.takeIf {
+                    active && (it.startsWith("account:") || (state is SessionState.Valid && state.bangumiConnected))
+                }
             }.distinctUntilChanged().collect { shouldPull ->
-                if (shouldPull) requestSync()
+                if (shouldPull != null) requestSync()
             }
         }
         scope.launch(CoroutineName("PlaybackHistorySyncer.login")) {
@@ -98,9 +105,10 @@ class PlaybackHistorySyncer(
         val generation = appliedBatches.value
         syncMutex.withLock {
             val state = sessionStateProvider.stateFlow.first()
-            if (state !is SessionState.Valid || !state.bangumiConnected) return@withLock
+            if (tokenRepository.accountSave.first() == null &&
+                (state !is SessionState.Valid || !state.bangumiConnected)) return@withLock
 
-            val cloudSessionToken = tokenRepository.refreshToken.first()?.takeIf(String::isNotBlank)
+            val cloudSessionToken = syncToken()?.takeIf(String::isNotBlank)
                 ?: return@withLock
             val pendingOps = repository.pendingOpsFlow.first()
             val changes = pendingOps.latestPerIdentity().mapNotNull { it.toCloudChange() }
@@ -110,7 +118,7 @@ class PlaybackHistorySyncer(
             var cursor = storedCursor.takeUnless { it >= LEGACY_TIMESTAMP_THRESHOLD } ?: 0L
             val deviceId = settingsRepository.analyticsSettings.flow.first().deviceId
             for (batch in changes.chunked(MAX_CHANGES_PER_REQUEST).ifEmpty { listOf(emptyList()) }) {
-                if (tokenRepository.refreshToken.first() != cloudSessionToken) return@withLock
+                if (tokenRepository.currentSyncToken() != cloudSessionToken) return@withLock
                 val identities = batch.mapTo(HashSet()) { it.subjectId to it.episodeId }
                 val sentPendingOpIds = pendingOps.filter {
                     (it.subjectId to it.episodeId) in identities && it.toCloudChange() != null
@@ -121,7 +129,7 @@ class PlaybackHistorySyncer(
                         request = WynimePlaybackSyncRequest(deviceId = deviceId, cursor = cursor, changes = batch),
                     )
                 }
-                if (tokenRepository.refreshToken.first() != cloudSessionToken) return@withLock
+                if (tokenRepository.currentSyncToken() != cloudSessionToken) return@withLock
 
                 repository.applySyncResult(
                     sentPendingOpIds = sentPendingOpIds,

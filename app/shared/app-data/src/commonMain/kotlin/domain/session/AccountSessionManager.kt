@@ -89,6 +89,12 @@ class AccountSessionManager(
      * refresh token has expired; network failures propagate so the caller can
      * keep the local session and retry later.
      */
+    suspend fun syncToken(): String? {
+        val snapshot = tokenRepository.getTokenSaveSnapshot()
+        if (snapshot.account == null) return snapshot.refreshToken?.takeUnless { snapshot.usesWynimeAccount }
+        return validAccessToken()
+    }
+
     suspend fun validAccessToken(): String? = refreshMutex.withLock {
         val save = tokenRepository.accountSave.first() ?: return null
         val now = clock.now().toEpochMilliseconds()
@@ -101,6 +107,7 @@ class AccountSessionManager(
         }
         val tokens = cloudClient.refreshAccountSession(save.refreshToken)
         tokenRepository.updateAccountSave {
+            check(it.accountId == save.accountId && it.refreshToken == save.refreshToken) { "帳號已變更，請重試。" }
             it.copy(
                 accessToken = tokens.accessToken,
                 accessExpiresAtMillis = tokens.accessExpiresAtMillis,

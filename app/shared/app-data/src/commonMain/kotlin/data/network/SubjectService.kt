@@ -58,6 +58,8 @@ interface SubjectService {
         )
     }
 
+    suspend fun getCloudSubjectMetadata(subjectId: Int): SubjectCollectionDto? = null
+
     suspend fun getSubjectCollection(subjectId: Int): SubjectCollectionDto?
 
     suspend fun getSubjectRelations(

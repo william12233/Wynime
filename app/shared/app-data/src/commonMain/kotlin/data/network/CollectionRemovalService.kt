@@ -1,6 +1,7 @@
 package com.wynime.app.data.network
 
 import com.wynime.cloud.models.CollectionRemoval
+import com.wynime.app.domain.session.AccountSessionManager
 import com.wynime.app.data.repository.RepositoryAuthorizationException
 import com.wynime.app.data.repository.RepositoryRequestError
 import com.wynime.app.data.repository.user.TokenRepository
@@ -8,6 +9,7 @@ import com.wynime.app.data.repository.user.TokenRepository
 class CollectionRemovalService(
     private val cloudClient: WynimeCloudClient,
     private val tokenRepository: TokenRepository,
+    private val accounts: AccountSessionManager? = null,
 ) {
     suspend fun start(subjectId: Int): String = withSession { token ->
         val operation = cloudClient.createCollectionRemoval(token, subjectId)
@@ -28,11 +30,11 @@ class CollectionRemovalService(
     }
 
     private suspend fun <T> withSession(block: suspend (String) -> T): T {
-        val session = tokenRepository.getTokenSaveSnapshot()
-        val sessionToken = session.refreshToken?.takeIf(String::isNotBlank)
+        val token = if (accounts != null) accounts.syncToken() else tokenRepository.currentSyncToken()
+        val sessionToken = token?.takeIf(String::isNotBlank)
             ?: throw RepositoryAuthorizationException("請先登入 Bangumi")
         val result = block(sessionToken)
-        if (tokenRepository.getTokenSaveSnapshot() != session) {
+        if (tokenRepository.currentSyncToken() != sessionToken) {
             throw RepositoryAuthorizationException("帳號已變更，請重新確認取消收藏")
         }
         return result

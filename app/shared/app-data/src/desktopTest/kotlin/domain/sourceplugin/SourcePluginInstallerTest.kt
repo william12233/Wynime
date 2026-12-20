@@ -237,7 +237,22 @@ class SourcePluginInstallerTest {
         for ((platform, artifact) in manifest.artifacts) {
             val suffix = if (platform == SourcePluginPlatform.ANDROID) "-android" else ""
             val jar = artifacts.resolve("source-${manifest.id}$suffix.jar")
-            assertEquals(artifact.sha256, sha256Hex(jar.readBytes()))
+            val payload = jar.readBytes()
+            assertEquals(artifact.sha256, sha256Hex(payload))
+            val http = FakeSourceHttpClient(mapOf(
+                artifact.url to ArrayDeque(listOf(SourceHttpResponse(200, artifact.url, body = payload))),
+            ))
+            val store = SourcePluginInstaller(
+                repositoryClient = SourcePluginRepositoryClient(http),
+                installedRepository = InstalledSourcePluginRepository(MemoryDataStore(InstalledSourcePlugins.Empty)),
+                storage = SourcePluginStorage(root),
+                platform = platform,
+                hostVersion = "2.2.3",
+            )
+            val downloaded = store.install(PreviewCatalog.entry)
+            assertTrue(downloaded.manifest.mature)
+            assertEquals(artifact.sha256, sha256Hex(File(downloaded.artifactPath).readBytes()))
+            store.uninstall(downloaded.id)
         }
         val bytes = artifacts.resolve("source-${manifest.id}.jar").readBytes()
         val repo = InstalledSourcePluginRepository(MemoryDataStore(InstalledSourcePlugins.Empty))

@@ -62,9 +62,14 @@ fun SettingsScope.SourcePluginStoreTab(state: SourcePluginStoreState) {
     Group(
         title = { Text("來源插件商店") },
         description = {
-            Text(if (appMode.isMature) "選取預覽版隨附的獨立來源套件，驗證通過後即可使用。" else "從官方索引安裝影片來源套件。")
+            Text(if (appMode.isMature) "可直接下載安裝，或從檔案匯入同一版本的套件。" else "從官方索引安裝影片來源套件。")
         },
         actions = {
+            if (appMode.isMature) {
+                TextButton(onClick = { pickPlugin() }, enabled = busyPluginIds.isEmpty()) {
+                    Text("從檔案匯入")
+                }
+            }
             IconButton(
                 onClick = { state.refresh() },
                 enabled = !isRefreshing,
@@ -124,13 +129,12 @@ fun SettingsScope.SourcePluginStoreTab(state: SourcePluginStoreState) {
                 },
                 action = {
                     TextButton(
-                        onClick = { if (entry.mature) pickPlugin() else state.install(entry) },
+                        onClick = { state.install(entry) },
                         enabled = !busy && (current == null || updateAvailable || repairNeeded),
                         modifier = Modifier.testTag(SourcePluginStoreTestTags.INSTALL_PREFIX + entry.id),
                     ) {
                         Text(
                             when {
-                                current == null && entry.mature -> "選取套件安裝"
                                 current == null -> "安裝"
                                 repairNeeded -> "重新安裝"
                                 updateAvailable -> "更新"

@@ -72,6 +72,9 @@ class SourcePluginRepositoryClient(
     }
 
     suspend fun fetchManifest(entry: SourcePluginIndexEntry): SourcePluginManifest {
+        if (entry.mature && entry == PreviewCatalog.entry) {
+            return PreviewCatalog.manifest.also { validateManifest(entry, it) }
+        }
         require(entry.id.isNotBlank()) { "Plugin id must not be blank" }
         require(entry.manifest.isRepositoryReference()) {
             "Manifest path must be relative and must not escape the repository"

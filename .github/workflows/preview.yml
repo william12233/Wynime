@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 721086232c4d6ebcc4c29bd7e85fab50fcfe958e
+          ref: a5c4852b79a1fc9bf0c0d4a5684b5972c909a729
           submodules: recursive
       - id: jbr
         name: Get JBR (Linux)
@@ -56,5 +56,5 @@ jobs:
             "$tools/apksigner" verify --print-certs "$apk" | grep -F '956ef6d71cb4a4b3e36ec788ea3f7b2a4e03f42847a860b053e963b19ef8f8a7'
           done
           sha256sum preview-out/*
-          gh api repos/william12233/Wynime/releases/490051514 | jq -e '.draft and .prerelease and .tag_name == "preview-12" and .target_commitish == "721086232c4d6ebcc4c29bd7e85fab50fcfe958e"'
+          gh api repos/william12233/Wynime/releases/490051514 | jq -e '.draft and .prerelease and .tag_name == "preview-12" and .target_commitish == "a5c4852b79a1fc9bf0c0d4a5684b5972c909a729"'
           gh release upload preview-12 preview-out/*.apk preview-out/*.jar

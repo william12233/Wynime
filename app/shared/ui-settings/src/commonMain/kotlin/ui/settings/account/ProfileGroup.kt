@@ -2,6 +2,7 @@ package com.wynime.app.ui.settings.account
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -79,15 +80,10 @@ fun SettingsScope.ProfileGroup(
     val isLoggedIn = state.selfInfo.isSessionValid == true
 
     Column(modifier) {
-        HeroIcon(
+        AccountAvatar(
+            state.selfInfo.avatarUrl,
             Modifier.padding(vertical = if (currentWindowAdaptiveInfo1().windowSizeClass.isHeightAtLeastExpanded) 36.dp else 24.dp),
-        ) {
-            AvatarImage(
-                url = state.selfInfo.avatarUrl,
-                modifier = Modifier.clip(CircleShape),
-            )
-        }
-
+        )
 
         Group({ Text("Wynime 帳號") }) {
             if (waiting) {
@@ -234,3 +230,12 @@ fun SettingsScope.ProfileGroup(
     }
 }
 
+@Composable
+internal fun AccountAvatar(url: String?, modifier: Modifier = Modifier) {
+    HeroIcon(modifier) {
+        AvatarImage(
+            url = url,
+            modifier = Modifier.fillMaxSize().clip(CircleShape).testTag("wynime-account-avatar"),
+        )
+    }
+}

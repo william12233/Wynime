@@ -18,3 +18,14 @@ Use test identities, a separate staging `SESSION_ENCRYPTION_KEY`, and separate O
 Run `npm run smoke:staging` after `npm ci` to exercise the staging configuration and SQLite Durable Objects locally. The test uses ephemeral storage, a random encryption key and mocked Google responses. It verifies the preview package, account login, conflicting and repeated collection writes, device revocation and account deletion.
 
 Build the Android staging client with `./gradlew :app:android:assembleDefaultDebug -Pwynime.staging=true`. The debug client reads the public Google web client ID from the build environment variable `WYNIME_STAGING_GOOGLE_CLIENT_ID`. Register the staging HTTPS App Link from the Wrangler configuration as the Google redirect URI. Google login remains disabled without a client ID. The staging app uses separate data stores and a separate Room database on the preview installation. Store the client secret only in the staging Worker. Check App Link verification on the phone before starting Google sign-in.
+
+### Check and initialize staging OAuth
+
+With Node 24.5+ and an authenticated Wrangler, run `npm run oauth:staging` here. It checks the live staging health, preview App Links and secret names. Exit 2 indicates absent OAuth settings. To initialize missing names only, supply the corresponding staging-only environment variables through a secure secret manager and run `npm run oauth:staging -- --apply`.
+
+- `WYNIME_STAGING_GOOGLE_CLIENT_ID` (same web client ID as the preview build)
+- `WYNIME_STAGING_GOOGLE_CLIENT_SECRET`
+- `WYNIME_STAGING_BANGUMI_CLIENT_ID`
+- `WYNIME_STAGING_BANGUMI_CLIENT_SECRET`
+
+The script sends missing values to Wrangler on stdin. Avoid concurrent updates during initialization. A successful check verifies presence only. Use test accounts to verify provider redirects and login afterward.

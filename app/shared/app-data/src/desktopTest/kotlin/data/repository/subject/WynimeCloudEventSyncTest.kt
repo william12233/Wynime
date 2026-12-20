@@ -12,6 +12,7 @@ import com.wynime.app.data.repository.player.PlaybackHistorySyncer
 import com.wynime.app.data.repository.user.PreferencesRepositoryImpl
 import com.wynime.app.data.repository.user.TokenRepository
 import com.wynime.app.data.repository.user.TokenSave
+import com.wynime.app.domain.session.AccountSessionManager
 import com.wynime.app.domain.session.SessionEvent
 import com.wynime.app.domain.session.SessionState
 import com.wynime.app.domain.session.SessionStateProvider
@@ -39,12 +40,40 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import io.ktor.client.plugins.ServerResponseException
 
 class WynimeCloudEventSyncTest {
     private val tokens = TokenRepository(MemoryDataStore(TokenSave(refreshToken = "cloud-session")))
     private val session = object : SessionStateProvider {
         override val stateFlow = MutableStateFlow<SessionState>(SessionState.Valid(bangumiConnected = true))
         override val eventFlow = MutableSharedFlow<SessionEvent>()
+    }
+
+    @Test
+    fun `only an invalid Wynime refresh ends the account session`() = runTest {
+        var failure = HttpStatusCode.ServiceUnavailable
+        val client = mockCloud { request ->
+            assertEquals("/api/v1/auth/refresh", request.url.encodedPath)
+            respondJson("""{"error":"refresh_failed"}""", failure)
+        }
+        try {
+            val manager = AccountSessionManager(tokens, WynimeCloudClient(client.asScopedHttpClient()))
+            val saved = TokenSave.AccountSave(
+                accountId = "user", accessToken = "expired", accessExpiresAtMillis = 0,
+                refreshToken = "current", refreshExpiresAtMillis = Long.MAX_VALUE, deviceId = "device",
+            )
+            tokens.setAccountSave(saved)
+            tokens.clearAccountIfCurrent("obsolete")
+            assertFailsWith<ServerResponseException> { manager.validAccessToken() }
+            assertEquals(saved, manager.account.first())
+            failure = HttpStatusCode.Unauthorized
+            assertEquals(null, manager.validAccessToken())
+            assertEquals(null, manager.account.first())
+            assertEquals(null, manager.syncToken())
+        } finally {
+            client.close()
+        }
     }
 
     @Test

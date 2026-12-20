@@ -89,6 +89,13 @@ class TokenRepository(
         dataStore.updateData { it.copy(account = account, usesWynimeAccount = it.usesWynimeAccount || it.account != null || account != null) }
     }
 
+    suspend fun clearAccountIfCurrent(refreshToken: String) {
+        dataStore.updateData { save ->
+            if (save.account?.refreshToken == refreshToken) save.copy(account = null, usesWynimeAccount = true)
+            else save
+        }
+    }
+
     suspend fun updateAccountSave(transform: (TokenSave.AccountSave) -> TokenSave.AccountSave) {
         dataStore.updateData { save ->
             save.account?.let { save.copy(account = transform(it)) } ?: save

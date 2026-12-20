@@ -183,8 +183,10 @@ class WynimeCloudClient(
         var brokerHost: String = "wynime-bangumi-broker.wzhou785.workers.dev"
             private set
 
+        val staging: Boolean get() = brokerHost == "wynime-bangumi-broker-staging.wzhou785.workers.dev"
+
         fun storageName(name: String): String =
-            if (brokerHost.startsWith("wynime-bangumi-broker-staging.")) "staging-$name" else name
+            if (staging) "staging-$name" else name
 
         fun useStaging() {
             brokerHost = "wynime-bangumi-broker-staging.wzhou785.workers.dev"

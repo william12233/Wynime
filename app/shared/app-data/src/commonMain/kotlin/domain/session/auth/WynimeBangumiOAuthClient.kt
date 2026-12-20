@@ -53,7 +53,7 @@ class WynimeBangumiOAuthClient(
                 mode = "login",
                 platform = platform.name.lowercase(),
                 arch = platform.arch.displayName.lowercase(),
-                redirectUri = if (platform is Platform.Android) {
+                redirectUri = if (platform is Platform.Android && !WynimeCloudClient.staging) {
                     ANDROID_CUSTOM_SCHEME_REDIRECT_URI
                 } else {
                     null

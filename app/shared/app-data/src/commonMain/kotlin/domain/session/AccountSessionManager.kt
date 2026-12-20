@@ -1,5 +1,7 @@
 package com.wynime.app.domain.session
 
+import io.ktor.client.plugins.ClientRequestException
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -83,18 +85,18 @@ class AccountSessionManager(
         return save
     }
 
-    /**
-     * Returns a valid access token, refreshing first when it is expired or
-     * close to expiry. Returns null when there is no account session or the
-     * refresh token has expired; network failures propagate so the caller can
-     * keep the local session and retry later.
-     */
     suspend fun syncToken(): String? {
         val snapshot = tokenRepository.getTokenSaveSnapshot()
         if (snapshot.account == null) return snapshot.refreshToken?.takeUnless { snapshot.usesWynimeAccount }
         return validAccessToken()
     }
 
+    /**
+     * Returns a valid access token, refreshing first when it is expired or
+     * close to expiry. Returns null when there is no account session or the
+     * refresh token has expired; network failures propagate so the caller can
+     * keep the local session and retry later.
+     */
     suspend fun validAccessToken(): String? = refreshMutex.withLock {
         val save = tokenRepository.accountSave.first() ?: return null
         val now = clock.now().toEpochMilliseconds()
@@ -102,10 +104,16 @@ class AccountSessionManager(
             return save.accessToken
         }
         if (save.refreshExpiresAtMillis <= now) {
-            tokenRepository.setAccountSave(null)
+            tokenRepository.clearAccountIfCurrent(save.refreshToken)
             return null
         }
-        val tokens = cloudClient.refreshAccountSession(save.refreshToken)
+        val tokens = try {
+            cloudClient.refreshAccountSession(save.refreshToken)
+        } catch (e: ClientRequestException) {
+            if (e.response.status != HttpStatusCode.Unauthorized) throw e
+            tokenRepository.clearAccountIfCurrent(save.refreshToken)
+            return null
+        }
         tokenRepository.updateAccountSave {
             check(it.accountId == save.accountId && it.refreshToken == save.refreshToken) { "帳號已變更，請重試。" }
             it.copy(
@@ -134,8 +142,11 @@ class AccountSessionManager(
     }
 
     suspend fun logout() {
-        val save = tokenRepository.accountSave.first()
-        tokenRepository.setAccountSave(null)
+        val save = refreshMutex.withLock {
+            val current = tokenRepository.accountSave.first()
+            tokenRepository.setAccountSave(null)
+            current
+        }
         if (save != null) {
             runCatching { cloudClient.logoutAccountSession(save.refreshToken) }
         }

@@ -1243,3 +1243,5 @@ jobs:
     - run: npm ci
     - run: npm run typecheck
     - run: npm test
+    - run: npm run smoke:staging
+    - run: npx wrangler deploy --config wrangler.staging.jsonc --dry-run

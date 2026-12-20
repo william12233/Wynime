@@ -45,7 +45,7 @@ type CollectionStoreCommand =
   | { op: "markUpstreamSynced"; mutationIds: string[] }
   | { op: "storageProbe" }
   | { op: "exportPage"; after?: string }
-  | { op: "importPage"; records: StoredRecord[]; checkpoint: string; next: string }
+  | { op: "importPage"; records: StoredRecord[]; pending?: CollectionSyncMutation[]; checkpoint: string; next: string }
   | { op: "checkpoint"; checkpoint: string }
   | { op: "wipe" };
 
@@ -77,11 +77,18 @@ export class CollectionStore {
     try {
       const command = (await request.json()) as CollectionStoreCommand;
       if (command.op === "exportPage") {
-        const rows = await this.state.storage.list<StoredRecord>({
-          prefix: RECORD_PREFIX, startAfter: command.after, limit: STORAGE_BATCH_SIZE,
+        const result = await this.state.storage.transaction(async tx => {
+          const rows = await tx.list<StoredRecord>({
+            prefix: RECORD_PREFIX, startAfter: command.after, limit: STORAGE_BATCH_SIZE,
+          });
+          const next = rows.size === STORAGE_BATCH_SIZE ? [...rows.keys()].pop() : undefined;
+          const records = [...rows.values()];
+          const keys = new Set(records.flatMap(row =>
+            Object.values(row.fields).map(field => PENDING_PREFIX + field.mutationId)));
+          const pending = await getBatch<CollectionSyncMutation>(tx, [...keys]);
+          return { records, pending: [...pending.values()], next };
         });
-        const next = rows.size === STORAGE_BATCH_SIZE ? [...rows.keys()].pop() : undefined;
-        return json({ ok: true, result: { records: [...rows.values()], next } });
+        return json({ ok: true, result });
       }
       if (command.op === "checkpoint") {
         return json({ ok: true, result: await this.state.storage.get(command.checkpoint) ?? "" });
@@ -116,6 +123,19 @@ export class CollectionStore {
         const revision = ++meta.cursor;
         await tx.put(key, { ...row, fields, revision });
         await tx.put(logKey(revision), { recordKey: key, revision });
+      }
+      for (const mutation of page.pending ?? []) {
+        const id = mutation.mutationId;
+        if (await tx.get(MUTATION_PREFIX + id)) continue;
+        const key = recordKey(mutation.kind, mutation.subjectId, mutation.episodeId);
+        const row = await tx.get<StoredRecord>(key);
+        const fields = activePendingFields(mutation, row);
+        if (!row || !fields.length) continue;
+        const pending = withPendingFields(mutation, fields);
+        await tx.put(PENDING_PREFIX + id, pending);
+        await tx.put(pendingOrderKey(pending), id);
+        await tx.put(MUTATION_PREFIX + id, { changed: true, revision: row.revision, upstreamSynced: false });
+        meta.pendingCount++;
       }
       await tx.put(META_KEY, meta);
       await tx.put(page.checkpoint, page.next);

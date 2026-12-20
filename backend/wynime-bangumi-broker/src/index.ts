@@ -360,10 +360,10 @@ async function adoptLegacy(env: Env, target: string, source: string): Promise<bo
   const checkpoint = "legacy:" + source;
   let after = await collectionRpc<string>(env, target, { op: "checkpoint", checkpoint });
   for (let page = 0; after !== "done" && page < 5; page++) {
-    const batch = await collectionRpc<{ records: StoredRecord[]; next?: string }>(
+    const batch = await collectionRpc<{ records: StoredRecord[]; pending: CollectionSyncMutation[]; next?: string }>(
       env, source, { op: "exportPage", after: after || undefined });
     after = batch.next ?? "done";
-    await collectionRpc(env, target, { op: "importPage", records: batch.records, checkpoint, next: after });
+    await collectionRpc(env, target, { op: "importPage", records: batch.records, pending: batch.pending, checkpoint, next: after });
   }
   return after === "done";
 }

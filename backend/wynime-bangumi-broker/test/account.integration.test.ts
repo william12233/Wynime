@@ -364,6 +364,8 @@ describe("Bangumi binding", () => {
     collectionStorages.set("bangumi:42", legacy);
     await legacy.put("record:subject:3", { kind: "subject", subjectId: 3, revision: 1,
       fields: { collectionType: { value: "WISH", modifiedAt: 1, mutationId: "legacy" } } });
+    await legacy.put("pending:legacy", { mutationId: "legacy", deviceId: "old", kind: "subject",
+      subjectId: 3, collectionType: "WISH", changedFields: ["collectionType"], modifiedAt: 1 });
     let pulls = 0;
     const session = await login(env, "link@example.com");
     const desktop = await login(env, "link@example.com", "desktop");
@@ -484,7 +486,7 @@ describe("Bangumi binding", () => {
     const linked = await collections(desktop.accessToken, [{ ...change, subjectId: 2, mutationId: "during" }]);
     expect(linked.records.map((r: any) => r.subjectId).sort()).toEqual([1, 2, 3]);
     const failed = await collections(desktop.accessToken, [], "reconcile");
-    expect(failed).toMatchObject({ pendingCount: 2, upstreamStatus: "unavailable" });
+    expect(failed).toMatchObject({ pendingCount: 3, upstreamStatus: "unavailable" });
     const imported = await collections(desktop.accessToken, [], "reconcile");
     expect(imported).toMatchObject({ pendingCount: 0, upstreamStatus: "synced" });
     expect(imported.records).toHaveLength(4);

@@ -124,6 +124,9 @@ abstract class SubjectCollectionRepository(
     defaultDispatcher: CoroutineContext = Dispatchers.Default
 ) : Repository(defaultDispatcher) {
 
+    // A missing flow indicates a legacy client. A null emission means a signed-out Wynime client.
+    internal open val wynimeAccountIds: Flow<String?>? = null
+
     abstract fun subjectCollectionCountsFlow(): Flow<SubjectCollectionCounts?>
 
     abstract fun subjectCollectionFlow(subjectId: Int): Flow<SubjectCollectionInfo>
@@ -223,6 +226,7 @@ class SubjectCollectionRepositoryImpl(
     private val collectionSyncCoordinator: BangumiCollectionSyncCoordinator? = null,
     private val syncCoordinator: BangumiSyncCoordinator = BangumiSyncCoordinator(),
     private val database: WynimeDatabase? = null,
+    internal override val wynimeAccountIds: Flow<String?>? = null,
 ) : SubjectCollectionRepository(defaultDispatcher) {
     private val bangumiFullSyncMutex = Mutex()
     private val fullSyncScope = CoroutineScope(SupervisorJob() + defaultDispatcher)
@@ -296,7 +300,14 @@ class SubjectCollectionRepositoryImpl(
         val lastFetched = currentTimeMillis()
         val existingSubject = subjectCollectionDao.findById(subjectId).first()
         val remoteEntity = subject.toEntity(lastFetched = lastFetched)
-        val subjectEntity = existingSubject.mergeRemoteCollectionState(remoteEntity)
+        // Public metadata cannot override the user's cloud/local collection or revive a deletion.
+        val subjectEntity = if (wynimeAccountIds != null) {
+            remoteEntity.copy(
+                collectionType = existingSubject?.collectionType ?: UnifiedCollectionType.NOT_COLLECTED,
+                selfRatingInfo = existingSubject?.selfRatingInfo ?: SelfRatingInfo.Empty,
+                lastUpdated = existingSubject?.lastUpdated ?: 0L,
+            )
+        } else existingSubject.mergeRemoteCollectionState(remoteEntity)
         val tombstone = trackingMetadataRepository?.find(subjectId)
         if (tombstone?.localDeletedAt != null && remoteEntity.lastUpdated <= tombstone.localDeletedAt) {
             val protectedEntity = existingSubject
@@ -311,23 +322,11 @@ class SubjectCollectionRepositoryImpl(
             saveEpisodeEntities(subjectId, subject.episodes, lastFetched)
             return subject
         }
-        if (tombstone?.localDeletedAt != null && remoteEntity.lastUpdated > tombstone.localDeletedAt) {
+        if (wynimeAccountIds == null && tombstone?.localDeletedAt != null && remoteEntity.lastUpdated > tombstone.localDeletedAt) {
             trackingMetadataRepository.clearTombstone(subjectId, remoteEntity.lastUpdated)
         }
-        val existingEpisodes = episodeCollectionDao.listBySubjectIds(listOf(subjectId)).associateBy { it.episodeId }
-        val episodeEntities = subject.episodes.map {
-            it.toEntity1(subjectId, lastFetched = lastFetched).preserveLocalCollectionType(existingEpisodes[it.episodeId.toInt()])
-        }
         subjectCollectionDao.upsert(subjectEntity)
-
-        val oldIds = episodeCollectionDao.listIdBySubjectId(subjectId).first().toMutableList()
-        episodeCollectionDao.upsert(episodeEntities)
-        for (newEntity in episodeEntities) {
-            oldIds.remove(newEntity.episodeId)
-        }
-        if (oldIds.isNotEmpty()) {
-            episodeCollectionDao.deleteAllByEpisodeIds(subjectId, oldIds)
-        }
+        saveEpisodeEntities(subjectId, subject.episodes, lastFetched)
         return subject
     }
 
@@ -353,9 +352,12 @@ class SubjectCollectionRepositoryImpl(
         val episodeEntities = episodes.map {
             it.toEntity1(subjectId, lastFetched = lastFetched).preserveLocalCollectionType(existingEpisodes[it.episodeId.toInt()])
         }
-        val oldIds = episodeCollectionDao.listIdBySubjectId(subjectId).first().toMutableList()
         episodeCollectionDao.upsert(episodeEntities)
-        for (newEntity in episodeEntities) oldIds.remove(newEntity.episodeId)
+        val returnedIds = episodeEntities.mapTo(mutableSetOf()) { it.episodeId }
+        val oldIds = existingEpisodes.values.filter {
+            it.episodeId !in returnedIds &&
+                (wynimeAccountIds == null || it.selfCollectionType == UnifiedCollectionType.NOT_COLLECTED)
+        }.map { it.episodeId }
         if (oldIds.isNotEmpty()) episodeCollectionDao.deleteAllByEpisodeIds(subjectId, oldIds)
     }
 
@@ -397,7 +399,9 @@ class SubjectCollectionRepositoryImpl(
             Pager(
                 config = pagingConfig,
                 initialKey = 0,
-                remoteMediator = SubjectCollectionRemoteMediator(query, pagingConfig.pageSize),
+                remoteMediator = if (wynimeAccountIds == null) {
+                    SubjectCollectionRemoteMediator(query, pagingConfig.pageSize)
+                } else null,
                 pagingSourceFactory = {
                     subjectCollectionDao.filterByCollectionTypePaging(
                         query.type,
@@ -432,6 +436,8 @@ class SubjectCollectionRepositoryImpl(
         type: UnifiedCollectionType?,
         offset: Int
     ) {
+        // The foreground syncer already pulls on launch, sign-in and account changes.
+        if (wynimeAccountIds != null) return
         try {
             withContext(defaultDispatcher) {
 
@@ -848,6 +854,22 @@ class SubjectCollectionRepositoryImpl(
     private suspend fun performBangumiFullSyncInternal() {
         var savedCount = 0
         try {
+            if (wynimeAccountIds != null) {
+                bangumiFullSyncSummary.value = null
+                bangumiFullSyncState.value = BangumiSyncState.Preparing
+                check(wynimeAccountIds.first() != null) { "請先登入 Wynime 帳號" }
+                val result = checkNotNull(collectionSyncCoordinator).syncNow(reconcile = true)
+                val message = when {
+                    !result.cloudSynced -> "Wynime 同步未完成，請稍後重試"
+                    result.upstreamStatus == BangumiCollectionUpstreamStatus.UNAVAILABLE ->
+                        "Wynime 已同步，Bangumi 暫時無法同步，請檢查授權"
+                    result.pendingCount > 0 || result.upstreamStatus == BangumiCollectionUpstreamStatus.PENDING ->
+                        "仍有變更等待同步"
+                    else -> null
+                }
+                bangumiFullSyncState.value = BangumiSyncState.Finished(result.appliedRecordCount, null, message)
+                return
+            }
             collectionSyncCoordinator?.prepareForCurrentAccount()
             syncCoordinator.withExclusive(BangumiSyncOperation.COLLECTION_REFRESH) {
                 withContext(defaultDispatcher) {
@@ -1172,7 +1194,7 @@ class SubjectCollectionRepositoryImpl(
                                 logger.warn(e) { "Failed to refetch subject collection $subjectId after invalidation, keeping the cached row and skipping the remaining refetches" }
                                 return@withPermit
                             }
-                            if (fetched == null || fetched.collectionType == null) {
+                            if (wynimeAccountIds == null && (fetched == null || fetched.collectionType == null)) {
                                 val tombstone = trackingMetadataRepository?.find(subjectId)
                                 if (tombstone?.localDeletedAt != null) {
 

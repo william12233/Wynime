@@ -47,7 +47,7 @@ class FollowedSubjectsRepository(
     fun followedSubjectsFlow(updatePeriod: Duration = 1.hours): Flow<FollowedSubjectsState> {
         require(updatePeriod > Duration.ZERO) { "updatePeriod must be positive" }
 
-        val refresh = flow<FollowedSubjectsState> {
+        val refresh = subjectCollectionRepository.wynimeAccountIds?.continueWatchingState() ?: flow<FollowedSubjectsState> {
             emit(FollowedSubjectsState.Loading)
             while (true) {
                 val result = try {
@@ -125,3 +125,8 @@ class FollowedSubjectsRepository(
     }
 }
 
+
+internal fun Flow<String?>.continueWatchingState(): Flow<FollowedSubjectsState> = map { accountId ->
+    if (accountId == null) FollowedSubjectsState.Error(LoadError.RequiresLogin)
+    else FollowedSubjectsState.Content(emptyList())
+}.distinctUntilChanged()

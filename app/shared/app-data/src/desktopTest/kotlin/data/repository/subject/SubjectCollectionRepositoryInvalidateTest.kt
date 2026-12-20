@@ -196,9 +196,75 @@ class SubjectCollectionRepositoryInvalidateTest {
         val dao: SubjectCollectionDao get() = database.subjectCollection()
     }
 
+    @Test
+    fun continueWatchingFollowsWynimeLoginAndLogout() = runBlocking {
+        flowOf(null, "user", "user", null).continueWatchingState().test {
+            val login = FollowedSubjectsState.Error(com.wynime.app.domain.foundation.LoadError.RequiresLogin)
+            assertEquals(login, awaitItem())
+            assertEquals(FollowedSubjectsState.Content(emptyList()), awaitItem())
+            assertEquals(login, awaitItem())
+            awaitComplete()
+        }
+    }
+
+    @Test
+    fun wynimeRefreshKeepsLocalRowsWithoutLegacyLogin() {
+        var calls = 0
+        val cloud = object : BangumiCollectionSyncCoordinator {
+            override suspend fun prepareForCurrentAccount() = Unit
+            override suspend fun syncNow(reconcile: Boolean): BangumiCollectionSyncResult {
+                assertTrue(reconcile)
+                calls++
+                return BangumiCollectionSyncResult(calls > 1, BangumiCollectionUpstreamStatus.UNAVAILABLE, 1)
+            }
+        }
+        runRepositoryTest(cloud = cloud) {
+            dao.upsert(subject(42, 100))
+            repository.updateRecentlyUpdatedSubjectCollections(30, UnifiedCollectionType.DOING)
+            assertEquals(0, calls)
+            val (probe, job) = collectDoingPager()
+            try {
+                probe.awaitItems { items -> items.singleOrNull()?.subjectId == 42 }
+                dao.upsert(subject(43, 100))
+                probe.awaitItems { items -> items.map { it.subjectId }.toSet() == setOf(42, 43) }
+                assertEquals(0, service.collectionPageFetches.get())
+            } finally {
+                job.cancel()
+            }
+            repeat(2) {
+                repository.performBangumiFullSync()
+                val state = repository.getBangumiFullSyncState() as com.wynime.app.data.models.bangumi.BangumiSyncState.Finished
+                assertTrue(assertNotNull(state.localError).contains(if (it == 0) "未完成" else "檢查授權"))
+                assertEquals(UnifiedCollectionType.DOING, dao.findById(42).first()?.collectionType)
+            }
+            assertEquals(2, calls)
+            assertTrue(service.fetchedSubjectIds.isEmpty())
+        }
+    }
+
+    @Test
+    fun publicMetadataCannotEraseWynimeCollectionOrWatchedEpisodes() = runRepositoryTest(
+        cloud = object : BangumiCollectionSyncCoordinator {
+            override suspend fun prepareForCurrentAccount() = Unit
+            override suspend fun syncNow(reconcile: Boolean): BangumiCollectionSyncResult = error("unexpected sync")
+        },
+    ) {
+        dao.upsert(listOf(subject(1, 100, score = 3), subject(2, 100)))
+        database.episodeCollection().upsert(listOf(episode(1, 11, 1, 100)))
+        service.serverSubjects[1] = serverSubject(1, type = null, score = 9, episodeIds = emptyList())
+        repository.invalidateCache(listOf(1, 2))
+        val row = assertNotNull(dao.findById(1).first())
+        assertEquals("条目 1 (服务端)", row.nameCn)
+        assertEquals(3, row.selfRatingInfo.score)
+        assertEquals(UnifiedCollectionType.DOING, row.collectionType)
+        assertNotNull(dao.findById(2).first())
+        assertEquals(listOf(11), database.episodeCollection().listIdBySubjectId(1).first())
+    }
+
     private fun runRepositoryTest(
         autoSync: Boolean = false,
         sessionStateProvider: SessionStateProvider = FakeSessionStateProvider(),
+        cloud: BangumiCollectionSyncCoordinator? = null,
         block: suspend Fixture.() -> Unit,
     ) = runBlocking {
         val database = createTestWynimeDatabase()
@@ -239,6 +305,8 @@ class SubjectCollectionRepositoryInvalidateTest {
                     }
                 },
                 trackingSyncSettingsStore = trackingSettingsStore,
+                wynimeAccountIds = cloud?.let { flowOf("wynime-user") },
+                collectionSyncCoordinator = cloud,
                 database = database,
             )
             Fixture(database, service, repository, tokenRepository, enqueuedSubjectIds).block()

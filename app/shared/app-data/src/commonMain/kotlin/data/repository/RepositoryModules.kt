@@ -1,5 +1,6 @@
 package com.wynime.app.data.repository
 
+import com.wynime.app.domain.session.GoogleAccountConfig
 import kotlinx.coroutines.flow.map
 import com.wynime.app.data.network.BangumiCalendarRepository
 import com.wynime.app.data.network.EpisodeService
@@ -94,6 +95,9 @@ fun KoinApplication.repositoryModules(
             trackingSyncSettingsStore = get(),
             collectionSyncEnqueuer = get<BangumiCollectionSyncEnqueuer>(),
             collectionSyncCoordinator = get<BangumiCollectionSyncCoordinator>(),
+            wynimeAccountIds = if (GoogleAccountConfig.isConfigured) {
+                get<TokenRepository>().accountSave.map { it?.accountId }
+            } else null,
             syncCoordinator = get(),
             database = database,
         )

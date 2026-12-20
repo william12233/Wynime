@@ -1,5 +1,6 @@
 package com.wynime.app.ui.settings
 
+import com.wynime.app.domain.session.GoogleAccountConfig
 import kotlinx.serialization.SerialName
 
 import androidx.compose.animation.AnimatedContent
@@ -169,7 +170,6 @@ typealias SettingsTab = com.wynime.app.navigation.SettingsTab
 @Composable
 fun SettingsScreen(
     vm: SettingsViewModel,
-    onNavigateToBangumiLogin: () -> Unit,
     onNavigateToOAuth: (OAuthPlatform) -> Unit,
     loadOpenSourceLibrariesJsons: suspend () -> List<ByteArray>,
     modifier: Modifier = Modifier,
@@ -223,7 +223,10 @@ fun SettingsScreen(
                 navigator.navigateBack(BackNavigationBehavior.PopUntilScaffoldValueChange)
             }
         },
-        onNavigateToBangumiLogin = { onNavigateToOAuth(OAuthPlatform.BANGUMI) },
+        onNavigateToBangumiLogin = {
+            if (GoogleAccountConfig.isConfigured) navigateToTab(SettingsTab.PROFILE)
+            else onNavigateToOAuth(OAuthPlatform.BANGUMI)
+        },
         navItems = {
             val selfInfoState by vm.selfInfoFlow.collectAsStateWithLifecycle()
             val bannerChecked by remember {
@@ -235,7 +238,7 @@ fun SettingsScreen(
                 selfInfoState,
                 checked = bannerChecked,
                 { navigateToTab(SettingsTab.PROFILE) },
-                onNavigateToBangumiLogin,
+                { navigateToTab(SettingsTab.PROFILE) },
                 Modifier.fillMaxWidth(),
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
             )

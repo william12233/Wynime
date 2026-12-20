@@ -1,5 +1,6 @@
 package com.wynime.app.ui.settings.account
 
+import com.wynime.app.data.repository.subject.BangumiCollectionSyncCoordinator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,6 +21,21 @@ class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
     private val accountManager: AccountSessionManager by inject()
 
     val account = accountManager.account
+    private val collectionSync: BangumiCollectionSyncCoordinator by inject()
+    private val _syncMessage = MutableStateFlow<String?>(null)
+    val syncMessage = _syncMessage.asStateFlow()
+
+    suspend fun syncCollections() {
+        runBusy {
+            val result = collectionSync.syncNow(reconcile = true)
+            _syncMessage.value = when {
+                !result.cloudSynced -> "雲端同步未完成，請檢查網路後重試。"
+                result.completed -> "Wynime 與 Bangumi 收藏已同步。"
+                result.pendingCount > 0 -> "已寫入 Wynime，仍有 ${result.pendingCount} 筆等待同步至 Bangumi。"
+                else -> "已寫入 Wynime，Bangumi 同步尚未完成，請重試或檢查授權。"
+            }
+        }
+    }
 
     private val _devices = MutableStateFlow<List<AccountDeviceInfo>>(emptyList())
     val devices: StateFlow<List<AccountDeviceInfo>> = _devices.asStateFlow()
@@ -120,6 +136,7 @@ class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
         if (_busy.value) return
         _busy.value = true
         _error.value = null
+        _syncMessage.value = null
         try {
             block()
         } catch (e: Exception) {

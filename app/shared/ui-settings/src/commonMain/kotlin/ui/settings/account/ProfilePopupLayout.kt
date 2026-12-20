@@ -1,5 +1,6 @@
 package com.wynime.app.ui.settings.account
 
+import com.wynime.app.domain.session.GoogleAccountConfig
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -69,8 +70,8 @@ internal fun ProfilePopupLayout(
 ) {
     val isLogin = remember(state) { state.selfInfo.isSessionValid == true }
     val notLoggedInText = stringResource(Lang.settings_account_popup_not_logged_in)
-    val editProfileText = stringResource(Lang.settings_account_popup_edit_profile)
-    val loginRegisterText = stringResource(Lang.settings_account_popup_login_register)
+    val editProfileText = if (GoogleAccountConfig.isConfigured) "Wynime 帳號" else stringResource(Lang.settings_account_popup_edit_profile)
+    val loginRegisterText = if (GoogleAccountConfig.isConfigured) "登入 Wynime" else stringResource(Lang.settings_account_popup_login_register)
     val playbackHistoryText = stringResource(Lang.playback_history_title)
     val settingsText = stringResource(Lang.settings)
     val logoutText = stringResource(Lang.settings_account_popup_logout)
@@ -84,7 +85,7 @@ internal fun ProfilePopupLayout(
         ) {
             HeroIcon {
                 AvatarImage(
-                    url = state.selfInfo.selfInfo?.avatarUrl?.takeIf { isLogin },
+                    url = state.selfInfo.avatarUrl?.takeIf { isLogin },
                     Modifier
                         .fillMaxSize()
                         .clip(CircleShape)
@@ -92,7 +93,7 @@ internal fun ProfilePopupLayout(
                 )
             }
         }
-        val title = state.selfInfo.loadError?.let { selfInfoLoadErrorText(it) }
+        val title = state.selfInfo.wynimeName ?: state.selfInfo.loadError?.let { selfInfoLoadErrorText(it) }
             ?: state.selfInfo.selfInfo.calculateDisplay().title
         val showEmail = false
 
@@ -202,7 +203,7 @@ private fun EditableSelfAvatar(
             ),
     ) {
         AvatarImage(
-            url = selfInfo.selfInfo?.avatarUrl,
+            url = selfInfo.avatarUrl,
             Modifier
                 .size(size)
                 .clip(CircleShape)

@@ -1,5 +1,7 @@
 package com.wynime.app.ui.foundation.session
 
+import com.wynime.app.domain.session.AccountSessionManager
+import com.wynime.app.domain.session.GoogleAccountConfig
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -65,19 +67,19 @@ fun SelfAvatar(
         AvatarSurface {
 
             AvatarImage(
-                url = state.selfInfo?.avatarUrl,
+                url = state.avatarUrl,
                 Modifier.size(size).clip(CircleShape).placeholder(state.selfInfo == null),
             )
         }
     } else {
-        if (state.isSessionValid == false || state.selfInfo == null) {
+        if (state.isSessionValid != true) {
             TextButton(onClick ?: {}, modifier = modifier) {
                 Text(signInText)
             }
         } else {
             AvatarSurface {
                 AvatarImage(
-                    url = state.selfInfo.avatarUrl,
+                    url = state.avatarUrl,
                     modifier = Modifier.size(size).clip(CircleShape),
                 )
             }
@@ -97,6 +99,7 @@ private class DefaultSelfAvatarActionHandler(
     private val dispatcher: CoroutineContext = Dispatchers.Default,
 ) : SelfAvatarActionHandler, KoinComponent {
     private val userRepo: UserRepository by inject()
+    private val accounts: AccountSessionManager by inject()
     override fun onClickPlaybackHistory() {
         navigator.navigatePlaybackHistory()
     }
@@ -107,7 +110,7 @@ private class DefaultSelfAvatarActionHandler(
 
     override suspend fun onLogout() {
         withContext(dispatcher) {
-            userRepo.clearSelfInfo()
+            if (GoogleAccountConfig.isConfigured) accounts.logout() else userRepo.clearSelfInfo()
         }
     }
 }

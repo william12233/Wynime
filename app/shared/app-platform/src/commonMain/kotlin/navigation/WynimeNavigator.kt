@@ -84,15 +84,12 @@ interface WynimeNavigator {
     fun popBackOrNavigateToMain(mainSceneInitialPage: MainScreenPage)
 
     fun navigateLogin() {
-        navigateBangumiAuthorize()
-    }
-
-    fun navigateOAuthAuthorize(provider: String) {
-        navigate(NavRoutes.OAuthAuthorize(provider))
+        val profile = NavRoutes.Settings(SettingsTab.PROFILE)
+        if (backStack.lastOrNull() != profile) navigate(profile)
     }
 
     fun navigateBangumiAuthorize() {
-        navigateOAuthAuthorize("bangumi")
+        navigateLogin()
     }
 
     fun navigatePlaybackHistorySyncStatus() {

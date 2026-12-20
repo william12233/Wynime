@@ -12,6 +12,14 @@ class WynimeNavigatorTest {
     private val main = NavRoutes.Main(MainScreenPage.Exploration)
 
     @Test
+    fun `login and legacy Bangumi actions share one profile screen`() {
+        val navigator = navigatorWith(main)
+        navigator.navigateBangumiAuthorize()
+        navigator.navigateLogin()
+        assertEquals(listOf(main, NavRoutes.Settings(SettingsTab.PROFILE)), navigator.backStack)
+    }
+
+    @Test
     fun `navigate pushes onto the stack`() {
         val navigator = navigatorWith(main)
         navigator.navigateSettings(SettingsTab.PLAYER)

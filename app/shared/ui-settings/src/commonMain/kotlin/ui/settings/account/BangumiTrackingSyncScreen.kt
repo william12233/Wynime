@@ -1,5 +1,6 @@
 package com.wynime.app.ui.settings.account
 
+import com.wynime.app.domain.session.GoogleAccountConfig
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.CircularProgressIndicator
@@ -298,7 +299,9 @@ internal fun BangumiTrackingSyncContent(
             onClick = if (connected == null) onNavigateToLogin else onTestConnection,
             enabled = !isTesting,
             title = {
-                if (isTesting) CircularProgressIndicator() else Text(
+                if (isTesting) CircularProgressIndicator()
+                else if (connected == null && GoogleAccountConfig.isConfigured) Text("管理 Wynime 帳號")
+                else Text(
                     stringResource(
                         if (connected == null) Lang.settings_account_tracking_sync_login
                         else Lang.settings_account_tracking_sync_test_connection,

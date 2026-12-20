@@ -54,6 +54,7 @@ fun SettingsScope.ProfileGroup(
     val context = LocalContext.current
     val account by accountVm.account.collectAsStateWithLifecycle(initialValue = null)
     val devices by accountVm.devices.collectAsStateWithLifecycle()
+    val syncMessage by accountVm.syncMessage.collectAsStateWithLifecycle()
     val accountError by accountVm.error.collectAsStateWithLifecycle()
     val waiting by accountVm.waiting.collectAsStateWithLifecycle()
     val accountBusy by accountVm.busy.collectAsStateWithLifecycle()
@@ -82,7 +83,7 @@ fun SettingsScope.ProfileGroup(
             Modifier.padding(vertical = if (currentWindowAdaptiveInfo1().windowSizeClass.isHeightAtLeastExpanded) 36.dp else 24.dp),
         ) {
             AvatarImage(
-                url = selfInfo?.avatarUrl,
+                url = state.selfInfo.avatarUrl,
                 modifier = Modifier.clip(CircleShape),
             )
         }
@@ -110,7 +111,7 @@ fun SettingsScope.ProfileGroup(
                                 },
                         )
                     },
-                    onClick = if (accountVm.googleConfigured) {
+                    onClick = if (accountVm.googleConfigured && !accountBusy) {
                         {
                             scope.launch {
                                 accountVm.loginWithGoogle { url ->
@@ -134,23 +135,15 @@ fun SettingsScope.ProfileGroup(
                     description = {
                         Text(
                             if (account?.bangumiLinked == true) {
-                                "點按解除綁定，收藏與進度資料保留在 Wynime 帳號。"
+                                "已連結到目前的 Wynime 帳號。"
                             } else {
-                                "綁定後收藏與播放進度以 Wynime 帳號同步。"
+                                "選擇性綁定，可匯入 Bangumi 收藏。"
                             },
                         )
                     },
-                    onClick = {
-                        scope.launch {
-                            if (account?.bangumiLinked == true) {
-                                accountVm.unlinkBangumi()
-                            } else {
-                                accountVm.linkBangumi { url ->
-                                    browserNavigator.openBrowser(context, url)
-                                }
-                            }
-                        }
-                    },
+                    onClick = if (accountBusy || account?.bangumiLinked == true) null else { {
+                        scope.launch { accountVm.linkBangumi { url -> browserNavigator.openBrowser(context, url) } }
+                    } },
                     modifier = Modifier.testTag("wynime-bangumi-link"),
                 )
                 for (device in devices) {
@@ -182,7 +175,32 @@ fun SettingsScope.ProfileGroup(
             }
         }
 
-        Group({ Text("Bangumi") }) {
+        if (accountVm.googleConfigured) {
+            if (account?.bangumiLinked == true) {
+                Group({ Text("Bangumi") }) {
+                    TextItem(
+                        title = { Text("立即同步收藏") },
+                        description = { Text(syncMessage ?: "透過 Wynime 同步收藏，並重試未完成的變更。") },
+                        onClick = if (accountBusy) null else { { scope.launch { accountVm.syncCollections() } } },
+                        modifier = Modifier.testTag("bangumi-tracking-sync-entry"),
+                    )
+                    TextItem(
+                        title = { Text("重新授權 Bangumi") },
+                        description = { Text("僅在授權失效時使用。Wynime 帳號會保持登入。") },
+                        onClick = if (accountBusy) null else { {
+                            scope.launch { accountVm.linkBangumi { url -> browserNavigator.openBrowser(context, url) } }
+                        } },
+                        modifier = Modifier.testTag("wynime-bangumi-reauthorize"),
+                    )
+                    TextItem(
+                        title = { Text("解除綁定 Bangumi") },
+                        description = { Text("保留 Wynime 帳號的收藏與進度。") },
+                        onClick = if (accountBusy) null else { { scope.launch { accountVm.unlinkBangumi() } } },
+                        modifier = Modifier.testTag("wynime-bangumi-unlink"),
+                    )
+                }
+            }
+        } else Group({ Text("Bangumi") }) {
             TextItem(
                 title = { Text(if (isLoggedIn) "Bangumi 帳號" else "登入 Bangumi") },
                 description = {

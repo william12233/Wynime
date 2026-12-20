@@ -1,5 +1,6 @@
 package com.wynime.app.ui.settings.account
 
+import com.wynime.app.domain.session.GoogleAccountConfig
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -41,7 +42,7 @@ internal fun SelfInfoBanner(
     containerColor: Color = MaterialTheme.colorScheme.surface
 ) {
     val isLogin = remember(state) { state.isSessionValid == true }
-    val loginRegisterText = stringResource(Lang.settings_account_login_register)
+    val loginRegisterText = if (GoogleAccountConfig.isConfigured) "登入 Wynime" else stringResource(Lang.settings_account_login_register)
 
     Surface(
         checked = checked,
@@ -57,7 +58,7 @@ internal fun SelfInfoBanner(
                 }
             } else {
                 AvatarImage(
-                    state.selfInfo?.avatarUrl?.takeIf { isLogin },
+                    state.avatarUrl?.takeIf { isLogin },
                     Modifier
                         .clip(CircleShape)
                         .size(64.dp)
@@ -66,7 +67,7 @@ internal fun SelfInfoBanner(
 
                 Column(Modifier.padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     val (defaultTitle, subtitle) = state.selfInfo.calculateDisplay()
-                    val title = state.loadError?.let { selfInfoLoadErrorText(it) } ?: defaultTitle
+                    val title = state.wynimeName ?: state.loadError?.let { selfInfoLoadErrorText(it) } ?: defaultTitle
                     ProvideTextStyleContentColor(
                         MaterialTheme.typography.titleMedium,
                         MaterialTheme.colorScheme.onSurface,

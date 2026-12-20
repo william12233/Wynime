@@ -1,5 +1,9 @@
 package com.wynime.app.ui.user
 
+import com.wynime.app.data.repository.user.TokenSave
+import kotlinx.coroutines.flow.map
+import com.wynime.app.domain.session.AccountSessionManager
+import com.wynime.app.domain.session.GoogleAccountConfig
 import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +30,8 @@ data class SelfInfoUiState(
 
     val bangumiConnected: Boolean?,
     val loadError: LoadError? = null,
+    val wynimeName: String? = null,
+    val avatarUrl: String? = selfInfo?.avatarUrl,
 )
 
 @TestOnly
@@ -52,7 +58,11 @@ class SelfInfoStateProducer(
     private val sessionStateProvider: SessionStateProvider by koin.inject()
     private val userRepository: UserRepository by koin.inject()
 
-    val flow = combine(
+    private val accounts: AccountSessionManager by koin.inject()
+
+    private fun profileFlow() = if (GoogleAccountConfig.isConfigured) {
+        accounts.account.map { it.toWynimeProfile() }
+    } else combine(
         sessionStateProvider.stateFlow,
         userRepository.selfInfoFlow,
         userRepository.selfInfoLoadError,
@@ -65,7 +75,9 @@ class SelfInfoStateProducer(
             bangumiConnected = isSessionValid && sessionState.bangumiConnected,
             loadError = loadError.takeIf { isSessionValid },
         )
-    }.stateIn(
+    }
+
+    val flow = profileFlow().stateIn(
         CoroutineScope(flowContext),
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = SelfInfoUiState(
@@ -76,3 +88,13 @@ class SelfInfoStateProducer(
         ),
     )
 }
+
+
+internal fun TokenSave.AccountSave?.toWynimeProfile() = SelfInfoUiState(
+    selfInfo = null,
+    isLoading = false,
+    isSessionValid = this != null,
+    bangumiConnected = this?.bangumiLinked == true,
+    wynimeName = this?.let { it.displayName?.takeIf(String::isNotBlank) ?: it.email ?: "Wynime" },
+    avatarUrl = this?.avatarUrl,
+)

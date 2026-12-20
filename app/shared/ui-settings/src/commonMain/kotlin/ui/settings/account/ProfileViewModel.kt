@@ -1,5 +1,7 @@
 package com.wynime.app.ui.settings.account
 
+import com.wynime.app.domain.session.AccountSessionManager
+import com.wynime.app.domain.session.GoogleAccountConfig
 import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
@@ -14,11 +16,12 @@ import org.koin.core.component.inject
 
 class ProfileViewModel : AbstractViewModel(), KoinComponent {
     private val userRepo: UserRepository by inject()
+    private val accounts: AccountSessionManager by inject()
     private val selfInfoStateProvider = SelfInfoStateProducer(koin = getKoin())
     val stateFlow = selfInfoStateProvider.flow.map { state ->
         AccountSettingsState(state, state.isSessionValid == true && state.bangumiConnected == true)
     }.stateInBackground(AccountSettingsState.Empty, SharingStarted.WhileSubscribed(5_000))
-    suspend fun logout() = userRepo.clearSelfInfo()
+    suspend fun logout() = if (GoogleAccountConfig.isConfigured) accounts.logout() else userRepo.clearSelfInfo()
 }
 
 @Immutable

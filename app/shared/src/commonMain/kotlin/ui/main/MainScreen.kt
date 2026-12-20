@@ -1,5 +1,6 @@
 package com.wynime.app.ui.main
 
+import com.wynime.app.domain.session.GoogleAccountConfig
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -169,7 +170,13 @@ private fun MainScreenContent(
             onNavigateToPage = onNavigateToPage,
             onNavigateToSettings = onNavigateToSettings,
             onNavigateToSearch = onNavigateToSearch,
-            onLogin = { showAccountSettingsPopup = true },
+            onLogin = {
+                if (GoogleAccountConfig.isConfigured && selfInfo.isSessionValid != true) {
+                    onNavigateToSettings(SettingsTab.PROFILE)
+                } else {
+                    showAccountSettingsPopup = true
+                }
+            },
             explorationPageViewModel = explorationPageViewModel,
             userCollectionsViewModel = userCollectionsViewModel,
             downloadManagementViewModel = downloadManagementViewModel,

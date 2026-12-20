@@ -1,5 +1,6 @@
 package com.wynime.app.ui.main
 
+import com.wynime.app.domain.session.GoogleAccountConfig
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -146,7 +147,7 @@ fun WynimeAppContent(wynimeNavigator: WynimeNavigator) {
                 )
                 BangumiSessionExpiredPromptHost(
                     viewModel = wynimeAppViewModel,
-                    enabled = appMode == AppMode.General && appState.initialNavRoute is NavRoutes.Main,
+                    enabled = !GoogleAccountConfig.isConfigured && appMode == AppMode.General && appState.initialNavRoute is NavRoutes.Main,
                     onLogin = {
                         wynimeNavigator.navigateBangumiAuthorize()
                     },
@@ -208,6 +209,13 @@ private fun WynimeAppContentImpl(
                 }
             }
             entry<NavRoutes.OAuthAuthorize> { route ->
+                if (GoogleAccountConfig.isConfigured) {
+                    LaunchedEffect(route) {
+                        wynimeNavigator.popBackStack(route, inclusive = true)
+                        wynimeNavigator.navigateLogin()
+                    }
+                    return@entry
+                }
                 val platform = OAuthPlatform.BANGUMI
                 val vm = viewModel<OAuthAuthorizeViewModel>(key = platform.id) { OAuthAuthorizeViewModel(platform) }
                 OAuthAuthorizeScreen(
@@ -357,8 +365,10 @@ private fun WynimeAppContentImpl(
                     viewModel {
                         SettingsViewModel()
                     },
-                    onNavigateToBangumiLogin = { wynimeNavigator.navigateBangumiAuthorize() },
-                    onNavigateToOAuth = { if (it == OAuthPlatform.BANGUMI) wynimeNavigator.navigateBangumiAuthorize() },
+                    onNavigateToOAuth = {
+                        if (GoogleAccountConfig.isConfigured) wynimeNavigator.navigateLogin()
+                        else wynimeNavigator.navigate(NavRoutes.OAuthAuthorize(it.id))
+                    },
                     loadOpenSourceLibrariesJsons = ::loadOpenSourceLibrariesJsons,
                     Modifier.fillMaxSize(),
                     route.tab,

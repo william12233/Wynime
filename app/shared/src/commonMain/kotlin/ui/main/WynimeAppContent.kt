@@ -433,7 +433,7 @@ private fun WynimeAppContentImpl(
                             cacheId = it.id,
                         )
                     },
-                    onClickLogin = { },
+                    onClickLogin = { wynimeNavigator.navigateLogin() },
                     onNavigateCacheDetail = { wynimeNavigator.navigateCacheDetails(it) },
                     modifier = Modifier.fillMaxSize(),
                     navigationIcon = {

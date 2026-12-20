@@ -1,5 +1,10 @@
 package com.wynime.app.ui.settings.account
 
+import androidx.compose.runtime.CompositionLocalProvider
+import com.wynime.app.ui.foundation.LocalPlatform
+import com.wynime.utils.platform.Arch
+import com.wynime.utils.platform.Platform
+import com.wynime.utils.platform.currentPlatform
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
@@ -51,26 +56,29 @@ class BangumiTrackingSyncScreenTest {
         isSyncing: Boolean = false,
     ) {
         setContent {
-            ProvideCompositionLocalsForPreview {
-                BangumiTrackingSyncContent(
-                    connection = connection,
-                    settings = BangumiTrackingSyncSettings(),
-                    isSyncing = isSyncing,
-                    syncState = syncState,
-                    isTesting = false,
-                    result = result,
-                    error = null,
-                    summary = BangumiTrackingSyncSummary(
-                        lastSuccessfulSyncAt = null,
-                        localCount = 2,
-                        remoteCount = 3,
-                    ),
-                    onNavigateToLogin = { callbacks.loginClicks++ },
-                    onTestConnection = {},
-                    onSyncNow = { callbacks.syncClicks++ },
-                    onSetShowResult = { callbacks.showResultValues += it },
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                )
+            val platform = runCatching { currentPlatform() }.getOrElse { Platform.Windows(Arch.X86_64) }
+            CompositionLocalProvider(LocalPlatform provides platform) {
+                ProvideCompositionLocalsForPreview {
+                    BangumiTrackingSyncContent(
+                        connection = connection,
+                        settings = BangumiTrackingSyncSettings(),
+                        isSyncing = isSyncing,
+                        syncState = syncState,
+                        isTesting = false,
+                        result = result,
+                        error = null,
+                        summary = BangumiTrackingSyncSummary(
+                            lastSuccessfulSyncAt = null,
+                            localCount = 2,
+                            remoteCount = 3,
+                        ),
+                        onNavigateToLogin = { callbacks.loginClicks++ },
+                        onTestConnection = {},
+                        onSyncNow = { callbacks.syncClicks++ },
+                        onSetShowResult = { callbacks.showResultValues += it },
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                    )
+                }
             }
         }
     }

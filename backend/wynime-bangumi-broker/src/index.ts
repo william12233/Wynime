@@ -77,7 +77,7 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (url.pathname === "/app/oauth-complete" && request.method === "GET") {
     return oauthAppLinkFallback(url, env);
   }
-  if (env.WYNIME_ENVIRONMENT === "staging" && url.pathname === "/api/v1/oauth/google/start" && request.method === "GET") {
+  if (url.pathname === "/api/v1/oauth/google/start" && request.method === "GET") {
     const state = url.searchParams.get("state") ?? "";
     if (!/^[a-zA-Z0-9_-]{16,256}$/.test(state)) throw new HttpError(400, "invalid_state");
     const clientId = env.GOOGLE_CLIENT_ID?.trim();

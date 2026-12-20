@@ -184,6 +184,21 @@ afterEach(() => {
 });
 
 describe("google account", () => {
+  it("starts Google sign-in with the registered production callback only", async () => {
+    const { env } = createEnv();
+    const path = "/api/v1/oauth/google/start?state=wynime-production-state&redirect_uri=https://other.invalid";
+    env.GOOGLE_CLIENT_ID = "web.apps.googleusercontent.com";
+    const response = await request(env, path);
+    expect(response.status).toBe(302);
+    const target = new URL(response.headers.get("location")!);
+    expect(target.origin).toBe("https://accounts.google.com");
+    expect(target.searchParams.get("redirect_uri")).toBe("https://broker.test/app/oauth-complete");
+    expect(target.searchParams.get("state")).toBe("wynime-production-state");
+    expect(target.href).not.toContain("test-google-secret");
+    env.APP_LINK_REDIRECT_URI = "https://staging.invalid/app/oauth-complete";
+    expect((await request(env, path)).status).toBe(503);
+  });
+
   it("registers and logs in with a Google ID token", async () => {
     const { env } = createEnv();
     const first = await login(env, "User@Example.com");

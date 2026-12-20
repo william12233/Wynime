@@ -15,15 +15,23 @@ object GoogleAccountConfig {
         private set
     val redirectUri get() = "https://${WynimeCloudClient.brokerHost}/app/oauth-complete"
 
+    private var useBroker = false
+
+    fun configureProductionAndroid() {
+        check(!WynimeCloudClient.staging)
+        useBroker = true
+    }
+
     fun configurePreview(id: String) {
+        useBroker = true
         WynimeCloudClient.useStaging()
         clientId = id
     }
 
-    val isConfigured: Boolean get() = clientId.isNotBlank() || WynimeCloudClient.staging
+    val isConfigured: Boolean get() = clientId.isNotBlank() || useBroker
 
     fun authorizeUrl(state: String): String {
-        if (WynimeCloudClient.staging && clientId.isBlank()) {
+        if (useBroker && clientId.isBlank()) {
             return "https://${WynimeCloudClient.brokerHost}/api/v1/oauth/google/start?state=" +
                 encodeQueryComponent(state)
         }

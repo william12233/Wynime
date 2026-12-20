@@ -2,7 +2,6 @@ package com.wynime.app.ui.mature
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -10,20 +9,26 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
-import com.wynime.app.data.models.preference.ThemeSettings
-import com.wynime.app.ui.foundation.theme.LocalThemeSettings
 import com.wynime.app.domain.mature.MatureSubjectCard
 import com.wynime.app.domain.mature.MatureHomeSection
 import com.wynime.app.domain.mature.MatureSubjectRef
 import com.wynime.app.navigation.MainScreenPage
-import com.wynime.app.ui.foundation.animation.ProvideWynimeMotionCompositionLocals
-import com.wynime.app.ui.framework.assertScreenshot
+import com.wynime.app.ui.foundation.LocalPlatform
+import com.wynime.app.ui.foundation.ProvideCompositionLocalsForPreview
+import com.wynime.utils.platform.Arch
+import com.wynime.utils.platform.Platform
+import com.wynime.utils.platform.currentPlatform
+import com.wynime.app.navigation.SettingsTab
+import com.wynime.app.ui.lang.Lang
+import com.wynime.app.ui.lang.mature_empty_no_source_description
+import com.wynime.app.ui.lang.mature_empty_no_source_title
+import com.wynime.app.ui.lang.mature_open_plugin_store
+import org.jetbrains.compose.resources.stringResource
 import com.wynime.app.ui.framework.runWynimeComposeUiTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -32,8 +37,9 @@ import kotlin.math.abs
 
 @Composable
 private fun TestTheme(content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalThemeSettings provides ThemeSettings.Default) {
-        MaterialTheme(content = content)
+    val platform = runCatching { currentPlatform() }.getOrElse { Platform.Windows(Arch.X86_64) }
+    CompositionLocalProvider(LocalPlatform provides platform) {
+        ProvideCompositionLocalsForPreview { content() }
     }
 }
 
@@ -45,20 +51,18 @@ class MatureMainContentTest {
         var requested: String? = null
         setContent {
             TestTheme {
-                ProvideWynimeMotionCompositionLocals {
-                    Box(Modifier.size(400.dp, 800.dp)) {
-                        MatureMainContent(
-                            state = MatureMainUiState(isLoading = false, hasSource = true, homeSections = listOf(section)),
-                            page = MainScreenPage.Exploration,
-                            onNavigateToPage = {},
-                            onNavigateToSearch = {},
-                            onNavigateToSettings = {},
-                            onClickSubject = {},
-                            onSelectCategory = { requested = it },
-                            cacheContent = {},
-                            navigationLayoutType = NavigationSuiteType.NavigationBar,
-                        )
-                    }
+                Box(Modifier.size(400.dp, 800.dp)) {
+                    MatureMainContent(
+                        state = MatureMainUiState(isLoading = false, hasSource = true, homeSections = listOf(section)),
+                        page = MainScreenPage.Exploration,
+                        onNavigateToPage = {},
+                        onNavigateToSearch = {},
+                        onNavigateToSettings = {},
+                        onClickSubject = {},
+                        onSelectCategory = { requested = it },
+                        cacheContent = {},
+                        navigationLayoutType = NavigationSuiteType.NavigationBar,
+                    )
                 }
             }
         }
@@ -74,27 +78,36 @@ class MatureMainContentTest {
 
     @Test
     fun `home shows empty state without source plugin`() = runWynimeComposeUiTest {
+        var destination: SettingsTab? = null
+        lateinit var title: String
+        lateinit var description: String
+        lateinit var action: String
         setContent {
             TestTheme {
-                ProvideWynimeMotionCompositionLocals {
-                    Box(Modifier.size(400.dp, 800.dp).testTag("mature_root")) {
-                        MatureMainContent(
-                            state = MatureMainUiState(isLoading = false, hasSource = false),
-                            page = MainScreenPage.Exploration,
-                            onNavigateToPage = {},
-                            onNavigateToSearch = {},
-                            onNavigateToSettings = {},
-                            onClickSubject = {},
-                            onSelectCategory = {},
-                            cacheContent = {},
-                            navigationLayoutType = NavigationSuiteType.NavigationBar,
-                        )
-                    }
+                title = stringResource(Lang.mature_empty_no_source_title)
+                description = stringResource(Lang.mature_empty_no_source_description)
+                action = stringResource(Lang.mature_open_plugin_store)
+                Box(Modifier.size(400.dp, 800.dp)) {
+                    MatureMainContent(
+                        state = MatureMainUiState(isLoading = false, hasSource = false),
+                        page = MainScreenPage.Exploration,
+                        onNavigateToPage = {},
+                        onNavigateToSearch = {},
+                        onNavigateToSettings = { destination = it },
+                        onClickSubject = {},
+                        onSelectCategory = {},
+                        cacheContent = {},
+                        navigationLayoutType = NavigationSuiteType.NavigationBar,
+                    )
                 }
             }
         }
         onNodeWithTag("mature_home_empty").assertIsDisplayed()
-        onNodeWithTag("mature_root").assertScreenshot("/screenshots/mature-main/home-empty.png")
+        onNodeWithText(title).assertIsDisplayed()
+        onNodeWithText(description).assertIsDisplayed()
+        onNodeWithText(action).assertIsDisplayed().performClick()
+        waitForIdle()
+        assertEquals(SettingsTab.MEDIA_SOURCE, destination)
     }
 
     @Test
@@ -115,24 +128,22 @@ class MatureMainContentTest {
         )
         setContent {
             TestTheme {
-                ProvideWynimeMotionCompositionLocals {
-                    Box(Modifier.size(400.dp, 800.dp)) {
-                        MatureMainContent(
-                            state = MatureMainUiState(
-                                isLoading = false,
-                                hasSource = true,
-                                favorites = favorites,
-                            ),
-                            page = page,
-                            onNavigateToPage = { page = it },
-                            onNavigateToSearch = {},
-                            onNavigateToSettings = {},
-                            onClickSubject = {},
-                            onSelectCategory = {},
-                            cacheContent = {},
-                            navigationLayoutType = NavigationSuiteType.NavigationBar,
-                        )
-                    }
+                Box(Modifier.size(400.dp, 800.dp)) {
+                    MatureMainContent(
+                        state = MatureMainUiState(
+                            isLoading = false,
+                            hasSource = true,
+                            favorites = favorites,
+                        ),
+                        page = page,
+                        onNavigateToPage = { page = it },
+                        onNavigateToSearch = {},
+                        onNavigateToSettings = {},
+                        onClickSubject = {},
+                        onSelectCategory = {},
+                        cacheContent = {},
+                        navigationLayoutType = NavigationSuiteType.NavigationBar,
+                    )
                 }
             }
         }

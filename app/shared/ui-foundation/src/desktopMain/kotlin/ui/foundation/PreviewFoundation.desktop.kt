@@ -12,13 +12,13 @@ import com.wynime.app.platform.LocalContext
 import com.wynime.app.platform.PlatformWindow
 import com.wynime.app.ui.foundation.layout.LocalPlatformWindow
 import com.wynime.utils.platform.annotations.TestOnly
-import com.wynime.utils.platform.currentPlatform
 import java.io.File
 
 @Composable
 @TestOnly
 @PublishedApi
 internal actual inline fun ProvidePlatformCompositionLocalsForPreview(crossinline content: @Composable () -> Unit) {
+    val platform = LocalPlatform.current
     val windowState = remember { WindowState(size = DpSize(1920.dp, 1080.dp)) }
     CompositionLocalProvider(
         LocalContext provides remember {
@@ -30,8 +30,8 @@ internal actual inline fun ProvidePlatformCompositionLocalsForPreview(crossinlin
                 ExtraWindowProperties(),
             )
         },
-        LocalPlatformWindow provides remember(windowState) {
-            PlatformWindow(0L, null, windowState, currentPlatform())
+        LocalPlatformWindow provides remember(windowState, platform) {
+            PlatformWindow(0L, null, windowState, platform)
         },
     ) {
         content()

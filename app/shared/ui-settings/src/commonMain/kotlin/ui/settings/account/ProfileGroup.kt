@@ -9,6 +9,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,6 +30,8 @@ import com.wynime.app.ui.foundation.layout.isHeightAtLeastExpanded
 import com.wynime.app.ui.foundation.rememberAsyncHandler
 import com.wynime.app.ui.foundation.widgets.HeroIcon
 import com.wynime.app.ui.lang.Lang
+import com.wynime.app.ui.lang.settings_wynime_account_delete
+import com.wynime.app.ui.lang.settings_wynime_account_delete_warning
 import com.wynime.app.ui.lang.settings_account_tracking_sync_description
 import com.wynime.app.ui.lang.settings_account_tracking_sync_title
 import com.wynime.app.ui.settings.framework.components.SettingsScope
@@ -50,6 +55,21 @@ fun SettingsScope.ProfileGroup(
     val account by accountVm.account.collectAsStateWithLifecycle(initialValue = null)
     val devices by accountVm.devices.collectAsStateWithLifecycle()
     val accountError by accountVm.error.collectAsStateWithLifecycle()
+    val accountBusy by accountVm.busy.collectAsStateWithLifecycle()
+    var confirmDeletion by remember(account?.accountId) { mutableStateOf(false) }
+    if (confirmDeletion) {
+        account?.email?.takeIf { it.isNotBlank() }?.let { email ->
+            DeleteWynimeAccountDialog(
+                expectedEmail = email,
+                busy = accountBusy,
+                onDismiss = { confirmDeletion = false },
+                onConfirm = { confirmation ->
+                    confirmDeletion = false
+                    scope.launch { accountVm.deleteAccount(confirmation) }
+                },
+            )
+        }
+    }
     LaunchedEffect(account?.accountId) {
         if (account != null) accountVm.refreshDevices()
     }
@@ -142,11 +162,11 @@ fun SettingsScope.ProfileGroup(
                     onClick = { scope.launch { accountVm.logout() } },
                     modifier = Modifier.testTag("wynime-logout"),
                 )
-                account?.email?.let { email ->
+                account?.email?.takeIf { it.isNotBlank() }?.let {
                     TextItem(
-                        title = { Text("刪除 Wynime 帳號") },
-                        description = { Text("刪除帳號與雲端同步資料，此操作無法復原。") },
-                        onClick = { scope.launch { accountVm.deleteAccount(email) } },
+                        title = { Text(stringResource(Lang.settings_wynime_account_delete)) },
+                        description = { Text(stringResource(Lang.settings_wynime_account_delete_warning)) },
+                        onClick = if (accountBusy) null else { { confirmDeletion = true } },
                         modifier = Modifier.testTag("wynime-delete-account"),
                     )
                 }

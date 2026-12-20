@@ -354,9 +354,10 @@ describe("Bangumi binding", () => {
     await expect(start.json()).resolves.toEqual({ error: "app_link_not_configured" });
   });
 
-  it("links Bangumi, adopts legacy sync keys, and unlinks", async () => {
+  it.each(["owner", "other", "login"])("checks link ticket recipient and purpose (%s)", async (recipient) => {
     const { env, markerStorage } = createEnv();
     const session = await login(env, "link@example.com");
+    const other = await login(env, "other@example.com");
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
@@ -393,6 +394,12 @@ describe("Bangumi binding", () => {
     const ticket = new URL(callback.headers.get("location")!).searchParams.get("ticket");
     expect(ticket).toBeTruthy();
 
+    if (recipient !== "owner") {
+      const path = recipient === "login" ? "/api/v1/oauth/bangumi/ticket/exchange" : "/api/v1/account/bangumi/link/complete";
+      const rejected = await request(env, path, post({ ticket }, other.accessToken));
+      expect(rejected.status).toBe(403);
+      return;
+    }
     const complete = await request(
       env,
       "/api/v1/account/bangumi/link/complete",

@@ -238,7 +238,7 @@ async function completeOAuth(url: URL, env: Env): Promise<Response> {
     const ticket = randomToken();
     const ticketHash = await hashToken(ticket);
     failureStage = "ticket_encrypt";
-    const payloadCiphertext = await encryptJson({ ticket, grant }, env.SESSION_ENCRYPTION_KEY);
+    const payloadCiphertext = await encryptJson({ ticket, grant, purpose: stateRecord.purpose ?? "login", accountId: stateRecord.accountId }, env.SESSION_ENCRYPTION_KEY);
     const ticketRecord: OAuthTicketRecord = {
       expiresAt: Date.now() + OAUTH_TICKET_TTL_MS,
       payloadCiphertext,
@@ -280,7 +280,7 @@ async function oauthResult(url: URL, env: Env): Promise<Response> {
   if (result.status !== "complete" || !result.payloadCiphertext) {
     throw new HttpError(404, "oauth_ticket_unavailable");
   }
-  const payload = await decryptJson<{ ticket: string; grant: BangumiGrant }>(
+  const payload = await decryptJson<{ ticket: string; grant: BangumiGrant; purpose?: string; accountId?: string }>(
     result.payloadCiphertext,
     env.SESSION_ENCRYPTION_KEY,
   );
@@ -299,11 +299,12 @@ async function exchangeTicket(request: Request, env: Env): Promise<Response> {
   });
   if (!payloadCiphertext) throw new HttpError(410, "ticket_expired");
 
-  const payload = await decryptJson<{ ticket: string; grant: BangumiGrant }>(
+  const payload = await decryptJson<{ ticket: string; grant: BangumiGrant; purpose?: string; accountId?: string }>(
     payloadCiphertext,
     env.SESSION_ENCRYPTION_KEY,
   );
   if (payload.ticket !== body.ticket) throw new HttpError(410, "ticket_expired");
+  if (payload.purpose !== "login") throw new HttpError(403, "invalid_ticket_purpose");
   return createSession(payload.grant, env);
 }
 
@@ -806,11 +807,14 @@ async function completeBangumiLink(request: Request, env: Env): Promise<Response
     now: Date.now(),
   });
   if (!payloadCiphertext) throw new HttpError(410, "ticket_expired");
-  const payload = await decryptJson<{ ticket: string; grant: BangumiGrant }>(
+  const payload = await decryptJson<{ ticket: string; grant: BangumiGrant; purpose?: string; accountId?: string }>(
     payloadCiphertext,
     env.SESSION_ENCRYPTION_KEY,
   );
   if (payload.ticket !== body.ticket) throw new HttpError(410, "ticket_expired");
+  if (payload.purpose !== "link" || payload.accountId !== account.accountId) {
+    throw new HttpError(403, "invalid_link_ticket");
+  }
   const result = await rpc<
     | { ok: true; account: AccountRecord }
     | { ok: false; error: string }

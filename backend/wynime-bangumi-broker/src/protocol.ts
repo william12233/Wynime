@@ -199,6 +199,7 @@ export interface AccountSessionRecord {
 
 export interface AccountAccessTokenPayload {
   typ: "account-access";
+  familyId: string;
   accountId: string;
   deviceId: string;
   expiresAt: number;

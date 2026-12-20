@@ -22,7 +22,7 @@ export type AccountCommand =
       avatarUrl?: string;
       now: number;
     }
-  | { op: "getAccount"; accountId: string }
+  | { op: "getAccount"; accountId: string; deviceId: string; familyId: string }
   | {
       op: "createAccountSession";
       sessionHash: string;
@@ -60,7 +60,12 @@ export async function executeAccountCommand(
     case "getOrCreateGoogleAccount":
       return getOrCreateGoogleAccount(storage, command);
     case "getAccount":
-      return (await storage.get<AccountRecord>(accountKey(command.accountId))) ?? null;
+      return storage.transaction(async (tx) => {
+        const devices = await readDevices(tx, command.accountId);
+        if (!devices.some(d => d.deviceId === command.deviceId &&
+            d.familyId === command.familyId && d.expiresAt > Date.now())) return null;
+        return await tx.get<AccountRecord>(accountKey(command.accountId)) ?? null;
+      });
     case "createAccountSession":
       return createAccountSession(storage, command);
     case "rotateAccountSession":
@@ -191,6 +196,7 @@ async function rotateAccountSession(
       ok: true as const,
       accountId: current.accountId,
       deviceId: current.deviceId,
+      familyId: current.familyId,
     };
   });
 }
@@ -246,6 +252,15 @@ async function linkBangumi(
     if (linkedAccountId && linkedAccountId !== command.accountId) {
       return { ok: false as const, error: "bangumi_linked_elsewhere" as const };
     }
+    const source = "playback-record:" + encodeURIComponent(command.userKey) + ":";
+    const target = encodeURIComponent("account:" + command.accountId);
+    const cursorKey = "playback-cursor:" + target;
+    let cursor = await tx.get<number>(cursorKey) ?? 0;
+    for (const [key, record] of await tx.list<{ cursor: number }>({ prefix: source })) {
+      const destination = "playback-record:" + target + ":" + key.slice(source.length);
+      if (!await tx.get(destination)) await tx.put(destination, { ...record, cursor: ++cursor });
+    }
+    await tx.put(cursorKey, cursor);
     const next: AccountRecord = {
       ...account,
       bangumi: {

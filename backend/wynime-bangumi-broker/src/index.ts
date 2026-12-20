@@ -1,5 +1,5 @@
 import { decryptJson, encryptJson, hashToken, randomToken } from "./crypto";
-import { CollectionStore } from "./collection-store";
+import { CollectionStore, type StoredRecord } from "./collection-store";
 import { ReplayMarker } from "./replay-markers";
 import { collectionRemoval } from "./collection-removal";
 import type {
@@ -389,7 +389,7 @@ async function syncCollections(request: Request, env: Env): Promise<Response> {
   const syncedMutationIds: string[] = [];
   const outcomes = await mapWithConcurrency(stored.pendingChanges, 4, async (mutation) => {
     try {
-      await pushCollectionMutation(env, grant, session.userKey, mutation);
+      await pushCollectionMutation(env, grant, grant.userKey, mutation);
       syncedMutationIds.push(mutation.mutationId);
       return true;
     } catch (error) {
@@ -693,7 +693,7 @@ async function refreshAccountSession(request: Request, env: Env): Promise<Respon
   const now = Date.now();
   const expiresAt = now + ACCOUNT_REFRESH_TTL_MS;
   const result = await rpc<
-    | { ok: true; accountId: string; deviceId: string }
+    | { ok: true; accountId: string; deviceId: string; familyId: string }
     | { ok: false; error: string }
   >(env, {
     op: "rotateAccountSession",
@@ -704,7 +704,7 @@ async function refreshAccountSession(request: Request, env: Env): Promise<Respon
   });
   if (!result.ok) throw new HttpError(401, result.error);
   return json({
-    accessToken: await createAccountAccessToken(env, result.accountId, result.deviceId),
+    accessToken: await createAccountAccessToken(env, result.accountId, result.deviceId, result.familyId),
     accessExpiresAtMillis: now + ACCOUNT_ACCESS_TTL_MS,
     refreshToken: nextRefreshToken,
     refreshExpiresAtMillis: expiresAt,
@@ -826,11 +826,20 @@ async function completeBangumiLink(request: Request, env: Env): Promise<Response
     now: Date.now(),
   });
   if (!result.ok) throw new HttpError(409, result.error);
+  const target = "account:" + account.accountId;
+  const checkpoint = "legacy:" + payload.grant.userKey;
+  let after = await collectionRpc<string>(env, target, { op: "checkpoint", checkpoint });
+  for (let page = 0; after !== "done" && page < 12; page++) {
+    const batch = await collectionRpc<{ records: StoredRecord[]; next?: string }>(
+      env, payload.grant.userKey, { op: "exportPage", after: after || undefined });
+    after = batch.next ?? "done";
+    await collectionRpc(env, target, { op: "importPage", records: batch.records, checkpoint, next: after });
+  }
   return json({
     ok: true,
     bangumiLinked: true,
     bangumiUserKey: payload.grant.userKey,
-    legacyDataAdopted: true,
+    legacyDataAdopted: after === "done",
   });
 }
 
@@ -902,6 +911,7 @@ async function issueAccountTokens(
   const now = Date.now();
   const refreshToken = randomToken();
   const refreshExpiresAt = now + ACCOUNT_REFRESH_TTL_MS;
+  const familyId = randomToken(18);
   await rpc(env, {
     op: "createAccountSession",
     sessionHash: await hashToken(refreshToken),
@@ -909,14 +919,14 @@ async function issueAccountTokens(
     record: {
       accountId: account.accountId,
       deviceId,
-      familyId: randomToken(18),
+      familyId,
       createdAt: now,
       lastUsedAt: now,
       expiresAt: refreshExpiresAt,
     },
   });
   return {
-    accessToken: await createAccountAccessToken(env, account.accountId, deviceId),
+    accessToken: await createAccountAccessToken(env, account.accountId, deviceId, familyId),
     accessExpiresAtMillis: now + ACCOUNT_ACCESS_TTL_MS,
     refreshToken,
     refreshExpiresAtMillis: refreshExpiresAt,
@@ -927,11 +937,13 @@ async function createAccountAccessToken(
   env: Env,
   accountId: string,
   deviceId: string,
+  familyId: string,
 ): Promise<string> {
   requireAccountSecrets(env);
   return encryptJson(
     {
       typ: "account-access",
+      familyId,
       accountId,
       deviceId,
       expiresAt: Date.now() + ACCOUNT_ACCESS_TTL_MS,
@@ -948,6 +960,8 @@ async function authenticateAccount(
   if (!payload) throw new HttpError(401, "invalid_access_token");
   const account = await rpc<AccountRecord | null>(env, {
     op: "getAccount",
+    deviceId: payload.deviceId,
+    familyId: payload.familyId,
     accountId: payload.accountId,
   });
   if (!account) throw new HttpError(401, "account_not_found");
@@ -1048,12 +1062,14 @@ async function authenticateSession(request: Request, env: Env): Promise<SessionR
   if (!payload) throw new HttpError(401, "session_expired");
   const account = await rpc<AccountRecord | null>(env, {
     op: "getAccount",
+    deviceId: payload.deviceId,
+    familyId: payload.familyId,
     accountId: payload.accountId,
   });
   if (!account) throw new HttpError(401, "session_expired");
   if (account.bangumi) {
     return {
-      userKey: account.bangumi.userKey,
+      userKey: "account:" + account.accountId,
       expiresAt: payload.expiresAt,
       payloadCiphertext: account.bangumi.payloadCiphertext,
     };

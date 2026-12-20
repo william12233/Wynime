@@ -16,7 +16,7 @@ interface StoredField {
   mutationId: string;
 }
 
-interface StoredRecord {
+export interface StoredRecord {
   kind: "subject" | "episode";
   subjectId: number;
   episodeId?: number;
@@ -44,6 +44,9 @@ type CollectionStoreCommand =
   | { op: "sync"; request: CollectionSyncRequest }
   | { op: "markUpstreamSynced"; mutationIds: string[] }
   | { op: "storageProbe" }
+  | { op: "exportPage"; after?: string }
+  | { op: "importPage"; records: StoredRecord[]; checkpoint: string; next: string }
+  | { op: "checkpoint"; checkpoint: string }
   | { op: "wipe" };
 
 const META_KEY = "meta";
@@ -73,6 +76,20 @@ export class CollectionStore {
 
     try {
       const command = (await request.json()) as CollectionStoreCommand;
+      if (command.op === "exportPage") {
+        const rows = await this.state.storage.list<StoredRecord>({
+          prefix: RECORD_PREFIX, startAfter: command.after, limit: STORAGE_BATCH_SIZE,
+        });
+        const next = rows.size === STORAGE_BATCH_SIZE ? [...rows.keys()].pop() : undefined;
+        return json({ ok: true, result: { records: [...rows.values()], next } });
+      }
+      if (command.op === "checkpoint") {
+        return json({ ok: true, result: await this.state.storage.get(command.checkpoint) ?? "" });
+      }
+      if (command.op === "importPage") {
+        await this.importPage(command);
+        return json({ ok: true });
+      }
       const result = command.op === "sync"
         ? await this.sync(command.request)
         : command.op === "markUpstreamSynced"
@@ -84,6 +101,25 @@ export class CollectionStore {
     } catch {
       return json({ ok: false, error: "collection_store_request_failed" }, 400);
     }
+  }
+
+  // Imports fill gaps only. Local edits, including tombstones, remain authoritative.
+  private async importPage(page: Extract<CollectionStoreCommand, { op: "importPage" }>) {
+    await this.state.storage.transaction(async (tx) => {
+      const meta = await this.readMeta(tx);
+      for (const row of page.records) {
+        const key = recordKey(row.kind, row.subjectId, row.episodeId);
+        const existing = await tx.get<StoredRecord>(key);
+        if (existing?.fields.collectionType?.value === "NOT_COLLECTED") continue;
+        const fields = { ...row.fields, ...existing?.fields };
+        if (existing && Object.keys(fields).length === Object.keys(existing.fields).length) continue;
+        const revision = ++meta.cursor;
+        await tx.put(key, { ...row, fields, revision });
+        await tx.put(logKey(revision), { recordKey: key, revision });
+      }
+      await tx.put(META_KEY, meta);
+      await tx.put(page.checkpoint, page.next);
+    });
   }
 
   private async sync(request: CollectionSyncRequest): Promise<CollectionStoreSyncResponse> {

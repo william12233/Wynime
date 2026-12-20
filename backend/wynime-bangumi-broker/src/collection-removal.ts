@@ -38,7 +38,7 @@ export async function collectionRemoval(
     const userResponse = await fetch(`${base}/v0/me`, { headers });
     if (!userResponse.ok) return response({ error: "bangumi_authentication_failed" }, userResponse.status === 401 ? 401 : 502);
     const user = await userResponse.json() as { id: number; username: string };
-    if (`bangumi:${user.id}` !== session.userKey || !user.username) return response({ error: "account_mismatch" }, 409);
+    if (`bangumi:${user.id}` !== grant.userKey || !user.username) return response({ error: "account_mismatch" }, 409);
     const remote = await fetch(`${base}/v0/users/${encodeURIComponent(user.username)}/collections/${subjectId}`, { headers });
     if (remote.status === 404) {
       record = { ...record, status: "confirmed" };

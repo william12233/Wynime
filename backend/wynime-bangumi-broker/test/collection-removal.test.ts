@@ -14,7 +14,7 @@ const rpc = async <T>(_: Env, command: any): Promise<T> => {
 async function session(userKey = "bangumi:123"): Promise<SessionRecord> {
   return {
     userKey, expiresAt: Date.now() + 60000,
-    payloadCiphertext: await encryptJson({ accessToken: "test-token" }, env.SESSION_ENCRYPTION_KEY),
+    payloadCiphertext: await encryptJson({ userKey, accessToken: "test-token" }, env.SESSION_ENCRYPTION_KEY),
   };
 }
 

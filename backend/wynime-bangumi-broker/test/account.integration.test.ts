@@ -301,6 +301,10 @@ describe("google account", () => {
       post({ refreshToken: phone.refreshToken }),
     );
     expect(phoneRefresh.status).toBe(401);
+    const revokedRead = await request(env, "/api/v1/account", {
+      headers: { authorization: "Bearer " + phone.accessToken },
+    });
+    expect(revokedRead.status).toBe(401);
 
     const logout = await request(
       env,
@@ -357,6 +361,16 @@ describe("Bangumi binding", () => {
   it.each(["owner", "other", "login"])("checks link ticket recipient and purpose (%s)", async (recipient) => {
     const { env, markerStorage } = createEnv();
     const session = await login(env, "link@example.com");
+    const desktop = await login(env, "link@example.com", "desktop");
+    const collections = async (token: string, changes: object[] = [], mode = "fast") => {
+      const result = await request(env, "/api/v1/collections/sync",
+        post({ deviceId: "test", cursor: 0, mode, changes }, token));
+      expect(result.status).toBe(200);
+      return result.json() as Promise<any>;
+    };
+    const change = { mutationId: "before", deviceId: "phone", kind: "subject", subjectId: 1,
+      modifiedAt: 100, changedFields: ["collectionType"], collectionType: "DONE" };
+    await collections(session.accessToken, [change]);
     const other = await login(env, "other@example.com");
     vi.stubGlobal(
       "fetch",
@@ -451,16 +465,26 @@ describe("Bangumi binding", () => {
     expect(sync.status).toBe(200);
     expect(
       [...markerStorage.values.keys()].some((key) =>
-        key.startsWith("playback-record:" + encodeURIComponent("bangumi:42") + ":"),
+        key.startsWith("playback-record:" + encodeURIComponent("account:" + session.accountId) + ":"),
       ),
     ).toBe(true);
 
+    const linked = await collections(desktop.accessToken, [{ ...change, subjectId: 2, mutationId: "during" }]);
+    expect(linked.records.map((r: any) => r.subjectId)).toEqual([1, 2]);
     const unlink = await request(
       env,
       "/api/v1/account/bangumi/unlink",
       post({}, session.accessToken),
     );
     expect(unlink.status).toBe(200);
+    const retained = await collections(session.accessToken, [change], "reconcile");
+    expect(retained.records).toEqual(linked.records);
+    expect(retained.pendingCount).toBe(2);
+    expect(retained.upstreamStatus).toBe("unavailable");
+    const playback = await request(env, "/api/v1/playback/sync",
+      post({ deviceId: "desktop", cursor: 0, changes: [] }, desktop.accessToken));
+    await expect(playback.json()).resolves.toMatchObject({ serverChanges: [{ positionMs: 1000 }] });
+    expect((await collections(other.accessToken)).records).toEqual([]);
     const statusAfter = await request(env, "/api/v1/account/bangumi/status", {
       headers: { authorization: "Bearer " + session.accessToken },
     });

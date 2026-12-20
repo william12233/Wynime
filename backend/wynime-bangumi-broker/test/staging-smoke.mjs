@@ -15,11 +15,23 @@ const runtime = new Miniflare(convertV4MiniflareOptions({
     [b.name, { className: b.class_name, useSQLite: true }])),
   bindings: {
     ...config.vars,
+    BANGUMI_CLIENT_ID: "fake-client",
+    BANGUMI_CLIENT_SECRET: "fake-secret",
+    BANGUMI_TOKEN_URL: "https://mock.invalid/access_token",
     GOOGLE_CLIENT_ID: "mock-client",
     SESSION_ENCRYPTION_KEY: crypto.randomUUID(),
   },
   outboundService: async req => {
-    assert.equal(new URL(req.url).pathname, "/tokeninfo");
+    const path = new URL(req.url).pathname;
+    if (path === "/access_token") return Response.json({
+      access_token: "mock", refresh_token: "mock-refresh", expires_in: 3600,
+    });
+    if (path === "/v0/me") return Response.json({ id: 42, username: "tester" });
+    if (path === "/v0/users/tester/collections") {
+      return Response.json({ total: 1, data: [{ subject_id: 2, type: 3 }] });
+    }
+    if (path === "/v0/users/-/collections/1") return new Response(null, { status: 204 });
+    assert.equal(path, "/tokeninfo");
     return Response.json({
       aud: "mock-client", iss: "https://accounts.google.com", exp: Date.now() / 1000 + 300,
       sub: "mock-user", email: "test@example.invalid", email_verified: true,
@@ -58,12 +70,33 @@ try {
     modifiedAt: 90, collectionType: "WISH" }]);
   assert.equal(stale.records[0].collectionType, "DONE");
   assert.equal(stale.pendingCount, 1);
+  const callback = async (state, query) => {
+    await call("/api/v1/account/bangumi/link/start", { state }, phone.accessToken);
+    const result = await runtime.dispatchFetch(
+      "https://staging.invalid/api/v1/oauth/bangumi/callback?state=" + state + "&" + query,
+      { redirect: "manual" },
+    );
+    assert.equal(result.status, 302);
+    return new URL(result.headers.get("location")).searchParams;
+  };
+  const cancelled = await callback("mock-cancellation-state", "error=access_denied");
+  assert.equal(cancelled.get("error"), "access_denied");
+  const retry = await callback("mock-retry-state-123456", "code=fake");
+  const linked = await call("/api/v1/account/bangumi/link/complete",
+    { ticket: retry.get("ticket") }, phone.accessToken);
+  assert.equal(linked.legacyDataAdopted, true);
+  const imported = await call("/api/v1/collections/sync",
+    { deviceId: "desktop", cursor: 0, mode: "reconcile", changes: [] }, pc.accessToken);
+  assert.equal(imported.records.length, 2);
+  assert.equal(imported.upstreamStatus, "synced");
+  await call("/api/v1/account/bangumi/unlink", {}, pc.accessToken);
+  assert.deepEqual((await sync(phone.accessToken, [])).records, imported.records);
   await call("/api/v1/account/devices/revoke", { deviceId: "phone" }, pc.accessToken);
   await call("/api/v1/account", undefined, phone.accessToken, 401);
   await call("/api/v1/account/delete", { email: "wrong@example.invalid" }, pc.accessToken, 400);
   await call("/api/v1/account/delete", { email: "test@example.invalid" }, pc.accessToken);
   await call("/api/v1/account", undefined, pc.accessToken, 401);
-  console.log("Local staging smoke passed with SQLite Durable Objects and mocked Google.");
+  console.log("Local staging smoke passed with SQLite Durable Objects and mocked Google and Bangumi.");
 } finally {
   await runtime.dispose();
 }

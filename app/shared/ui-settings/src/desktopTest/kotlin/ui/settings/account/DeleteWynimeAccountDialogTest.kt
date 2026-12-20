@@ -5,7 +5,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
-import com.wynime.app.ui.foundation.ProvideCompositionLocalsForPreview
+import androidx.compose.material3.MaterialTheme
 import com.wynime.app.ui.framework.runWynimeComposeUiTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -16,7 +16,7 @@ class DeleteWynimeAccountDialogTest {
     fun requiresExplicitMatchingEmail() = runWynimeComposeUiTest {
         var submitted: String? = null
         setContent {
-            ProvideCompositionLocalsForPreview {
+            MaterialTheme {
                 DeleteWynimeAccountDialog("test@example.invalid", false, {}, { submitted = it })
             }
         }
@@ -36,7 +36,7 @@ class DeleteWynimeAccountDialogTest {
         var dismissed = 0
         var submitted: String? = null
         setContent {
-            ProvideCompositionLocalsForPreview {
+            MaterialTheme {
                 DeleteWynimeAccountDialog("test@example.invalid", false, { dismissed++ }, { submitted = it })
             }
         }

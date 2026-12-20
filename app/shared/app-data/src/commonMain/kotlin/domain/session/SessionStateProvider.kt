@@ -1,6 +1,7 @@
 package com.wynime.app.domain.session
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -76,7 +77,12 @@ suspend fun SessionStateProvider.checkAccessBangumiApiNow() {
 fun <T> Flow<T>.restartOnNewLogin(
     sessionStateProvider: SessionStateProvider,
     startImmediately: Boolean = false,
-): Flow<T> = sessionStateProvider.stateFlow
-    .map { Unit }
-    .onStart { if (startImmediately) emit(Unit) }
-    .flatMapLatest { this }
+): Flow<T> {
+    val states = sessionStateProvider.stateFlow
+    return states.map { Unit }
+        .onStart {
+            // A replayed state already starts the initial database or paging load.
+            if (startImmediately && (states !is SharedFlow<*> || states.replayCache.isEmpty())) emit(Unit)
+        }
+        .flatMapLatest { this }
+}

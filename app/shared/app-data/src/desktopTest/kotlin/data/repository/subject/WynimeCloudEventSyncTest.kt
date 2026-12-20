@@ -40,6 +40,9 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import com.wynime.app.domain.session.restartOnNewLogin
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 import kotlin.test.assertFailsWith
 import io.ktor.client.plugins.ServerResponseException
 
@@ -48,6 +51,19 @@ class WynimeCloudEventSyncTest {
     private val session = object : SessionStateProvider {
         override val stateFlow = MutableStateFlow<SessionState>(SessionState.Valid(bangumiConnected = true))
         override val eventFlow = MutableSharedFlow<SessionEvent>()
+    }
+
+    @Test
+    fun `a hot session starts one initial load and restarts on a state change`() = runTest {
+        var starts = 0
+        backgroundScope.launch {
+            flow { emit(++starts) }.restartOnNewLogin(session, startImmediately = true).collect {}
+        }
+        runCurrent()
+        assertEquals(1, starts)
+        session.stateFlow.value = SessionState.Valid(bangumiConnected = false)
+        runCurrent()
+        assertEquals(2, starts)
     }
 
     @Test

@@ -381,7 +381,7 @@ describe("Bangumi binding", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
-        if (url.includes("/v0/users/42/collections?")) {
+        if (url.includes("/v0/users/tester/collections?")) {
           if (++pulls === 1) return new Response(null, { status: 503 });
           return Response.json({ total: 2, data: [
             { subject_id: 1, type: 1 }, { subject_id: 4, type: 3 },
@@ -399,7 +399,7 @@ describe("Bangumi binding", () => {
           );
         }
         if (url.endsWith("/v0/me")) {
-          return new Response(JSON.stringify({ id: 42 }), { status: 200 });
+          return new Response(JSON.stringify({ id: 42, username: "tester" }), { status: 200 });
         }
         throw new Error("unexpected upstream URL: " + url);
       }),

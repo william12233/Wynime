@@ -374,13 +374,19 @@ async function importBangumi(env: Env, target: string, grant: BangumiGrant): Pro
   let next = await collectionRpc<string>(env, target, { op: "checkpoint", checkpoint });
   const base = env.BANGUMI_API_BASE_URL || DEFAULT_API_BASE_URL;
   const types = ["", "WISH", "DONE", "DOING", "ON_HOLD", "DROPPED"];
-  const id = grant.userKey.slice("bangumi:".length);
-  if (!/^\d+$/.test(id)) throw new Error("invalid_bangumi_id");
+  if (next === "done") return true;
+  const headers = { authorization: "Bearer " + grant.accessToken, "user-agent": "Wynime/1.0" };
+  const profile = await fetchWithTimeout(base + "/v0/me", { headers });
+  const user = await profile.json() as { id: number; username: string };
+  if ("bangumi:" + user.id !== grant.userKey || !isNonEmptyString(user.username)) {
+    throw new Error("bangumi_account_mismatch");
+  }
+  const username = encodeURIComponent(user.username);
   for (let page = 0; next !== "done" && page < 4; page++) {
     const offset = Number(next);
     const response = await fetchWithTimeout(
-      base + "/v0/users/" + id + "/collections?subject_type=2&limit=50&offset=" + offset,
-      { headers: { authorization: "Bearer " + grant.accessToken, "user-agent": "Wynime/1.0" } },
+      base + "/v0/users/" + username + "/collections?subject_type=2&limit=50&offset=" + offset,
+      { headers },
     );
     const result = await response.json() as { total: number; data: Record<string, unknown>[] };
     if (!Array.isArray(result.data) || !isSafeNonNegativeInteger(result.total) ||
@@ -432,7 +438,7 @@ async function syncCollections(request: Request, env: Env): Promise<Response> {
     return json(publicCollectionSyncResponse({ ...stored, upstreamStatus: "unavailable" }));
   }
   if (stored.pendingChanges.length === 0) {
-    return json(publicCollectionSyncResponse({ ...stored, upstreamStatus: "synced" }));
+    return json(publicCollectionSyncResponse({ ...stored, upstreamStatus: stored.pendingCount ? "pending" : "synced" }));
   }
 
   let grant: BangumiGrant;

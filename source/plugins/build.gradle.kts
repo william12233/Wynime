@@ -3,6 +3,7 @@ import org.gradle.api.tasks.compile.JavaCompile
 import org.gradle.api.tasks.JavaExec
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
+import java.time.LocalDateTime
 import java.util.jar.JarEntry
 import java.util.jar.JarOutputStream
 import java.security.MessageDigest
@@ -80,7 +81,22 @@ val generatePluginVersionSources = tasks.register("generatePluginVersionSources"
 
 kotlin.sourceSets.getByName("main").kotlin.srcDir(generatedPluginVersionDirectory)
 
+// The Kotlin compiler emits forwarding methods for interface defaults.
+// API 3 plugins must not contain references to the API 4 browsing methods.
+val legacyPlugins = sourceSets.create("legacy")
+kotlin.sourceSets.getByName("legacy").kotlin.apply {
+    srcDir("src/main/kotlin")
+    srcDir(generatedPluginVersionDirectory)
+    exclude("tw/wynime/sources/huangguo/**")
+}
+tasks.named<KotlinJvmCompile>("compileLegacyKotlin") {
+    compilerOptions.moduleName.set("tw.wynime.sources:plugins")
+}
+
+fun pluginClasses(id: String) = if (pluginApiVersion(id) == 3) legacyPlugins else sourceSets.main.get()
+
 dependencies {
+    add(legacyPlugins.compileOnlyConfigurationName, project(":source:plugin-api"))
     compileOnly(project(":source:plugin-api"))
     testImplementation(kotlin("test"))
     testImplementation(project(":source:plugin-api"))
@@ -133,11 +149,11 @@ fun androidPluginD8(): File {
 pluginIds.forEach { pluginId ->
     val taskName = "package${pluginId.replaceFirstChar { it.uppercase() }}Plugin"
     tasks.register<Jar>(taskName) {
-        dependsOn(tasks.named("classes"))
+        dependsOn(pluginClasses(pluginId).classesTaskName)
         archiveBaseName.set("source-$pluginId")
         archiveFileName.set("source-$pluginId-${pluginVersions.getValue(pluginId)}.jar")
         destinationDirectory.set(layout.buildDirectory.dir("plugins"))
-        from(sourceSets.main.get().output) {
+        from(pluginClasses(pluginId).output) {
             include("tw/wynime/sources/shared/**")
             include("tw/wynime/sources/${pluginPackageNames[pluginId] ?: pluginId}/**")
         }
@@ -181,7 +197,7 @@ tasks.register("packageAndroidPlugins") {
             require(dexFile.isFile) { "D8 did not produce classes.dex for $pluginId" }
             val androidArtifact = File(pluginProjectDir, "artifacts/source-$pluginId-android.jar")
             androidArtifact.parentFile.mkdirs()
-            writeDexJar(dexFile, androidArtifact)
+            writeDexJar(dexFile, androidArtifact, pluginId)
             ZipFile(androidArtifact).use { zip ->
                 require(zip.getEntry("classes.dex") != null) {
                     "Android artifact for $pluginId does not contain classes.dex"
@@ -221,12 +237,16 @@ private fun manifestSha256(pluginId: String, platform: String): String {
     return value
 }
 
-private fun writeDexJar(dexFile: File, outputFile: File) {
+private fun writeDexJar(dexFile: File, outputFile: File, pluginId: String) {
     outputFile.parentFile.mkdirs()
     val temporary = File.createTempFile("source-plugin-dex-", ".jar", outputFile.parentFile)
     try {
         JarOutputStream(temporary.outputStream().buffered()).use { output ->
-            output.putNextEntry(JarEntry("classes.dex").apply { time = 0L })
+            // Keep the published archive timestamps reproducible across host time zones.
+            output.putNextEntry(JarEntry("classes.dex").apply {
+                if (pluginApiVersion(pluginId) == 3) time = 0L
+                else setTimeLocal(LocalDateTime.of(2024, 1, 1, 0, 0))
+            })
             dexFile.inputStream().use { it.copyTo(output) }
             output.closeEntry()
         }
@@ -241,11 +261,11 @@ private fun writeDexJar(dexFile: File, outputFile: File) {
 
 val freshnessDesktopTasks = pluginIds.associateWith { pluginId ->
     tasks.register<Jar>("fresh${pluginId.replaceFirstChar { it.uppercase() }}Plugin") {
-        dependsOn(tasks.named("classes"))
+        dependsOn(pluginClasses(pluginId).classesTaskName)
         archiveBaseName.set("source-$pluginId")
         archiveFileName.set("source-$pluginId-${pluginVersions.getValue(pluginId)}.jar")
         destinationDirectory.set(layout.buildDirectory.dir("freshness/desktop"))
-        from(sourceSets.main.get().output) {
+        from(pluginClasses(pluginId).output) {
             include("tw/wynime/sources/shared/**")
             include("tw/wynime/sources/${pluginPackageNames[pluginId] ?: pluginId}/**")
         }
@@ -326,7 +346,7 @@ val verifyPluginArtifactFreshness = tasks.register("verifyPluginArtifactFreshnes
             val dexFile = File(dexDirectory, "classes.dex")
             check(dexFile.isFile) { "Fresh Android artifact for $pluginId has no classes.dex" }
             val freshAndroid = File(pluginBuildDir, "freshness/android/source-$pluginId-android.jar")
-            writeDexJar(dexFile, freshAndroid)
+            writeDexJar(dexFile, freshAndroid, pluginId)
             val trackedAndroid = File(pluginProjectDir, "artifacts/source-$pluginId-android.jar")
             check(sha256(freshAndroid) == manifestSha256(pluginId, "android")) {
                 "Fresh Android artifact is stale relative to $manifestFile"

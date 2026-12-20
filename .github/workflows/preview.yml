@@ -3,7 +3,7 @@ name: Preview APK
   workflow_dispatch:
   push:
     branches:
-      - feature/account-and-mode
+      - preview/build-12
 concurrency:
   group: preview-${{ github.ref_name }}
   cancel-in-progress: true
@@ -16,6 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: 721086232c4d6ebcc4c29bd7e85fab50fcfe958e
           submodules: recursive
       - id: jbr
         name: Get JBR (Linux)
@@ -34,23 +35,26 @@ jobs:
         run: |
           echo "jvm.toolchain.version=21" >> local.properties
           chmod +x gradlew
-          ./gradlew assembleDefaultDebug --console=plain -Dfile.encoding=UTF-8 "-Dorg.gradle.jvmargs=-Xmx8g -Dkotlin.daemon.jvm.options=-Xmx6g"
+          ./gradlew :app:android:assembleDefaultDebug -Pwynime.staging=true --console=plain -Dfile.encoding=UTF-8 "-Dorg.gradle.jvmargs=-Xmx8g -Dkotlin.daemon.jvm.options=-Xmx6g"
       - name: Collect APK
         run: |
           mkdir -p preview-out
           find app/android/build/outputs/apk -name '*.apk' -exec cp {} preview-out/ \;
           cp source/plugins/artifacts/source-huangguo-android.jar preview-out/
           ls -la preview-out
-      - uses: actions/upload-artifact@v4
-        with:
-          name: wynime-preview-apk
-          path: preview-out/
-      - name: Publish preview release
+      - name: Verify staging APKs and upload to preview-12 draft
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="preview-${{ github.run_number }}"
-          gh release create "$tag" preview-out/*.apk preview-out/*.jar \
-            --title "Wynime 預覽版 $tag" \
-            --notes "預覽版，與正式版並存安裝（applicationId 後綴 .debug2，名稱 Wynime 預覽版）。固定簽章，可覆蓋更新。另下載 source-huangguo-android.jar，切換 NSFW 模式後，在來源插件商店選取套件安裝。" \
-            --prerelease --target "${{ github.sha }}"
+          set -euo pipefail
+          tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          for apk in preview-out/*.apk; do
+            "$tools/aapt" dump badging "$apk" > /tmp/badging
+            grep -F "package: name='com.wynime.app.debug2' versionCode='202003300'" /tmp/badging
+            "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > /tmp/manifest
+            grep -F 'wynime-bangumi-broker-staging.wzhou785.workers.dev' /tmp/manifest
+            "$tools/apksigner" verify --print-certs "$apk" | grep -F '956ef6d71cb4a4b3e36ec788ea3f7b2a4e03f42847a860b053e963b19ef8f8a7'
+          done
+          sha256sum preview-out/*
+          gh api repos/william12233/Wynime/releases/490051514 | jq -e '.draft and .prerelease and .tag_name == "preview-12" and .target_commitish == "721086232c4d6ebcc4c29bd7e85fab50fcfe958e"'
+          gh release upload preview-12 preview-out/*.apk preview-out/*.jar

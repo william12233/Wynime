@@ -77,6 +77,24 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (url.pathname === "/app/oauth-complete" && request.method === "GET") {
     return oauthAppLinkFallback(url, env);
   }
+  if (env.WYNIME_ENVIRONMENT === "staging" && url.pathname === "/api/v1/oauth/google/start" && request.method === "GET") {
+    const state = url.searchParams.get("state") ?? "";
+    if (!/^[a-zA-Z0-9_-]{16,256}$/.test(state)) throw new HttpError(400, "invalid_state");
+    const clientId = env.GOOGLE_CLIENT_ID?.trim();
+    const redirect = env.APP_LINK_REDIRECT_URI;
+    if (!clientId || !/^[a-zA-Z0-9_-]+[.]apps[.]googleusercontent[.]com$/.test(clientId)
+        || !isNonEmptyString(env.GOOGLE_CLIENT_SECRET) || redirect !== url.origin + "/app/oauth-complete") {
+      throw new HttpError(503, "google_not_configured");
+    }
+    const params = new URLSearchParams({
+      client_id: clientId, redirect_uri: redirect, response_type: "code",
+      scope: "openid email profile", state, prompt: "select_account",
+    });
+    return new Response(null, { status: 302, headers: {
+      location: "https://accounts.google.com/o/oauth2/v2/auth?" + params,
+      "cache-control": "no-store", "referrer-policy": "no-referrer",
+    } });
+  }
   if (url.pathname === "/api/v1/oauth/bangumi/start" && request.method === "GET") {
     return startOAuth(url, env);
   }

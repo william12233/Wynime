@@ -20,7 +20,8 @@ const runtime = new Miniflare(convertV4MiniflareOptions({
     BANGUMI_CLIENT_ID: "fake-client",
     BANGUMI_CLIENT_SECRET: "fake-secret",
     BANGUMI_TOKEN_URL: "https://mock.invalid/access_token",
-    GOOGLE_CLIENT_ID: "mock-client",
+    GOOGLE_CLIENT_SECRET: "mock-google-secret",
+    GOOGLE_CLIENT_ID: "mock-client.apps.googleusercontent.com",
     SESSION_ENCRYPTION_KEY: crypto.randomUUID(),
   },
   outboundService: async req => {
@@ -37,7 +38,7 @@ const runtime = new Miniflare(convertV4MiniflareOptions({
     if (path === "/v0/users/-/collections/1") return new Response(null, { status: 204 });
     assert.equal(path, "/tokeninfo");
     return Response.json({
-      aud: "mock-client", iss: "https://accounts.google.com", exp: Date.now() / 1000 + 300,
+      aud: "mock-client.apps.googleusercontent.com", iss: "https://accounts.google.com", exp: Date.now() / 1000 + 300,
       sub: "mock-user", email: "test@example.invalid", email_verified: true,
     });
   },
@@ -59,6 +60,18 @@ try {
   const links = await call("/.well-known/assetlinks.json");
   assert.deepEqual(links.map(x => x.target.package_name), ["com.wynime.app.debug2"]);
   assert.deepEqual(links[0].target.sha256_cert_fingerprints, [config.vars.ANDROID_APP_SHA256_CERT_FINGERPRINTS]);
+  const google = new URL("/api/v1/oauth/google/start", config.vars.APP_LINK_REDIRECT_URI);
+  const startGoogle = () => runtime.dispatchFetch(google.href, { redirect: "manual" });
+  assert.equal((await startGoogle()).status, 400);
+  google.searchParams.set("state", "mock-google-state-123");
+  google.searchParams.set("redirect_uri", "https://other.invalid");
+  const start = await startGoogle();
+  assert.equal(start.status, 302);
+  const auth = new URL(start.headers.get("location"));
+  assert.equal(auth.origin + auth.pathname, "https://accounts.google.com/o/oauth2/v2/auth");
+  assert.equal(auth.searchParams.get("redirect_uri"), config.vars.APP_LINK_REDIRECT_URI);
+  assert.equal(auth.searchParams.get("state"), "mock-google-state-123");
+  assert(!auth.href.includes("mock-google-secret"));
   const login = deviceId => call("/api/v1/auth/google", { deviceId, idToken: "fake" });
   const phone = await login("phone");
   const pc = await login("desktop");

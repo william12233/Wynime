@@ -17,7 +17,7 @@ Use test identities, a separate staging `SESSION_ENCRYPTION_KEY`, and separate O
 
 Run `npm run smoke:staging` after `npm ci` to exercise the staging configuration and SQLite Durable Objects locally. The test uses ephemeral storage, a random encryption key and mocked Google responses. It verifies the preview package, account login, conflicting and repeated collection writes, device revocation and account deletion.
 
-Build the Android staging client with `./gradlew :app:android:assembleDefaultDebug -Pwynime.staging=true`. The debug client reads the public Google web client ID from the build environment variable `WYNIME_STAGING_GOOGLE_CLIENT_ID`. Register the staging HTTPS App Link from the Wrangler configuration as the Google redirect URI. Google login remains disabled without a client ID. The staging app uses separate data stores and a separate Room database on the preview installation. Store the client secret only in the staging Worker. Check App Link verification on the phone before starting Google sign-in.
+Build the Android staging client with `./gradlew :app:android:assembleDefaultDebug -Pwynime.staging=true`. The debug client optionally reads the public Google web client ID from the build environment variable `WYNIME_STAGING_GOOGLE_CLIENT_ID`. Register the staging HTTPS App Link from the Wrangler configuration as the Google redirect URI. Without a build-time ID, staging opens the Worker Google authorization route. It uses the configured web client ID and a fixed staging callback. The staging app uses separate data stores and a separate Room database on the preview installation. Store the client secret only in the staging Worker. Check App Link verification on the phone before starting Google sign-in.
 
 ### Check and initialize staging OAuth
 

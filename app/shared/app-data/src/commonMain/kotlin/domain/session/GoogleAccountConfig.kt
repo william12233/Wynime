@@ -20,9 +20,13 @@ object GoogleAccountConfig {
         clientId = id
     }
 
-    val isConfigured: Boolean get() = clientId.isNotBlank()
+    val isConfigured: Boolean get() = clientId.isNotBlank() || WynimeCloudClient.staging
 
     fun authorizeUrl(state: String): String {
+        if (WynimeCloudClient.staging && clientId.isBlank()) {
+            return "https://${WynimeCloudClient.brokerHost}/api/v1/oauth/google/start?state=" +
+                encodeQueryComponent(state)
+        }
         val params = listOf(
             "client_id" to clientId,
             "redirect_uri" to redirectUri,

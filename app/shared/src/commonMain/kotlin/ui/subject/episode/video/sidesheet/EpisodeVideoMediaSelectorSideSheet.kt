@@ -1,5 +1,6 @@
 package com.wynime.app.ui.subject.episode.video.sidesheet
 
+import com.wynime.app.ui.mediafetch.MediaSelectionIntent
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -9,13 +10,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 import com.wynime.app.ui.foundation.ProvideCompositionLocalsForPreview
 import com.wynime.app.domain.foundation.LoadError
 import com.wynime.app.ui.lang.Lang
@@ -31,7 +30,6 @@ import com.wynime.app.ui.subject.episode.video.components.EpisodeVideoSideSheets
 import com.wynime.app.ui.subject.episode.video.settings.SideSheetLayout
 import com.wynime.datasources.api.source.MediaFetchRequest
 import com.wynime.utils.platform.annotations.TestOnly
-import com.wynime.datasources.api.Media
 import org.jetbrains.compose.resources.stringResource
 
 @Suppress("UnusedReceiverParameter")
@@ -46,18 +44,14 @@ fun EpisodeVideoSideSheets.MediaSelectorSheet(
     selectedLocalCacheId: String? = null,
     onlineSourceQueryEnabled: Boolean = true,
     isCheckingLocalCache: Boolean = false,
-    onSelectLocalCache: (String) -> Unit = {},
     onQueryOnlineSources: () -> Unit = {},
-    onSelectOnlineSource: suspend (MediaSelectorState, Media) -> Boolean = { selector, media ->
-        selector.selectAndWait(media)
-    },
+    onRefreshSources: () -> Unit = {},
     modifier: Modifier = Modifier,
     preparationError: LoadError? = null,
     onRetryPreparation: () -> Unit = {},
 ) {
     val selectMediaSourceText = stringResource(Lang.subject_episode_select_media_source)
     val closeSelectorText = stringResource(Lang.subject_episode_close_selector)
-    val scope = rememberCoroutineScope()
 
     SideSheetLayout(
         title = { Text(text = selectMediaSourceText) },
@@ -85,15 +79,8 @@ fun EpisodeVideoSideSheets.MediaSelectorSheet(
             selectedLocalCacheId = selectedLocalCacheId,
             onlineQueryEnabled = onlineSourceQueryEnabled,
             allowOnlineQuery = !isCheckingLocalCache,
-            onSelectLocalCache = onSelectLocalCache,
+            intent = MediaSelectionIntent.Playback(onDismissRequest, onRefreshSources),
             onQueryOnlineSources = onQueryOnlineSources,
-            onClickItem = { media ->
-                scope.launch {
-                    if (selectorState != null && onSelectOnlineSource(selectorState, media)) {
-                        onDismissRequest()
-                    }
-                }
-            },
         )
     }
 }

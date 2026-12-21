@@ -1,9 +1,10 @@
 package com.wynime.app.ui.mediafetch
 
+import com.wynime.app.domain.episode.ManualSelectionResult
+import com.wynime.app.domain.episode.EpisodeMediaSelectionSession
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -18,7 +19,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 import com.wynime.app.data.models.preference.MediaPreference
 import com.wynime.app.data.models.preference.MediaSelectorSettings
 import com.wynime.app.domain.media.TestMediaList
@@ -54,10 +54,8 @@ fun rememberMediaSelectorState(
 ): MediaSelectorState {
     val scope = rememberBackgroundScope()
     val webSessionManager = remember { GlobalKoin.get<WebSessionManager>() }
-    val selector by remember {
-        derivedStateOf(mediaSelector)
-    }
-    return remember {
+    val selector = mediaSelector()
+    return remember(selector, filteredResults) {
         MediaSelectorState(
             selector,
             filteredResults,
@@ -136,10 +134,10 @@ class MediaSelectorState(
         val mediaSource: MediaPreferenceItemState.Presentation<String>,
 
         val webSources: List<WebSource>,
-        val selectedWebSource: WebSource?,
-        val selectedWebSourceChannel: WebSourceChannel?,
         val isPlaceholder: Boolean = false,
     )
+
+    val selected get() = mediaSelector.selected
 
     private val groupStates: SnapshotStateMap<MediaGroupId, MediaGroupState> = SnapshotStateMap()
     private val resolvingCaptchaInstanceIds = MutableStateFlow<Set<String>>(emptySet())
@@ -192,8 +190,6 @@ class MediaSelectorState(
             selected,
             alliance, resolution, subtitleLanguageId, mediaSource,
             webSources,
-            selectedWebSource = webSources.find { source -> source.channels.any { it.original == selected } },
-            selectedWebSourceChannel = webSources.firstNotNullOfOrNull { source -> source.channels.find { it.original == selected } },
         )
     }.stateIn(
         backgroundScope,
@@ -205,8 +201,6 @@ class MediaSelectorState(
             subtitleLanguageId = MediaPreferenceItemState.Presentation.placeholder(),
             mediaSource = MediaPreferenceItemState.Presentation.placeholder(),
             webSources = emptyList(),
-            selectedWebSource = null,
-            selectedWebSourceChannel = null,
             isPlaceholder = true,
         ),
     )
@@ -219,7 +213,7 @@ class MediaSelectorState(
         }
         return combine(sourceStates, mediaSelector.filteredCandidates, preferredWebMediaSource, resolvingCaptchaInstanceIds) {
                 sources, candidates, preferred, resolving ->
-            sources.sortedBy { (_, state) -> state is MediaSourceFetchState.Failed }
+            sources
                 .mapNotNull { (source, state) ->
                     val channels = visibleSourceMedia(candidates, source.mediaSourceId)
                         .distinctBy { it.properties.alliance }
@@ -265,21 +259,7 @@ class MediaSelectorState(
         )
     }
 
-    fun isFor(selector: MediaSelector): Boolean = mediaSelector === selector
-
-    fun select(candidate: Media) {
-        backgroundScope.launch {
-            mediaSelector.select(candidate)
-        }
-    }
-
-    suspend fun selectAndWait(candidate: Media): Boolean = mediaSelector.select(candidate)
-
-    fun removePreferencesUntilFirstCandidate() {
-        backgroundScope.launch {
-            mediaSelector.removePreferencesUntilFirstCandidate()
-        }
-    }
+    fun play(candidate: Media): ManualSelectionResult = mediaSelector.play(candidate)
 
     suspend fun resolveCaptcha(instanceId: String): Boolean {
         val source = presentationFlow.value.webSources.find { it.instanceId == instanceId } ?: return false
@@ -334,6 +314,7 @@ fun rememberTestMediaSelectorState(): MediaSelectorState {
 fun createTestMediaSelectorState(backgroundScope: CoroutineScope) =
     MediaSelectorState(
         DefaultMediaSelector(
+            playback = EpisodeMediaSelectionSession(backgroundScope),
             mediaSelectorContextNotCached = flowOf(MediaSelectorContext.EmptyForPreview),
             mediaListNotCached = MutableStateFlow(TestMediaList),
             savedUserPreference = flowOf(MediaPreference.Empty),

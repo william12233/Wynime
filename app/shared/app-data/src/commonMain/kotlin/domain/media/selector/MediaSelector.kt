@@ -1,5 +1,10 @@
 package com.wynime.app.domain.media.selector
 
+import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
+import com.wynime.app.domain.episode.EpisodeMediaSelectionSession
+import com.wynime.app.domain.episode.ManualSelectionResult
+import kotlinx.coroutines.flow.FlowCollector
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -52,7 +57,9 @@ interface MediaSelector {
 
     suspend fun selectAutomatically(candidate: Media, expectedSelection: Media?): Media?
 
-    suspend fun select(candidate: Media): Boolean
+    fun play(candidate: Media): ManualSelectionResult
+
+    suspend fun selectForDownload(candidate: Media): Boolean
 
     suspend fun selectTemporarily(candidate: Media): Boolean
 
@@ -111,6 +118,7 @@ class DefaultMediaSelector(
     private val algorithm: MediaSelectorFilterSortAlgorithm = MediaSelectorFilterSortAlgorithm(),
 
     private val cachingScope: CoroutineScope? = null,
+    private val playback: EpisodeMediaSelectionSession? = null,
 ) : MediaSelector {
     private fun <T> Flow<T>.cached(): Flow<T> {
         if (!enableCaching) return this
@@ -224,7 +232,20 @@ class DefaultMediaSelector(
     override val preferredCandidatesMedia: Flow<List<Media>> =
         preferredCandidates.map { list -> list.mapNotNull { it.result } }
 
-    override val selected: MutableStateFlow<Media?> = MutableStateFlow(null)
+    private val independentSelection by lazy { MutableStateFlow<Media?>(null) }
+
+    // Read from the command's snapshot even before a flow collector gets its next turn.
+    @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
+    override val selected: StateFlow<Media?> = playback?.let { session ->
+        object : StateFlow<Media?> {
+            override val value get() = session.choice.value.target?.media
+            override val replayCache get() = listOf(value)
+            override suspend fun collect(collector: FlowCollector<Media?>): Nothing {
+                session.choice.map { it.target?.media }.distinctUntilChanged().collect(collector)
+                error("Episode target collection completed")
+            }
+        }
+    } ?: independentSelection
     override val events = MutableMediaSelectorEvents()
 
     override fun autoSelectSnapshots(sources: Flow<List<MediaSourceSelectionSnapshot>>): Flow<MediaAutoSelectSnapshot> =
@@ -245,12 +266,22 @@ class DefaultMediaSelector(
         if (selected.value != expectedSelection || candidate == expectedSelection) return null
         val event = SelectEvent(candidate, subtitleLanguageId = null, previousMedia = expectedSelection)
         events.onBeforeSelect.emit(event)
-        if (!selected.compareAndSet(expectedSelection, candidate)) return null
+        val committed = playback?.automatic(candidate, expectedSelection)
+            ?: independentSelection.compareAndSet(expectedSelection, candidate)
+        if (!committed) return null
         events.onSelect.emit(event)
         return candidate
     }
 
-    override suspend fun select(candidate: Media): Boolean {
+    override fun play(candidate: Media): ManualSelectionResult =
+        requireNotNull(playback).choose(candidate) { previous ->
+            val event = SelectEvent(candidate, null, previous)
+            events.onSelect.emit(event)
+            if (!DroppedFileMedia.isDroppedFile(candidate)) rememberSelection(candidate)
+        }
+
+    override suspend fun selectForDownload(candidate: Media): Boolean {
+        check(playback == null) { "Download requires an independent selector" }
         return selectImpl(candidate, updatePreference = true)
     }
 
@@ -263,6 +294,7 @@ class DefaultMediaSelector(
         updatePreference: Boolean,
         force: Boolean = false
     ): Boolean {
+        if (playback != null) return selectAutomatically(candidate, selected.value) != null
         val previous = selected.value
 
         if (!force && previous == candidate) return false
@@ -275,20 +307,10 @@ class DefaultMediaSelector(
             ),
         )
 
-        selected.value = candidate
+        independentSelection.value = candidate
 
         if (updatePreference) {
-            alliance.preferWithoutBroadcast(candidate.properties.alliance)
-            resolution.preferWithoutBroadcast(candidate.properties.resolution)
-            mediaSourceId.preferWithoutBroadcast(candidate.mediaSourceId)
-            candidate.properties.subtitleLanguageIds.singleOrNull()?.let {
-                subtitleLanguageId.preferWithoutBroadcast(it)
-            }
-
-            broadcastChangePreference()
-            if (candidate.kind == MediaSourceKind.WEB) {
-                broadcastWebSourcePreference(candidate.mediaSourceId)
-            }
+            rememberSelection(candidate)
         }
 
         events.onSelect.emit(
@@ -302,8 +324,22 @@ class DefaultMediaSelector(
         return true
     }
 
+    private suspend fun rememberSelection(candidate: Media) {
+        alliance.preferWithoutBroadcast(candidate.properties.alliance)
+        resolution.preferWithoutBroadcast(candidate.properties.resolution)
+        mediaSourceId.preferWithoutBroadcast(candidate.mediaSourceId)
+        candidate.properties.subtitleLanguageIds.singleOrNull()?.let {
+            subtitleLanguageId.preferWithoutBroadcast(it)
+        }
+
+        broadcastChangePreference()
+        if (candidate.kind == MediaSourceKind.WEB) {
+            broadcastWebSourcePreference(candidate.mediaSourceId)
+        }
+    }
+
     override fun unselect() {
-        selected.value = null
+        independentSelection.value = null
     }
 
     private suspend fun selectDefault(candidate: Media): Media? = selectAutomatically(candidate, expectedSelection = null)

@@ -2,6 +2,7 @@
 
 package com.wynime.app.domain.media.framework
 
+import com.wynime.app.domain.episode.ManualSelectionResult
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -99,13 +100,19 @@ open class TestMediaSelector(
     final override val selected: MutableStateFlow<Media?> = MutableStateFlow(null)
     final override val events: MediaSelectorEvents = MutableMediaSelectorEvents()
 
-    override suspend fun select(candidate: Media): Boolean {
+    override fun play(candidate: Media): ManualSelectionResult {
+        if (selected.value == candidate) return ManualSelectionResult.AlreadySelected
+        selected.value = candidate
+        return ManualSelectionResult.Selected
+    }
+
+    override suspend fun selectForDownload(candidate: Media): Boolean {
         if (this.selected.value == candidate) return false
         this.selected.value = candidate
         return true
     }
 
-    override suspend fun selectTemporarily(candidate: Media): Boolean = select(candidate)
+    override suspend fun selectTemporarily(candidate: Media): Boolean = selectForDownload(candidate)
 
     override fun unselect() {
         this.selected.value = null

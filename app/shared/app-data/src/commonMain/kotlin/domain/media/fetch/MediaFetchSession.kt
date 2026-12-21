@@ -24,6 +24,10 @@ interface MediaFetchSession {
 
     val hasCompleted: Flow<CompletedConditions>
 
+    fun updateBaseRequest(request: MediaFetchRequest) {
+        if (!hasFetchRequestOverride) setFetchRequest(request)
+    }
+
     fun setFetchRequest(request: MediaFetchRequest)
 
     fun restartAll() {

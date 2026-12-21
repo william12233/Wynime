@@ -1,5 +1,6 @@
 package com.wynime.app.ui.download.subject
 
+import com.wynime.app.ui.mediafetch.MediaSelectionIntent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -202,7 +203,7 @@ private fun DownloadMediaPicker(
         onRestartSource = { selection.fetchSession.restart(it) },
         modifier = Modifier.padding(vertical = 12.dp, horizontal = 16.dp)
             .navigationBarsPadding().fillMaxHeight().fillMaxWidth(),
-        onClickItem = onSelect,
+        intent = MediaSelectionIntent.Download(onSelect),
     )
 }
 

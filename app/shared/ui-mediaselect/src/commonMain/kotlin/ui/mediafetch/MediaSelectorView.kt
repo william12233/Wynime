@@ -1,5 +1,11 @@
 package com.wynime.app.ui.mediafetch
 
+import com.wynime.app.domain.episode.EpisodeMediaSelectionSession
+import com.wynime.app.domain.episode.ManualSelectionResult
+import com.wynime.app.ui.foundation.widgets.LocalToaster
+import com.wynime.app.ui.lang.media_selector_episode_changed
+import com.wynime.app.ui.lang.media_selector_unavailable
+import com.wynime.app.ui.mediaselect.selector.WebSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -81,11 +87,43 @@ import com.wynime.datasources.api.topic.ResourceLocation
 import com.wynime.utils.platform.annotations.TestOnly
 import org.jetbrains.compose.resources.stringResource
 
+sealed interface MediaSelectionIntent {
+    class Playback(val dismiss: () -> Unit, val refresh: () -> Unit) : MediaSelectionIntent
+    class Download(val choose: (Media) -> Unit) : MediaSelectionIntent
+}
+
+/** Kept by the open panel. A new query may temporarily publish an empty list. */
+internal class PanelSources {
+    private val sources = linkedMapOf<String, WebSource>()
+    private val details = linkedMapOf<String, MediaSourceResultPresentation>()
+    private val groupOrder = mutableMapOf<String, Int>()
+
+    fun groups(incoming: List<MediaGroup>): List<MediaGroup> {
+        incoming.forEach { groupOrder.getOrPut(it.groupId) { groupOrder.size } }
+        return incoming.sortedBy { groupOrder.getValue(it.groupId) }
+    }
+
+    fun update(incoming: List<WebSource>): List<WebSource> {
+        for (source in incoming) {
+            val channels = sources[source.instanceId]?.channels.orEmpty().associateByTo(linkedMapOf()) { it.name }
+            source.channels.associateByTo(channels) { it.name }
+            sources[source.instanceId] = source.copy(channels = channels.values.toList())
+        }
+        return sources.values.toList()
+    }
+
+    fun details(incoming: List<MediaSourceResultPresentation>): List<MediaSourceResultPresentation> {
+        incoming.associateByTo(details) { it.instanceId }
+        return details.values.toList()
+    }
+}
+
 @Immutable
 data class MediaSelectorLocalCacheOption(
     val id: String,
     val title: String,
     val description: String? = null,
+    val play: () -> ManualSelectionResult,
 )
 
 private inline val WINDOW_VERTICAL_PADDING get() = 8.dp
@@ -97,32 +135,70 @@ fun MediaSelectorView(
     onFetchRequestChange: (MediaFetchRequest) -> Unit,
     onRestartSource: (String) -> Unit,
     modifier: Modifier = Modifier,
-    onClickItem: (Media) -> Unit = { state?.select(it) },
+    intent: MediaSelectionIntent,
     localCacheOptions: List<MediaSelectorLocalCacheOption> = emptyList(),
     selectedLocalCacheId: String? = null,
     onlineQueryEnabled: Boolean = true,
     allowOnlineQuery: Boolean = true,
-    onSelectLocalCache: (String) -> Unit = {},
     onQueryOnlineSources: (() -> Unit)? = null,
     scrollable: Boolean = true,
     preparationError: LoadError? = null,
     onRetryPreparation: () -> Unit = {},
 ) {
     val selectorState = state
+    val toaster = LocalToaster.current
+    val changed = stringResource(Lang.media_selector_episode_changed)
+    val unavailable = stringResource(Lang.media_selector_unavailable)
+    fun finish(result: ManualSelectionResult) {
+        if (intent !is MediaSelectionIntent.Playback) return
+        when (result) {
+            ManualSelectionResult.Selected, ManualSelectionResult.AlreadySelected -> intent.dismiss()
+            ManualSelectionResult.EpisodeChanged, ManualSelectionResult.MediaUnavailable -> {
+                toaster.toast(if (result == ManualSelectionResult.EpisodeChanged) changed else unavailable)
+                intent.refresh()
+            }
+        }
+    }
+    val onClickItem: (Media) -> Unit = { candidate ->
+        when (intent) {
+            is MediaSelectionIntent.Download -> intent.choose(candidate)
+            is MediaSelectionIntent.Playback -> finish(requireNotNull(selectorState).play(candidate))
+        }
+    }
     val presentationFlow: Flow<MediaSelectorState.Presentation?> =
         selectorState?.presentationFlow ?: flowOf(null)
-    val sourceResultsFlow: Flow<MediaSourceResultListPresentation?> =
-        selectorState?.sourceResultsPresentationFlow?.let { results ->
-            results.map { it.takeUnless { presentation -> presentation.isPlaceholder } }
-        } ?: flowOf(null)
+    val sourceResultsFlow: Flow<MediaSourceResultListPresentation?> = remember(selectorState) {
+        selectorState?.sourceResultsPresentationFlow?.map { it.takeUnless { result -> result.isPlaceholder } }
+            ?: flowOf(null)
+    }
+    val selected by key(selectorState) {
+        (selectorState?.selected ?: flowOf(null)).collectAsStateWithLifecycle(initialValue = selectorState?.selected?.value)
+    }
     val presentation by key(selectorState) { presentationFlow.collectAsStateWithLifecycle(initialValue = null) }
     val sourceResults by key(selectorState) { sourceResultsFlow.collectAsStateWithLifecycle(initialValue = null) }
     val scope = rememberCoroutineScope()
     val showOnlinePicker = onlineQueryEnabled || onQueryOnlineSources == null
     val showLocalCacheChoices = localCacheOptions.isNotEmpty() ||
         (!onlineQueryEnabled && allowOnlineQuery && onQueryOnlineSources != null)
-    val presentationState = presentation
-    val sourceResultsState = sourceResults
+    val panel = remember(selectorState, fetchRequest?.episodeId) { PanelSources() }
+    val presentationState = presentation?.let { snapshot ->
+        val sources = panel.update(snapshot.webSources)
+        snapshot.copy(
+            selected = selected,
+            webSources = sources,
+            groupedMediaListIncluded = panel.groups(snapshot.groupedMediaListIncluded),
+            groupedMediaListExcluded = panel.groups(snapshot.groupedMediaListExcluded),
+        )
+    }
+    val sourceResultsState = sourceResults?.let { results ->
+        results.copy(list = panel.details(results.list).map { item ->
+            val candidate = presentationState?.let { snapshot ->
+                visibleSourceMedia(snapshot.filteredCandidates, item.mediaSourceId).firstOrNull()
+                    ?: snapshot.webSources.find { it.instanceId == item.instanceId }?.channels?.firstOrNull()?.original
+            }
+            item.copy(candidate = candidate)
+        })
+    }
 
     Column(modifier) {
 
@@ -130,7 +206,7 @@ fun MediaSelectorView(
             LocalCacheChoices(
                 options = localCacheOptions,
                 selectedId = selectedLocalCacheId,
-                onSelect = onSelectLocalCache,
+                onSelect = { finish(it.play()) },
                 showCacheLabel = localCacheOptions.isNotEmpty(),
                 onQueryOnlineSources = onQueryOnlineSources.takeIf { !onlineQueryEnabled && allowOnlineQuery },
                 modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
@@ -185,7 +261,6 @@ fun MediaSelectorView(
                 presentation = presentationState,
                 sourceResults = sourceResultsState ?: MediaSourceResultListPresentation.Empty,
                 state = selectorState,
-                scope = scope,
                 onClickItem = onClickItem,
                 onRestartSource = onRestartSource,
                 modifier = Modifier.padding(bottom = WINDOW_VERTICAL_PADDING)
@@ -197,12 +272,14 @@ fun MediaSelectorView(
             if (presentationState.webSources.isEmpty() && sourceResultsState != null) {
                 Text(stringResource(Lang.media_selector_no_resources), style = MaterialTheme.typography.bodyMedium)
             }
+            val selectedSource = presentationState.webSources.find { it.mediaSourceId == selected?.mediaSourceId }
+            val selectedChannel = selectedSource?.channels?.find { it.original.mediaId == selected?.mediaId }
             MediaSelectorWebSourcesColumn(
                 presentationState.webSources,
-                selectedSource = { presentationState.selectedWebSource },
-                selectedChannel = { presentationState.selectedWebSourceChannel },
+                selectedSource = { selectedSource },
+                selectedChannel = { selectedChannel },
                 onSelect = { _, channel ->
-                    channel.original?.let { onClickItem(it) }
+                    onClickItem(channel.original)
                 },
                 onRefresh = { onRestartSource(it.instanceId) },
                 onResolveCaptcha = { source ->
@@ -227,7 +304,7 @@ fun MediaSelectorView(
 private fun LocalCacheChoices(
     options: List<MediaSelectorLocalCacheOption>,
     selectedId: String?,
-    onSelect: (String) -> Unit,
+    onSelect: (MediaSelectorLocalCacheOption) -> Unit,
     showCacheLabel: Boolean,
     onQueryOnlineSources: (() -> Unit)?,
     modifier: Modifier = Modifier,
@@ -241,7 +318,7 @@ private fun LocalCacheChoices(
         }
         options.forEach { option ->
             Card(
-                onClick = { onSelect(option.id) },
+                onClick = { onSelect(option) },
                 modifier = Modifier.fillMaxWidth().testTag("media-selector-local-cache-${option.id}"),
                 colors = CardDefaults.cardColors(
                     containerColor = if (option.id == selectedId) {
@@ -310,6 +387,7 @@ private fun MediaSelectorActionsRow(
             }
             SegmentedButton(
                 shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                modifier = Modifier.testTag("media-selector-detailed"),
                 onClick = { onDetailedModeChange(true) },
                 selected = isDetailedMode,
             ) {
@@ -330,7 +408,6 @@ private fun MediaSelectorDetailedList(
     presentation: MediaSelectorState.Presentation,
     sourceResults: MediaSourceResultListPresentation,
     state: MediaSelectorState,
-    scope: CoroutineScope,
     onClickItem: (Media) -> Unit,
     onRestartSource: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -353,6 +430,8 @@ private fun MediaSelectorDetailedList(
         MediaSourceResultsView(
             sourceResults = sourceResults,
             mediaSelector = state,
+            selected = presentation.selected,
+            onSelect = onClickItem,
             onRefresh = {
                 sourceResults.webSources.forEach { onRestartSource(it.instanceId) }
             },
@@ -377,14 +456,6 @@ private fun MediaSelectorDetailedList(
                 mediaSourceInfoProvider = state.mediaSourceInfoProvider,
                 selected = group.list.any { it.result?.mediaId == presentation.selected?.mediaId },
                 onSelect = onClickItem,
-                preferredResolution = { presentation.resolution.finalSelected },
-                onPreferResolution = { resolution ->
-                    scope.launch { state.resolution.prefer(resolution) }
-                },
-                preferredSubtitleLanguageId = { presentation.subtitleLanguageId.finalSelected },
-                onPreferSubtitleLanguageId = { languageId ->
-                    scope.launch { state.subtitleLanguageId.prefer(languageId) }
-                },
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -412,14 +483,6 @@ private fun MediaSelectorDetailedList(
                     mediaSourceInfoProvider = state.mediaSourceInfoProvider,
                     selected = group.list.any { it.result?.mediaId == presentation.selected?.mediaId },
                     onSelect = onClickItem,
-                    preferredResolution = { presentation.resolution.finalSelected },
-                    onPreferResolution = { resolution ->
-                        scope.launch { state.resolution.prefer(resolution) }
-                    },
-                    preferredSubtitleLanguageId = { presentation.subtitleLanguageId.finalSelected },
-                    onPreferSubtitleLanguageId = { languageId ->
-                        scope.launch { state.subtitleLanguageId.prefer(languageId) }
-                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -448,6 +511,7 @@ private fun PreviewMediaSelector() {
         Surface {
             MediaSelectorView(
                 state = mediaSelector,
+                intent = MediaSelectionIntent.Playback({}, {}),
                 fetchRequest = TestMediaFetchRequest,
                 onFetchRequestChange = { },
                 onRestartSource = {
@@ -465,6 +529,7 @@ private fun rememberTestMediaSelectorPresentation(previewMediaList: List<Media>,
         createTestMediaSourceResultsFilterer(scope).filteredSourceResults,
     ) {
         DefaultMediaSelector(
+            playback = EpisodeMediaSelectionSession(scope),
             mediaSelectorContextNotCached = flowOf(MediaSelectorContext.EmptyForPreview),
             mediaListNotCached = MutableStateFlow(
                 listOf(
@@ -499,10 +564,6 @@ private fun PreviewMediaItemIncluded(modifier: Modifier = Modifier) = ProvideCom
         rememberTestMediaSourceInfoProvider(),
         selected = false,
         onSelect = {},
-        preferredResolution = { null },
-        onPreferResolution = {},
-        preferredSubtitleLanguageId = { null },
-        onPreferSubtitleLanguageId = {},
         modifier = modifier,
     )
 }
@@ -521,10 +582,6 @@ private fun PreviewMediaItemExcluded(modifier: Modifier = Modifier) = ProvideCom
         rememberTestMediaSourceInfoProvider(),
         selected = false,
         onSelect = {},
-        preferredResolution = { null },
-        onPreferResolution = {},
-        preferredSubtitleLanguageId = { null },
-        onPreferSubtitleLanguageId = {},
         modifier = modifier,
     )
 }

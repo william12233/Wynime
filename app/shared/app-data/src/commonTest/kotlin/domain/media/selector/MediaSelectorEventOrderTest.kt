@@ -28,10 +28,10 @@ class MediaSelectorEventOrderTest {
         val previous = media(alliance = "字幕组A", subtitleLanguages = listOf("CHS"))
         val target = media(alliance = "字幕组B", subtitleLanguages = listOf("CHS"), kind = MediaSourceKind.WEB)
         mediaApi.addMedia(previous, target)
-        assertTrue(selector.select(previous))
+        assertTrue(selector.selectForDownload(previous))
 
         val collected = selector.collectEvents {
-            assertTrue(selector.select(target))
+            assertTrue(selector.selectForDownload(target))
         }
 
         collected.assertOrder(
@@ -79,10 +79,10 @@ class MediaSelectorEventOrderTest {
             kind = MediaSourceKind.LocalCache,
         )
         mediaApi.addMedia(previous, target)
-        assertTrue(selector.select(previous))
+        assertTrue(selector.selectForDownload(previous))
 
         val collected = selector.collectEvents {
-            assertTrue(selector.select(target))
+            assertTrue(selector.selectForDownload(target))
         }
 
         collected.assertOrder(
@@ -109,14 +109,14 @@ class MediaSelectorEventOrderTest {
         mediaApi.addMedia(target)
 
         selector.collectEvents {
-            assertTrue(selector.select(target))
+            assertTrue(selector.selectForDownload(target))
         }.run {
             assertEquals(1, onBeforeSelect.size)
             assertEquals(1, onSelect.size)
         }
 
         selector.collectEvents {
-            assertFalse(selector.select(target))
+            assertFalse(selector.selectForDownload(target))
         }.expectNoEvents()
     }
 }

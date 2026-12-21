@@ -19,29 +19,18 @@ class SystemFileMediaDataProvider internal constructor(
         WynimeSystemFileMediaData(
             SystemFileMediaData(
                 path, extraFiles,
-                options = getOptions() ?: emptyList(),
+                options = getOptions(),
             ),
         )
 
-    private fun getOptions(): List<String>? = when (currentPlatform()) {
-        is Platform.Desktop -> {
-            when (fileType) {
-                null -> null
-                ResourceLocation.LocalFile.FileType.MPTS -> {
-
-                    listOf(
-                        ":demux=avformat",
-                        ":avformat-options=probesize=524288000,analyzeduration=10000000",
-                    )
-                }
-
-                ResourceLocation.LocalFile.FileType.CONTAINED -> {
-                    emptyList()
-                }
-            }
+    private fun getOptions(): List<String> {
+        if (fileType != ResourceLocation.LocalFile.FileType.MPTS || currentPlatform() !is Platform.Desktop) {
+            return emptyList()
         }
-
-        is Platform.Android -> null
+        return listOf(
+            ":demux=avformat",
+            ":avformat-options=probesize=524288000,analyzeduration=10000000",
+        )
     }
 
     override fun toString(): String = "SystemFileMediaDataProvider(path=$path)"

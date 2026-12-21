@@ -53,13 +53,13 @@ class EpisodePlayerTestSuite(
                         }
                     }
                     single<CreateMediaFetchSelectBundleFlowUseCase> {
-                        CreateMediaFetchSelectBundleFlowUseCase { _ ->
+                        CreateMediaFetchSelectBundleFlowUseCase { _, selection ->
                             val mediaFetchSession =
                                 mediaSelectorTestBuilder.createMediaFetchSession(mediaSelectorTestBuilder.createMediaFetcher())
                             flowOf(
                                 MediaFetchSelectBundle(
                                     mediaFetchSession,
-                                    mediaSelectorTestBuilder.createMediaSelector(mediaFetchSession),
+                                    mediaSelectorTestBuilder.createMediaSelector(mediaFetchSession, selection),
                                 ),
                             )
                         }

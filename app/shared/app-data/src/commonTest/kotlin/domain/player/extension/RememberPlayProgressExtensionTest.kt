@@ -1,5 +1,6 @@
 package com.wynime.app.domain.player.extension
 
+import com.wynime.app.domain.episode.ManualSelectionResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
@@ -61,7 +62,7 @@ class RememberPlayProgressExtensionTest : AbstractPlayerExtensionTest() {
         val source = suite.mediaSelectorTestBuilder.delayedMediaSource("remember-$mediaIndex")
         source.complete(listOf(media))
         suite.setMediaDuration(durationMillis)
-        state.mediaSelectorFlow.filterNotNull().first().select(media)
+        state.mediaSelectorFlow.filterNotNull().first().play(media)
         if (advanceUntilSettled) {
             advanceUntilIdle()
         } else {
@@ -125,8 +126,7 @@ class RememberPlayProgressExtensionTest : AbstractPlayerExtensionTest() {
         }
         val state = suite.createState(listOf(rememberProgress))
         suspend fun loadDownload(episodeId: Int) {
-            assertEquals(true, state.loadLocalPlayback(
-                episodeId,
+            assertEquals(ManualSelectionResult.Selected, state.episodeSessionFlow.value.selection.local(
                 TestMediaList[0],
                 MediaCacheMetadata(
                     subjectId = subjectId.toString(),
@@ -135,6 +135,7 @@ class RememberPlayProgressExtensionTest : AbstractPlayerExtensionTest() {
                     episodeSort = EpisodeSort(episodeId),
                     episodeName = "Downloaded episode $episodeId",
                 ),
+                "cache-$episodeId", userInitiated = true,
             ))
         }
         suite.setMediaDuration(100_000)

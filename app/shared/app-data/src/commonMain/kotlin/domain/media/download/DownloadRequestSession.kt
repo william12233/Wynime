@@ -325,7 +325,7 @@ class DownloadRequestSession internal constructor(
         latest: StateFlow<MediaPreference?>,
     ) = coroutineScope {
         val broadcast = async(start = CoroutineStart.UNDISPATCHED) { selector.events.onChangePreference.first() }
-        val preference = if (selector.select(media)) {
+        val preference = if (selector.selectForDownload(media)) {
             withTimeoutOrNull(PREFERENCE_BROADCAST_TIMEOUT) { broadcast.await() } ?: latest.value
         } else {
             latest.value

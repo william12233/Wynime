@@ -1,5 +1,7 @@
 package com.wynime.app.domain.episode
 
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
@@ -18,7 +20,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.job
@@ -28,10 +29,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import com.wynime.app.domain.foundation.LoadError
 import com.wynime.app.domain.media.fetch.MediaFetchSession
-import com.wynime.app.domain.media.fetch.MediaSourceManager
-import com.wynime.app.domain.media.fetch.SubjectMediaFetchSessionRegistry
-import com.wynime.app.domain.media.fetch.createFetchFetchSession
-import com.wynime.app.domain.media.resolver.toEpisodeMetadata
 import com.wynime.app.domain.media.selector.MediaSelector
 import com.wynime.app.domain.player.ExtensionException
 import com.wynime.app.domain.player.PlayerExtensionManager
@@ -69,9 +66,6 @@ class EpisodeFetchSelectPlayState(
         suspend fun isFullscreen(): Boolean? = false
     }
 
-    private val mediaSourceManager by koin.inject<MediaSourceManager>()
-    private val sharedFetchSessionRegistry = koin.getOrNull<SubjectMediaFetchSessionRegistry>()
-
     private val mediaFetchEnabled = MutableStateFlow(mediaFetchInitiallyEnabled)
     private val mediaAutoSelectEnabled = MutableStateFlow(mediaFetchInitiallyEnabled)
     private val mediaAutoSelectInProgress = MutableStateFlow(false)
@@ -82,14 +76,6 @@ class EpisodeFetchSelectPlayState(
     internal fun setMediaAutoSelectInProgress(inProgress: Boolean) {
         mediaAutoSelectInProgress.value = inProgress
     }
-
-    private val fetchSessions = SubjectMediaFetchSessions(
-        scope = backgroundScope,
-        createSession = { request ->
-            mediaSourceManager.createFetchFetchSession(flowOf(request))
-        },
-        sharedRegistry = sharedFetchSessionRegistry,
-    )
 
     private val _episodeSessionFlow = MutableStateFlow(
         newEpisodeSession(initialEpisodeId),
@@ -182,7 +168,6 @@ class EpisodeFetchSelectPlayState(
         koin,
         backgroundScope.coroutineContext,
         sharingStarted,
-        fetchSessions,
         mediaFetchEnabled,
     )
 
@@ -211,26 +196,6 @@ class EpisodeFetchSelectPlayState(
         mediaFetchEnabled.value = false
     }
 
-    suspend fun selectOnlineMedia(selector: MediaSelector, media: Media): Boolean {
-        val session = episodeSessionFlow.value
-        if (!mediaFetchEnabled.value || session.fetchSelectFlow.replayCache.lastOrNull()?.mediaSelector !== selector) {
-            return false
-        }
-        mediaAutoSelectEnabled.value = false
-        val accepted = selector.select(media) || selector.selected.value == media
-        return accepted && episodeSessionFlow.value === session
-    }
-
-    suspend fun loadLocalPlayback(episodeId: Int, media: Media, metadata: MediaCacheMetadata): Boolean {
-        val session = episodeSessionFlow.value
-        if (session.episodeId != episodeId) return false
-        return session.loadPlayback(
-            media,
-            EpisodeMetadata(metadata.episodeName, metadata.episodeEp, metadata.episodeSort),
-            metadata,
-        )
-    }
-
     private suspend fun EpisodeSession.loadPlayback(
         media: Media,
         metadata: EpisodeMetadata,
@@ -239,15 +204,16 @@ class EpisodeFetchSelectPlayState(
         managesPlayback.value = true
         loadedMedia.value = null
         val loaded = playerSession.loadMedia(media, metadata)
+        currentCoroutineContext().ensureActive()
         if (loaded) loadedMedia.value = EpisodeSession.LoadedMedia(cacheMetadata)
         return loaded
     }
 
     suspend fun onClose() {
         try {
+            episodeSessionFlow.value.sessionScope.coroutineContext.job.cancelAndJoin()
             extensionManager.call { it.onClose() }
             playerSession.stopPlayback()
-            fetchSessions.close()
         } finally {
             playerSession.close()
         }
@@ -306,20 +272,19 @@ class EpisodeFetchSelectPlayState(
     ) : PlayerExtension("LoadMediaOnSelect") {
         override fun onStart(episodeSession: EpisodeSession, backgroundTaskScope: ExtensionBackgroundTaskScope) {
             backgroundTaskScope.launch("LoadMediaOnSelect") {
-                episodeSessionFlow.collectLatest { episodeSession ->
-                    episodeSession.fetchSelectFlow.collectLatest fetchSelect@{ fetchSelect ->
-                        if (fetchSelect == null) return@fetchSelect
-
-                        fetchSelect.mediaSelector.selected.filterNotNull().collectLatest { media ->
-                            val episodeInfo = episodeSession.infoBundleFlow
-                                .filterNotNull()
-                                .first()
-                                .episodeInfo
-
-                            if (episodeSession.loadPlayback(media, episodeInfo.toEpisodeMetadata())) {
-                                onMediaLoaded(episodeInfo.episodeId)
-                            }
-                        }
+                episodeSession.selection.choice.map { it.target }.distinctUntilChanged().collectLatest { target ->
+                    if (target == null) return@collectLatest
+                    val cache = target.cache
+                    val metadata = if (cache != null) {
+                        EpisodeMetadata(cache.episodeName, cache.episodeEp, cache.episodeSort)
+                    } else {
+                        episodeSession.playbackMetadata.filterNotNull().first()
+                    }
+                    if (episodeSession.loadPlayback(target.media, metadata, cache)) {
+                        currentCoroutineContext().ensureActive()
+                        onMediaLoaded(episodeSession.episodeId)
+                    } else if (cache != null && episodeSession.selection.clearFailedInitialCache()) {
+                        enableMediaFetch()
                     }
                 }
             }

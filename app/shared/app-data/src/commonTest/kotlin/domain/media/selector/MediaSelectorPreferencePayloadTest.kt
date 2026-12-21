@@ -87,7 +87,7 @@ class MediaSelectorPreferencePayloadTest {
 
         val collected = selector.collectEvents {
             selector.resolution.prefer("1080P")
-            assertTrue(selector.select(target))
+            assertTrue(selector.selectForDownload(target))
         }
 
         collected.assertOrder(
@@ -143,7 +143,7 @@ class MediaSelectorPreferencePayloadTest {
         val target = media(alliance = "字幕组", subtitleLanguages = listOf("CHS"))
         mediaApi.addMedia(target)
 
-        assertTrue(spySelector.select(target))
+        assertTrue(spySelector.selectForDownload(target))
         assertEquals(0, savedUserCollectCount.value, "无订阅者时不应读取 savedUserPreference, 即不应计算载荷")
 
         val collected = spySelector.collectEvents {
@@ -174,7 +174,7 @@ class MediaSelectorPreferencePayloadTest {
             val target = media(alliance = "字幕组", subtitleLanguages = listOf("CHS"))
             mediaApi.addMedia(target)
 
-            assertTrue(selector.select(target))
+            assertTrue(selector.selectForDownload(target))
 
             val collected = selector.collectEvents {
                 selector.alliance.prefer("另一个字幕组")
@@ -203,7 +203,7 @@ class MediaSelectorPreferencePayloadTest {
         mediaApi.addMedia(target)
 
         val collected = selector.collectEvents {
-            assertTrue(selector.select(target))
+            assertTrue(selector.selectForDownload(target))
         }
 
         collected.assertOrder(

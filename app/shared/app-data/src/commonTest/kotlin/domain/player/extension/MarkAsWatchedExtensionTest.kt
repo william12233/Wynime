@@ -1,5 +1,6 @@
 package com.wynime.app.domain.player.extension
 
+import com.wynime.app.domain.episode.ManualSelectionResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -207,7 +208,10 @@ class MarkAsWatchedExtensionTest : AbstractPlayerExtensionTest() {
             episodeSort = EpisodeSort(1),
             episodeName = "Downloaded title",
         )
-        assertTrue(state.loadLocalPlayback(initialEpisodeId, TestMediaList[0], metadata))
+        assertEquals(
+            ManualSelectionResult.Selected,
+            state.episodeSessionFlow.value.selection.local(TestMediaList[0], metadata, "cache", userInitiated = true),
+        )
         runCurrent()
         suite.player.seekTo(22.minutes.inWholeMilliseconds)
         runCurrent()

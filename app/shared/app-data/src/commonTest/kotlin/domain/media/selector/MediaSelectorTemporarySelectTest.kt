@@ -53,7 +53,7 @@ class MediaSelectorTemporarySelectTest {
         runSimpleMediaSelectorTestSuite {
             val online = media(alliance = "A", subtitleLanguages = listOf("CHS"))
             mediaApi.addMedia(online)
-            assertTrue(selector.select(online))
+            assertTrue(selector.selectForDownload(online))
             val dropped = droppedFile()
 
             val collected = selector.collectEvents {
@@ -86,7 +86,7 @@ class MediaSelectorTemporarySelectTest {
             assertTrue(selector.selectTemporarily(dropped))
 
             val collected = selector.collectEvents {
-                assertTrue(selector.select(online))
+                assertTrue(selector.selectForDownload(online))
             }
 
             collected.assertOrder(

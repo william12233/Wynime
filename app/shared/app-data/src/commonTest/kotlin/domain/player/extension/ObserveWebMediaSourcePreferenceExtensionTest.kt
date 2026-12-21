@@ -104,7 +104,7 @@ class ObserveWebMediaSourcePreferenceExtensionTest : AbstractPlayerExtensionTest
         web1.complete(listOf(media))
         advanceUntilIdle()
 
-        state.mediaSelectorFlow.filterNotNull().first().select(media)
+        state.mediaSelectorFlow.filterNotNull().first().play(media)
         advanceUntilIdle()
 
         assertEquals(1, setPreferenceCalls.size)
@@ -128,7 +128,7 @@ class ObserveWebMediaSourcePreferenceExtensionTest : AbstractPlayerExtensionTest
         web1.complete(listOf(media))
         advanceUntilIdle()
 
-        state.mediaSelectorFlow.filterNotNull().first().select(media)
+        state.mediaSelectorFlow.filterNotNull().first().play(media)
         advanceUntilIdle()
 
         assertEquals(0, setPreferenceCalls.size)
@@ -151,7 +151,7 @@ class ObserveWebMediaSourcePreferenceExtensionTest : AbstractPlayerExtensionTest
         web2.complete(listOf(media))
         advanceUntilIdle()
 
-        state.mediaSelectorFlow.filterNotNull().first().select(media)
+        state.mediaSelectorFlow.filterNotNull().first().play(media)
         advanceUntilIdle()
 
         assertEquals(1, setPreferenceCalls.size)
@@ -183,7 +183,7 @@ class ObserveWebMediaSourcePreferenceExtensionTest : AbstractPlayerExtensionTest
         web2.complete(listOf(media))
         advanceUntilIdle()
 
-        state.mediaSelectorFlow.filterNotNull().first().select(media)
+        state.mediaSelectorFlow.filterNotNull().first().play(media)
         advanceUntilIdle()
 
         assertEquals(1, setPreferenceCalls.size)

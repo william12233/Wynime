@@ -2,6 +2,7 @@
 
 package com.wynime.app.domain.media.selector
 
+import com.wynime.app.domain.episode.ManualSelectionResult
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import kotlinx.coroutines.CoroutineScope
@@ -51,7 +52,6 @@ import com.wynime.utils.coroutines.childScope
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 class MediaPreferenceCrossSessionE2eTest : AbstractPlayerExtensionTest() {
     private val globalDefault = MutableStateFlow(MediaSelectorTestSuite.DEFAULT_PREFERENCE)
@@ -79,7 +79,7 @@ class MediaPreferenceCrossSessionE2eTest : AbstractPlayerExtensionTest() {
             }
         }
         suite.registerComponent<CreateMediaFetchSelectBundleFlowUseCase> {
-            CreateMediaFetchSelectBundleFlowUseCase { infoBundleFlow ->
+            CreateMediaFetchSelectBundleFlowUseCase { infoBundleFlow, selection ->
                 infoBundleFlow.filterNotNull().distinctUntilChanged().map { bundle ->
                     val fetchSession = suite.mediaSelectorTestBuilder.createMediaFetchSession(
                         suite.mediaSelectorTestBuilder.createMediaFetcher(),
@@ -87,6 +87,7 @@ class MediaPreferenceCrossSessionE2eTest : AbstractPlayerExtensionTest() {
                     MediaFetchSelectBundle(
                         fetchSession,
                         DefaultMediaSelector(
+                            playback = selection,
                             mediaSelectorContextNotCached = fetchSession.request.map { request ->
                                 MediaSelectorTestSuite.createMediaSelectorContextFromEmpty(
                                     subjectInfo = SubjectInfo.Empty.copy(
@@ -159,7 +160,7 @@ class MediaPreferenceCrossSessionE2eTest : AbstractPlayerExtensionTest() {
         val stateA = startSessionState(suiteA)
 
         val selectorA = stateA.mediaSelectorFlow.filterNotNull().first()
-        assertTrue(selectorA.select(target))
+        assertEquals(ManualSelectionResult.Selected, selectorA.play(target))
         runCurrent()
         advanceTimeBy(1000)
         runCurrent()

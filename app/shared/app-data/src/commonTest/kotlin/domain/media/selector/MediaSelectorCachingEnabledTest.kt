@@ -117,7 +117,7 @@ class MediaSelectorCachingEnabledTest {
         val mediaB = mediaApi.mediaList.value[1]
         assertEquals(2, selector.preferredCandidatesMedia.first().size)
 
-        assertTrue(selector.select(mediaB))
+        assertTrue(selector.selectForDownload(mediaB))
 
         testScope.runCurrent()
         assertEquals(listOf(mediaB), selector.preferredCandidatesMedia.first())
@@ -178,7 +178,7 @@ class MediaSelectorCachingEnabledTest {
         val mediaA = mediaApi.mediaList.value[0]
 
         val collected = selector.collectEvents {
-            assertTrue(selector.select(mediaA))
+            assertTrue(selector.selectForDownload(mediaA))
         }
 
         collected.assertOrder(

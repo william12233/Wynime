@@ -1,11 +1,14 @@
 package com.wynime.app.ui.mediaselect.selector
 
+import com.wynime.app.domain.media.TestMediaList
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -71,7 +74,7 @@ import org.jetbrains.compose.resources.stringResource
 
 data class WebSourceChannel(
     val name: String,
-    val original: Media? = null,
+    val original: Media,
 )
 
 data class WebSource(
@@ -226,11 +229,22 @@ private fun WebSourceCard(
             }
         }
 
-        FlowRow(
-            Modifier.weight(1f),
+        Row(
+            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy((-8).dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
+            for (channel in source.channels) {
+                key(channel.name) {
+                    InputChip(
+                        modifier = Modifier.testTag("line-${source.instanceId}-${channel.name}"),
+                        selected = channel == selectedChannel(),
+                        onClick = { onSelect(channel) },
+                        label = { Text(channel.name) },
+                    )
+                }
+            }
+
             if (source.isCaptchaRequired) {
                 if (source.isCaptchaSupported) {
                     Text(
@@ -276,14 +290,6 @@ private fun WebSourceCard(
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.minimumInteractiveComponentSize().padding(vertical = 8.dp),
-                )
-            }
-
-            for (channel in source.channels) {
-                InputChip(
-                    selected = channel == selectedChannel(),
-                    onClick = { onSelect(channel) },
-                    label = { Text(channel.name) },
                 )
             }
 
@@ -449,16 +455,16 @@ internal val TestWebSources
 @TestOnly
 private val TestWebSourceChannels1
     get() = listOf(
-        WebSourceChannel(name = "线路1"),
-        WebSourceChannel(name = "线路2"),
-        WebSourceChannel(name = "线路3"),
-        WebSourceChannel(name = "线路4"),
-        WebSourceChannel(name = "线路5"),
+        WebSourceChannel(name = "线路1", original = TestMediaList.first()),
+        WebSourceChannel(name = "线路2", original = TestMediaList.first()),
+        WebSourceChannel(name = "线路3", original = TestMediaList.first()),
+        WebSourceChannel(name = "线路4", original = TestMediaList.first()),
+        WebSourceChannel(name = "线路5", original = TestMediaList.first()),
     )
 
 @TestOnly
 private val TestWebSourceChannels2
     get() = listOf(
-        WebSourceChannel(name = "主线"),
-        WebSourceChannel(name = "备线"),
+        WebSourceChannel(name = "主线", original = TestMediaList.first()),
+        WebSourceChannel(name = "备线", original = TestMediaList.first()),
     )

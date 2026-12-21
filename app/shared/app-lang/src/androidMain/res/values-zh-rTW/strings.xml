@@ -1052,6 +1052,8 @@
     <string name="media_selector_summary_source">資料來源</string>
     <string name="media_selector_summary_dropped_file">本機檔案</string>
     <string name="media_selector_summary_cached_file">本機快取</string>
+    <string name="media_selector_episode_changed">已切換集數，請重新選擇播放源</string>
+    <string name="media_selector_unavailable">此播放資源已失效，正在刷新來源</string>
     <string name="media_selector_query_online">查詢線上來源</string>
     <string name="media_selector_summary_searched">已查找：</string>
     <string name="media_source_results_searching">正在查詢</string>

@@ -2,9 +2,9 @@
 
 package com.wynime.app.domain.player.extension
 
+import com.wynime.app.domain.episode.ManualSelectionResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
@@ -104,7 +104,7 @@ class SaveMediaPreferenceExtensionTest : AbstractPlayerExtensionTest() {
         advanceUntilIdle()
 
         val selector = state.mediaSelectorFlow.filterNotNull().first()
-        assertTrue(selector.select(myMedia))
+        assertEquals(ManualSelectionResult.Selected, selector.play(myMedia))
         runCurrent()
 
         advanceTimeBy(999)

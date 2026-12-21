@@ -115,7 +115,7 @@ class EpisodeFetchPlayStateSwitchEpisodeTest : AbstractPlayerExtensionTest() {
             val myMedia = TestMediaList[0]
             ms1.complete(listOf(myMedia))
             suite.setMediaDuration(100_000)
-            state.mediaSelectorFlow.filterNotNull().first().select(myMedia)
+            state.mediaSelectorFlow.filterNotNull().first().play(myMedia)
             advanceUntilIdle()
 
             assertEquals(3000, suite.player.currentPositionMillis.value)
@@ -133,7 +133,7 @@ class EpisodeFetchPlayStateSwitchEpisodeTest : AbstractPlayerExtensionTest() {
             val myMedia1 = TestMediaList[1]
             ms1.complete(listOf(myMedia1))
             suite.setMediaDuration(100_000)
-            state.mediaSelectorFlow.filterNotNull().first().select(myMedia1)
+            state.mediaSelectorFlow.filterNotNull().first().play(myMedia1)
             advanceUntilIdle()
 
             assertEquals(5000, suite.player.currentPositionMillis.value)

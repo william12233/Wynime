@@ -1,5 +1,6 @@
 package com.wynime.app.ui.subject.episode.details
 
+import com.wynime.app.ui.mediafetch.MediaSelectionIntent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -76,7 +77,6 @@ import androidx.paging.compose.collectAsLazyPagingItemsWithLifecycle
 import androidx.paging.compose.itemKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.launch
 import com.wynime.app.data.models.episode.preferredDisplayName
 import com.wynime.app.data.models.subject.SubjectInfo
 import com.wynime.app.data.models.subject.Tag
@@ -141,7 +141,6 @@ import com.wynime.utils.analytics.AnalyticsEvent.Companion.SubjectEnter
 import com.wynime.utils.analytics.AnalyticsEvent.Companion.SubjectRecommendationClick
 import com.wynime.utils.analytics.recordEvent
 import com.wynime.utils.platform.annotations.TestOnly
-import com.wynime.datasources.api.Media
 import org.jetbrains.compose.resources.stringResource
 
 @Stable
@@ -183,13 +182,9 @@ fun EpisodeDetails(
     selectedLocalCacheId: String? = null,
     onlineSourceQueryEnabled: Boolean = true,
     isCheckingLocalCache: Boolean = false,
-    onSelectLocalCache: (String) -> Unit = {},
     onQueryOnlineSources: () -> Unit = {},
-    onSelectOnlineSource: suspend (MediaSelectorState, Media) -> Boolean = { selector, media ->
-        selector.selectAndWait(media)
-    },
+    onRefreshSources: () -> Unit = {},
 ) {
-    val mediaSelectionScope = rememberCoroutineScope()
     var showSubjectDetails by rememberSaveable {
         mutableStateOf(false)
     }
@@ -355,18 +350,8 @@ fun EpisodeDetails(
                                 selectedLocalCacheId = selectedLocalCacheId,
                                 onlineQueryEnabled = onlineSourceQueryEnabled,
                                 allowOnlineQuery = !isCheckingLocalCache,
-                                onSelectLocalCache = {
-                                    onSelectLocalCache(it)
-                                    showMediaSelector = false
-                                },
+                                intent = MediaSelectionIntent.Playback({ showMediaSelector = false }, onRefreshSources),
                                 onQueryOnlineSources = onQueryOnlineSources,
-                                onClickItem = { media ->
-                                    mediaSelectionScope.launch {
-                                        if (selectorState != null && onSelectOnlineSource(selectorState, media)) {
-                                            showMediaSelector = false
-                                        }
-                                    }
-                                },
                                 scrollable = true,
                             )
                         }
@@ -399,18 +384,8 @@ fun EpisodeDetails(
                             selectedLocalCacheId = selectedLocalCacheId,
                             onlineQueryEnabled = onlineSourceQueryEnabled,
                             allowOnlineQuery = !isCheckingLocalCache,
-                            onSelectLocalCache = {
-                                onSelectLocalCache(it)
-                                showMediaSelector = false
-                            },
+                            intent = MediaSelectionIntent.Playback({ showMediaSelector = false }, onRefreshSources),
                             onQueryOnlineSources = onQueryOnlineSources,
-                            onClickItem = { media ->
-                                mediaSelectionScope.launch {
-                                    if (selectorState != null && onSelectOnlineSource(selectorState, media)) {
-                                        showMediaSelector = false
-                                    }
-                                }
-                            },
                             scrollable = sheetState.targetValue == SheetValue.Expanded,
                         )
                     }

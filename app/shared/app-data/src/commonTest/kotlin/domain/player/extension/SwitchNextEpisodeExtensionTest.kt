@@ -45,7 +45,7 @@ class SwitchNextEpisodeExtensionTest : AbstractPlayerExtensionTest() {
         val source = suite.mediaSelectorTestBuilder.delayedMediaSource("switch-$mediaIndex")
         source.complete(listOf(media))
         suite.setMediaDuration(durationMillis)
-        state.mediaSelectorFlow.filterNotNull().first().select(media)
+        state.mediaSelectorFlow.filterNotNull().first().play(media)
         advanceUntilIdle()
     }
 
@@ -235,7 +235,7 @@ class SwitchNextEpisodeExtensionTest : AbstractPlayerExtensionTest() {
         assertEquals(1, getNextEpisodeCalled)
 
         state.enableMediaFetch(autoSelect = false)
-        state.mediaSelectorFlow.filterNotNull().first().select(TestMediaList[0])
+        state.mediaSelectorFlow.filterNotNull().first().play(TestMediaList[0])
         advanceUntilIdle()
 
         suite.player.injectEnded()

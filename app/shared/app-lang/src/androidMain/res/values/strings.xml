@@ -1042,6 +1042,8 @@
     <string name="media_selector_summary_source">Data source</string>
     <string name="media_selector_summary_dropped_file">Local file</string>
     <string name="media_selector_summary_cached_file">Cached file</string>
+    <string name="media_selector_episode_changed">Episode changed. Select a source again.</string>
+    <string name="media_selector_unavailable">Media unavailable. Refreshing sources.</string>
     <string name="media_selector_query_online">Search online sources</string>
     <string name="media_selector_summary_searched">Searched:</string>
     <string name="media_source_results_searching">Searching</string>

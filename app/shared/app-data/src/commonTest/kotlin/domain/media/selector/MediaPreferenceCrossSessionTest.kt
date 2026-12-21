@@ -72,7 +72,7 @@ class MediaPreferenceCrossSessionTest {
         }
         selectorA.events.onChangePreference.subscriptionCount.first { it > 0 }
 
-        assertTrue(selectorA.select(target))
+        assertTrue(selectorA.selectForDownload(target))
         runCurrent()
         advanceTimeBy(1000)
         runCurrent()
@@ -111,7 +111,7 @@ class MediaPreferenceCrossSessionTest {
         }
         selectorA.events.onChangePreference.subscriptionCount.first { it > 0 }
 
-        assertTrue(selectorA.select(target))
+        assertTrue(selectorA.selectForDownload(target))
         runCurrent()
         advanceTimeBy(1000)
         runCurrent()

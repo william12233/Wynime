@@ -37,7 +37,7 @@ class MediaSelectorEventHandlersTest {
         }
         selector.events.onChangePreference.subscriptionCount.first { it > 0 }
 
-        assertTrue(selector.select(target))
+        assertTrue(selector.selectForDownload(target))
         testScope.runCurrent()
 
         testScope.advanceTimeBy(999)
@@ -88,11 +88,11 @@ class MediaSelectorEventHandlersTest {
         }
         selector.events.onChangePreference.subscriptionCount.first { it > 0 }
 
-        assertTrue(selector.select(mediaA))
+        assertTrue(selector.selectForDownload(mediaA))
         testScope.runCurrent()
         testScope.advanceTimeBy(500)
 
-        assertTrue(selector.select(mediaB))
+        assertTrue(selector.selectForDownload(mediaB))
         testScope.runCurrent()
 
         testScope.advanceTimeBy(999)
@@ -137,7 +137,7 @@ class MediaSelectorEventHandlersTest {
         }
         selector.events.onChangePreference.subscriptionCount.first { it > 0 }
 
-        assertTrue(selector.select(target))
+        assertTrue(selector.selectForDownload(target))
         testScope.runCurrent()
         testScope.advanceTimeBy(500)
 

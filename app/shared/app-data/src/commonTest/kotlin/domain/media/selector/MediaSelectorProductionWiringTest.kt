@@ -1,5 +1,11 @@
 package com.wynime.app.domain.media.selector
 
+import com.wynime.app.domain.episode.MediaFetchSelectBundle
+import com.wynime.app.domain.episode.ManualSelectionResult
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlin.test.assertSame
+import com.wynime.app.domain.episode.EpisodeMediaSelectionSession
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -79,7 +85,7 @@ class MediaSelectorProductionWiringTest {
                 }
                 testScope.runCurrent()
 
-                assertTrue(selector.select(target))
+                assertTrue(selector.selectForDownload(target))
                 testScope.advanceTimeBy(1001.milliseconds)
                 testScope.runCurrent()
 
@@ -162,9 +168,24 @@ class MediaSelectorProductionWiringTest {
             try {
                 val useCase = CreateMediaFetchSelectBundleFlowUseCaseImpl(
                     flowContext = coroutineContext[ContinuationInterceptor] as CoroutineContext,
+                    subtitleFilters = MediaSelectorSubtitlePreferences.AllNormal,
                 )
 
-                val bundle = useCase(flowOf(createInfoBundle(SUBJECT_ID))).filterNotNull().first()
+                val info = MutableStateFlow(createInfoBundle(SUBJECT_ID))
+                val bundles = mutableListOf<MediaFetchSelectBundle>()
+                useCase(info, EpisodeMediaSelectionSession(backgroundScope)).filterNotNull()
+                    .onEach { bundles.add(it) }.launchIn(backgroundScope)
+                runCurrent()
+                val bundle = bundles.single()
+                val original = bundle.mediaFetchSession.latestRequest.first()
+                val collection = info.value.subjectCollectionInfo
+                info.value = info.value.copy(
+                    subjectCollectionInfo = collection.copy(subjectInfo = collection.subjectInfo.copy(nameCn = "Updated title")),
+                )
+                runCurrent()
+                assertSame(bundle, bundles.single())
+                assertTrue(original != bundle.mediaFetchSession.latestRequest.first())
+                assertNull(bundle.mediaSelector.selected.value)
                 assertEquals("web1", bundle.mediaSelector.mediaSourceId.finalSelected.first())
                 assertEquals("桜都字幕组", bundle.mediaSelector.alliance.finalSelected.first())
 
@@ -174,7 +195,10 @@ class MediaSelectorProductionWiringTest {
                 )
                 assertEquals("web2", bundle.mediaSelector.mediaSourceId.finalSelected.first())
 
-                val other = useCase(flowOf(createInfoBundle(SUBJECT_ID + 1))).filterNotNull().first()
+                val ready = builder.createMedia("web1")
+                assertEquals(ManualSelectionResult.Selected, bundle.mediaSelector.play(ready))
+                assertEquals(ready, bundle.mediaSelector.selected.value)
+                val other = useCase(flowOf(createInfoBundle(SUBJECT_ID + 1)), EpisodeMediaSelectionSession(backgroundScope)).filterNotNull().first()
                 assertNull(other.mediaSelector.mediaSourceId.finalSelected.first())
             } finally {
                 stopKoin()

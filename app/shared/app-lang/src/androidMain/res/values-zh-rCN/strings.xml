@@ -1075,6 +1075,8 @@
     <string name="media_selector_summary_source">数据源</string>
     <string name="media_selector_summary_dropped_file">本地文件</string>
     <string name="media_selector_summary_cached_file">本地缓存</string>
+    <string name="media_selector_episode_changed">已切换集数，请重新选择播放源</string>
+    <string name="media_selector_unavailable">此播放资源已失效，正在刷新来源</string>
     <string name="media_selector_query_online">查询在线来源</string>
     <string name="media_selector_summary_searched">已查找：</string>
     <string name="media_source_results_searching">正在查询</string>

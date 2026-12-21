@@ -1,5 +1,9 @@
 package com.wynime.app.ui.download.subject
 
+import androidx.compose.runtime.CompositionLocalProvider
+import com.wynime.app.ui.foundation.LocalPlatform
+import com.wynime.utils.platform.Platform
+import com.wynime.utils.platform.Arch
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
@@ -40,8 +44,10 @@ class DownloadEpisodePickerTest {
     fun `defaults to the current episode onwards and confirms the toggled selection`() = runWynimeComposeUiTest {
         var confirmed: Set<Int>? = null
         setContent {
-            ProvideCompositionLocalsForPreview {
-                DownloadEpisodePicker(state, onBack = {}, onConfirm = { confirmed = it })
+            CompositionLocalProvider(LocalPlatform provides Platform.Windows(Arch.X86_64)) {
+                ProvideCompositionLocalsForPreview {
+                    DownloadEpisodePicker(state, onBack = {}, onConfirm = { confirmed = it })
+                }
             }
         }
         onNodeWithText(runBlocking { getString(Lang.downloads_episode_picker_line, "桜都字幕组") }).assertExists()
@@ -66,8 +72,10 @@ class DownloadEpisodePickerTest {
     fun `all selects every available episode and empty selection disables confirm`() = runWynimeComposeUiTest {
         var back = false
         setContent {
-            ProvideCompositionLocalsForPreview {
-                DownloadEpisodePicker(state, onBack = { back = true }, onConfirm = {})
+            CompositionLocalProvider(LocalPlatform provides Platform.Windows(Arch.X86_64)) {
+                ProvideCompositionLocalsForPreview {
+                    DownloadEpisodePicker(state, onBack = { back = true }, onConfirm = {})
+                }
             }
         }
         onNodeWithTag(DownloadEpisodePickerTestTags.ONLY_CURRENT).performClick()

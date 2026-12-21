@@ -445,9 +445,8 @@ private fun EpisodeScreenTabletVeryWide(
                                     selectedLocalCacheId = page.selectedLocalCacheId,
                                     onlineSourceQueryEnabled = page.onlineSourceQueryEnabled,
                                     isCheckingLocalCache = page.isCheckingLocalCache,
-                                    onSelectLocalCache = vm::selectLocalCache,
                                     onQueryOnlineSources = vm::queryOnlineSources,
-                                    onSelectOnlineSource = vm::selectOnlineSource,
+                                    onRefreshSources = vm::refreshFetch,
                                     modifier = Modifier.fillMaxSize(),
                                     onSwitchEpisode = { episodeId ->
                                         if (!vm.episodeSelectorState.selectEpisodeId(episodeId)) {
@@ -595,9 +594,8 @@ private fun EpisodeScreenContentPhone(
                     selectedLocalCacheId = page.selectedLocalCacheId,
                     onlineSourceQueryEnabled = page.onlineSourceQueryEnabled,
                     isCheckingLocalCache = page.isCheckingLocalCache,
-                    onSelectLocalCache = vm::selectLocalCache,
                     onQueryOnlineSources = vm::queryOnlineSources,
-                    onSelectOnlineSource = vm::selectOnlineSource,
+                    onRefreshSources = vm::refreshFetch,
                     onSwitchEpisode = { episodeId ->
                         if (!vm.episodeSelectorState.selectEpisodeId(episodeId)) {
                             navigator.navigateEpisodeDetails(vm.subjectId, episodeId)
@@ -911,9 +909,9 @@ private fun EpisodeVideo(
                             onFetchRequestChange = { vm.updateFetchRequest(it) },
                             onDismissRequest = { goBack() },
                             onRestartSource = { vm.restartSource(it) },
-                            onSelectLocalCache = vm::selectLocalCache,
+
                             onQueryOnlineSources = vm::queryOnlineSources,
-                            onSelectOnlineSource = vm::selectOnlineSource,
+                            onRefreshSources = vm::refreshFetch,
                             preparationError = (page.loadError as? EpisodePageLoadError.SubjectError)?.loadError,
                             onRetryPreparation = { page.loadError?.let(vm::retryLoad) },
                         )

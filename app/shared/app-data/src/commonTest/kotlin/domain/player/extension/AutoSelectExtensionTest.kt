@@ -2,6 +2,9 @@
 
 package com.wynime.app.domain.player.extension
 
+import com.wynime.datasources.api.MediaCacheMetadata
+import com.wynime.datasources.api.EpisodeSort
+import com.wynime.app.domain.episode.ManualSelectionResult
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
@@ -145,6 +148,44 @@ class AutoSelectExtensionTest : AbstractPlayerExtensionTest() {
     }
 
     @Test
+    fun localPlaybackContinuesUntilFirstOnlineLineIsChosen() = runTest {
+        val fast: CompletableDeferred<List<Media>>
+        val slow: CompletableDeferred<List<Media>>
+        val (scope, suite, state) = createCase { _, suite ->
+            fast = suite.mediaSelectorTestBuilder.delayedMediaSource("ready")
+            slow = suite.mediaSelectorTestBuilder.delayedMediaSource("pending")
+        }
+        try {
+            state.disableMediaFetch()
+            val selection = state.episodeSessionFlow.value.selection
+            val local = suite.mediaSelectorTestBuilder.createMedia("local")
+            val metadata = MediaCacheMetadata(
+                subjectId = subjectId.toString(), episodeId = initialEpisodeId.toString(),
+                subjectNames = listOf("Example"), episodeName = "First", episodeSort = EpisodeSort(1),
+            )
+            selection.local(local, metadata, "cache", userInitiated = true)
+            advanceUntilIdle()
+            val playing = suite.player.mediaData.first()
+            assertIs<UriMediaData>(playing)
+            state.enableMediaFetch(autoSelect = false)
+            startMediaFetcher(state, scope)
+            val online = suite.mediaSelectorTestBuilder.createMedia("ready")
+            fast.complete(listOf(online))
+            advanceUntilIdle()
+            assertTrue(playing === suite.player.mediaData.first())
+            assertFalse(slow.isCompleted)
+            val selector = state.mediaSelectorFlow.filterNotNull().first()
+            assertEquals(ManualSelectionResult.Selected, selector.play(online))
+            assertNull(selection.choice.value.target?.cacheId)
+            advanceUntilIdle()
+            assertFalse(playing === suite.player.mediaData.first())
+            state.assertSelected(online, suite)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun `a ready source can play while another source is still searching`() = runTest {
         val fast: CompletableDeferred<List<Media>>
         val slow: CompletableDeferred<List<Media>>
@@ -163,7 +204,13 @@ class AutoSelectExtensionTest : AbstractPlayerExtensionTest() {
             val fetch = state.mediaFetchSessionFlow.filterNotNull().first()
             assertFalse(fetch.hasCompleted.first().allCompleted())
             val selector = state.mediaSelectorFlow.filterNotNull().first()
-            assertTrue(state.selectOnlineMedia(selector, ready))
+            state.disableMediaFetch()
+            state.enableMediaFetch(autoSelect = false)
+            assertEquals(ManualSelectionResult.Selected, selector.play(ready))
+            assertEquals(ready, selector.selected.value)
+            assertEquals(ManualSelectionResult.AlreadySelected, selector.play(ready))
+            assertNull(selector.selectAutomatically(late, expectedSelection = ready))
+            assertTrue(selector === state.mediaSelectorFlow.filterNotNull().first())
             state.assertSelected(ready, suite)
 
             slow.complete(listOf(late))
@@ -172,7 +219,8 @@ class AutoSelectExtensionTest : AbstractPlayerExtensionTest() {
 
             state.switchEpisode(initialEpisodeId + 1)
             state.enableMediaFetch()
-            assertFalse(state.selectOnlineMedia(selector, ready))
+            assertEquals(ManualSelectionResult.EpisodeChanged, selector.play(ready))
+            assertNull(state.mediaSelectorFlow.filterNotNull().first().selected.value)
         } finally {
             testScope.cancel()
         }

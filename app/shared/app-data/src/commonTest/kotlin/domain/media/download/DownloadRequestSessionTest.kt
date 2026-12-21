@@ -333,7 +333,7 @@ class DownloadRequestSessionTest {
         session.start()
         testScope.runCurrent()
         val selector = assertIs<DownloadRequestState.AwaitingSelection>(session.state.value).selector
-        assertTrue(selector.select(media))
+        assertTrue(selector.selectForDownload(media))
         testScope.runCurrent()
         selector.alliance.prefer("Dialog Group")
         testScope.runCurrent()

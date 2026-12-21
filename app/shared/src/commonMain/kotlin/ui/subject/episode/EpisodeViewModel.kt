@@ -1,5 +1,9 @@
 package com.wynime.app.ui.subject.episode
 
+import com.wynime.app.domain.episode.ManualSelectionResult
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import androidx.annotation.UiThread
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Stable
@@ -38,7 +42,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -155,7 +158,6 @@ import com.wynime.app.videoplayer.ui.ControllerVisibility
 import com.wynime.app.videoplayer.ui.PlayerControllerState
 import com.wynime.app.videoplayer.videoenhancement.VideoEnhancementMode
 import com.wynime.app.videoplayer.videoenhancement.createVideoEnhancementController
-import com.wynime.datasources.api.Media
 import com.wynime.datasources.api.PackedDate
 import com.wynime.datasources.api.source.MediaFetchRequest
 import com.wynime.datasources.api.topic.isDoneOrDropped
@@ -266,9 +268,8 @@ open class EpisodeViewModel(
     private val initialCachePlaybackStarted = atomic(false)
     private var cachePlaybackJob: Job? = null
     private val cachePlaybackMutex = Mutex()
-    private val cachePlaybackState = MutableStateFlow(CachePlaybackState.CHECKING)
+    private val cachePreparation = MutableStateFlow(CachePlaybackState.CHECKING)
     private val localCacheOptions = MutableStateFlow<List<MediaSelectorLocalCacheOption>>(emptyList())
-    private val selectedLocalCacheId = MutableStateFlow<String?>(null)
     private val onlineSourceQueryEnabled = MutableStateFlow(false)
     private val downloadPreference = compareByDescending<MediaDownload> { it.id == initialCacheId }
         .thenByDescending { it.metadata.creationTime }
@@ -340,6 +341,16 @@ open class EpisodeViewModel(
         },
         mediaFetchInitiallyEnabled = false,
     )
+
+    private fun playbackMode(session: EpisodeSession) = combine(
+        cachePreparation, session.selection.choice.map { it.target },
+    ) { preparation, target ->
+        when {
+            target == null -> preparation
+            target.cache != null -> CachePlaybackState.PLAYING
+            else -> CachePlaybackState.ONLINE_SOURCES
+        }
+    }
 
     val mediaResolver: MediaResolver get() = fetchPlayState.playerSession.mediaResolver
 
@@ -453,7 +464,7 @@ open class EpisodeViewModel(
     val episodeVideoLoadingStateFlow: Flow<VideoLoadingState> = combine(
         fetchPlayState.playerSession.videoLoadingState,
         fetchPlayState.mediaAutoSelectInProgressFlow,
-        cachePlaybackState,
+        fetchPlayState.episodeSessionFlow.flatMapLatest(::playbackMode),
     ) { playerState, autoSelectInProgress, playbackState ->
         playerOverlayVideoLoadingState(
             playerState,
@@ -739,7 +750,7 @@ open class EpisodeViewModel(
             emitAll(createPageStateFlow(episodeSession))
             awaitCancellation()
         }
-    }.stateIn(backgroundScope, started = SharingStarted.WhileSubscribed(5_000), null)
+    }.stateIn(backgroundScope, started = SharingStarted.Lazily, null)
 
     private fun CoroutineScope.createPageStateFlow(episodeSession: EpisodeSession): Flow<EpisodePageState> {
 
@@ -769,7 +780,7 @@ open class EpisodeViewModel(
         )
         val mediaSelectorSummary = combine(
             mediaSelectorSummaryStateProducer,
-            cachePlaybackState,
+            playbackMode(episodeSession),
             episodeSession.fetchSelectFlow,
         ) { summary, cacheState, fetchSelect ->
             when (cacheState) {
@@ -780,14 +791,14 @@ open class EpisodeViewModel(
         }
         val cacheSelectorPageState = combine(
             localCacheOptions,
-            selectedLocalCacheId,
+            episodeSession.selection.choice.map { it.target?.cacheId },
             onlineSourceQueryEnabled,
-            cachePlaybackState,
+            playbackMode(episodeSession),
         ) { options, selectedCacheId, queryEnabled, playbackState ->
             LocalCacheSelectorPageState(
                 options = options,
                 selectedCacheId = selectedCacheId,
-                onlineQueryEnabled = queryEnabled,
+                onlineQueryEnabled = queryEnabled || playbackState == CachePlaybackState.ONLINE_SOURCES,
                 isChecking = playbackState == CachePlaybackState.CHECKING,
             )
         }
@@ -799,7 +810,7 @@ open class EpisodeViewModel(
             episodeSession.infoBundleFlow.distinctUntilChanged().onStart { emit(null) },
             combine(downloadedEpisodes, episodeSession.localPlaybackMetadata, ::Pair),
             episodeSession.infoLoadErrorStateFlow,
-            episodeSession.fetchSelectFlow,
+            episodeSession.fetchSelectFlow.flatMapLatest { it?.mediaFetchSession?.latestRequest ?: flowOfNull() },
             episodeSession.fetchSelectFlow.map { fetchSelect ->
                 fetchSelect?.let { selectedFetch ->
                     MediaSelectorState(
@@ -807,7 +818,7 @@ open class EpisodeViewModel(
                         filteredSourceResults,
                         mediaSourceInfoProvider,
                         getPreferredWebMediaSource(subjectId),
-                        backgroundScope,
+                        this@createPageStateFlow,
                         webSessionManager,
                     )
                 }
@@ -817,7 +828,7 @@ open class EpisodeViewModel(
             combine(selectedMediaFlow, player.mediaData) { selectedMedia, mediaData ->
                 MediaShareData.from(selectedMedia, mediaData)
             },
-        ) { authState, subjectEpisodeBundle, local, subjectLoadError, fetchSelect, mediaSelectorState, mediaSelectorSummary, cachePageState, shareData ->
+        ) { authState, subjectEpisodeBundle, local, subjectLoadError, latestRequest, mediaSelectorState, mediaSelectorSummary, cachePageState, shareData ->
             val (downloads, playingDownload) = local
             val episodeId = episodeSession.episodeId
             val cachedEpisode = playingDownload ?: downloads.firstOrNull { it.metadata.episodeId.toInt() == episodeId }?.metadata
@@ -875,11 +886,11 @@ open class EpisodeViewModel(
                         selfRatingInfo = subjectEpisodeBundle.subjectCollectionInfo.selfRatingInfo,
                     )
                 },
-                mediaSelectorSummary = if (subjectLoadError != null && fetchSelect == null && cachePageState.onlineQueryEnabled) {
+                mediaSelectorSummary = if (subjectLoadError != null && mediaSelectorState == null && cachePageState.onlineQueryEnabled) {
                     MediaSelectorSummary.RequiresManualSelection(emptyList(), Lang.subject_episode_details_refresh_failed)
                 } else mediaSelectorSummary,
 
-                fetchRequest = fetchSelect?.mediaFetchSession?.latestRequest?.first()?.let { request ->
+                fetchRequest = latestRequest?.let { request ->
                     subjectEpisodeBundle?.episodeInfo?.let { request.withCurrentEpisode(it) } ?: request
                 },
                 shareData = shareData,
@@ -890,9 +901,8 @@ open class EpisodeViewModel(
     suspend fun switchEpisode(episodeId: Int) {
         cachePlaybackJob?.cancelAndJoin()
         cachePlaybackJob = null
-        cachePlaybackState.value = CachePlaybackState.CHECKING
+        cachePreparation.value = CachePlaybackState.CHECKING
         localCacheOptions.value = emptyList()
-        selectedLocalCacheId.value = null
         onlineSourceQueryEnabled.value = false
         fetchPlayState.disableMediaFetch()
         fetchPlayState.switchEpisode(episodeId)
@@ -911,7 +921,7 @@ open class EpisodeViewModel(
     fun refreshFetch() {
         queryOnlineSources()
         val session = fetchPlayState.episodeSessionFlow.value
-        val fetch = session.fetchSelectFlow.replayCache.lastOrNull()?.mediaFetchSession
+        val fetch = session.fetchSelectFlow.value?.mediaFetchSession
         if (fetch != null) {
             fetch.restartAll()
         } else if (session.infoLoadErrorStateFlow.value != null) {
@@ -927,90 +937,61 @@ open class EpisodeViewModel(
 
     fun restartSource(instanceId: String) {
         queryOnlineSources()
-        fetchPlayState.episodeSessionFlow.value.fetchSelectFlow.replayCache.lastOrNull()
+        fetchPlayState.episodeSessionFlow.value.fetchSelectFlow.value
             ?.mediaFetchSession?.mediaSourceResults?.find { it.instanceId == instanceId }?.restart()
     }
 
     fun playDroppedFile(file: SystemPath) {
-        useManualPlayback()
-        fetchPlayState.enableMediaFetch(autoSelect = false)
-        launchInBackground {
-            val session = fetchPlayState.episodeSessionFlow.value
-            val mediaSelector = fetchPlayState.episodeSessionFlow
-                .mapLatest { current ->
-                    if (current !== session) return@mapLatest null
-                    current.fetchSelectFlow.filterNotNull().first().mediaSelector
-                }
-                .first()
-                ?: return@launchInBackground
-            logger.info { "Playing dropped file: $file" }
-            mediaSelector.selectTemporarily(DroppedFileMedia.create(file))
-        }
+        fetchPlayState.episodeSessionFlow.value.selection.dropFile(DroppedFileMedia.create(file))
+        queryOnlineSources()
     }
 
     fun onUIReady() {
         fetchPlayState.onUIReady()
         if (initialCachePlaybackStarted.compareAndSet(false, true)) {
-            startCachePlayback(initialEpisodeId, initialCacheId)
+            startCachePlayback(fetchPlayState.episodeSessionFlow.value, initialCacheId)
         }
     }
 
     fun queryOnlineSources() {
-        val keepLocalPlayback = cachePlaybackState.value in setOf(
-            CachePlaybackState.PLAYING,
-            CachePlaybackState.LOCAL_ERROR,
+        val selection = fetchPlayState.episodeSessionFlow.value.selection
+        onlineSourceQueryEnabled.value = true
+        fetchPlayState.enableMediaFetch(
+            autoSelect = selection.choice.value.target == null && cachePreparation.value == CachePlaybackState.ONLINE_SOURCES,
         )
-        onlineSourceQueryEnabled.value = true
-        if (!keepLocalPlayback) {
-            cachePlaybackState.value = CachePlaybackState.ONLINE_SOURCES
-        }
-        fetchPlayState.enableMediaFetch(autoSelect = !keepLocalPlayback)
     }
 
-    suspend fun selectOnlineSource(state: MediaSelectorState, media: Media): Boolean {
-        val session = fetchPlayState.episodeSessionFlow.value
-        val selector = session.fetchSelectFlow.replayCache.lastOrNull()?.mediaSelector ?: return false
-        if (!onlineSourceQueryEnabled.value || !state.isFor(selector)) return false
-
-        if (!fetchPlayState.selectOnlineMedia(selector, media)) return false
-        useManualPlayback()
-        return true
-    }
-
-    private fun useManualPlayback() {
-        cachePlaybackJob?.cancel()
-        cachePlaybackJob = null
-        cachePlaybackState.value = CachePlaybackState.ONLINE_SOURCES
-        selectedLocalCacheId.value = null
-        onlineSourceQueryEnabled.value = true
-    }
-
-    fun selectLocalCache(cacheId: String) {
-        val episodeId = fetchPlayState.episodeSessionFlow.value.episodeId
-        startCachePlayback(episodeId, cacheId)
-    }
-
-    private fun startCachePlayback(episodeId: Int, cacheId: String?) {
+    private fun startCachePlayback(session: EpisodeSession, cacheId: String?) {
         cachePlaybackJob?.cancel()
         fetchPlayState.disableMediaFetch()
-        cachePlaybackState.value = CachePlaybackState.CHECKING
+        cachePreparation.value = CachePlaybackState.CHECKING
         localCacheOptions.value = emptyList()
-        selectedLocalCacheId.value = cacheId
         onlineSourceQueryEnabled.value = false
         cachePlaybackJob = launchInBackground {
-            prepareCachePlayback(episodeId, cacheId)
+            prepareCachePlayback(session, cacheId)
         }
     }
 
-    private suspend fun prepareCachePlayback(episodeId: Int, cacheId: String?) = cachePlaybackMutex.withLock {
+    private suspend fun prepareCachePlayback(session: EpisodeSession, cacheId: String?) = cachePlaybackMutex.withLock {
         try {
-            val caches = getMediaCacheUseCase(subjectId, episodeId)
+            val caches = getMediaCacheUseCase(subjectId, session.episodeId)
             val completedCaches = caches
                 .filter {
                     it.state.first() == MediaCacheState.COMPLETED && it.canPlay.first()
                 }
                 .sortedByDescending { it.metadata.creationTime }
-            localCacheOptions.value = completedCaches.map { cache ->
+            val ready = completedCaches.mapNotNull { cache ->
+                try {
+                    cache to cache.getCachedMedia()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    logger.warn(error) { "Cannot open cache ${cache.cacheId}" }
+                    null
+                }
+            }
+            currentCoroutineContext().ensureActive()
+            localCacheOptions.value = ready.map { (cache, media) ->
                 MediaSelectorLocalCacheOption(
                     id = cache.cacheId,
                     title = cache.origin.originalTitle.ifBlank { cache.metadata.episodeName },
@@ -1019,52 +1000,39 @@ open class EpisodeViewModel(
                         .distinct()
                         .joinToString(" · ")
                         .takeIf(String::isNotBlank),
+                    play = {
+                        val result = session.selection.local(
+                            media, cache.metadata, cache.cacheId,
+                            userInitiated = true,
+                            deleted = cache.isDeleted.value,
+                        )
+                        if (result == ManualSelectionResult.MediaUnavailable) {
+                            localCacheOptions.update { options -> options.filterNot { it.id == cache.cacheId } }
+                        }
+                        result
+                    },
                 )
             }
-            val cache = if (cacheId == null) {
-                completedCaches.firstOrNull()
-            } else {
-                completedCaches.firstOrNull { it.cacheId == cacheId }
-            }
-            if (cache == null) {
-                selectedLocalCacheId.value = null
-                if (cacheId == null) {
-                    releaseOnlineSources()
-                } else {
-                    cachePlaybackState.value = CachePlaybackState.LOCAL_ERROR
-                }
+            val initial = if (cacheId == null) ready.firstOrNull() else ready.find { it.first.cacheId == cacheId }
+            if (initial != null && !initial.first.isDeleted.value) {
+                val (cache, media) = initial
+                session.selection.local(media, cache.metadata, cache.cacheId, userInitiated = cacheId != null)
+                cachePreparation.value = CachePlaybackState.ONLINE_SOURCES
                 return@withLock
-            }
-
-            selectedLocalCacheId.value = cache.cacheId
-            val cachedMedia = cache.getCachedMedia()
-            val loaded = fetchPlayState.loadLocalPlayback(episodeId, cachedMedia, cache.metadata)
-            if (loaded) {
-                cachePlaybackState.value = CachePlaybackState.PLAYING
-                fetchPlayState.broadcastEvent(EpisodeFetchSelectPlayState.MediaLoadedEvent(episodeId))
-            } else if (cacheId == null) {
-                selectedLocalCacheId.value = null
-                releaseOnlineSources()
-            } else {
-                cachePlaybackState.value = CachePlaybackState.LOCAL_ERROR
             }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
             logger.warn(error) { "Failed to prepare local cache playback" }
-            if (cacheId == null) {
-                selectedLocalCacheId.value = null
-                releaseOnlineSources()
-            } else {
-                cachePlaybackState.value = CachePlaybackState.LOCAL_ERROR
-            }
         }
-    }
-
-    private fun releaseOnlineSources() {
-        cachePlaybackState.value = CachePlaybackState.ONLINE_SOURCES
-        onlineSourceQueryEnabled.value = true
-        fetchPlayState.enableMediaFetch(autoSelect = true)
+        currentCoroutineContext().ensureActive()
+        if (cacheId == null) {
+            cachePreparation.value = CachePlaybackState.ONLINE_SOURCES
+            onlineSourceQueryEnabled.value = true
+            fetchPlayState.enableMediaFetch(autoSelect = true)
+        } else {
+            cachePreparation.value = CachePlaybackState.LOCAL_ERROR
+        }
     }
 
     init {
@@ -1075,7 +1043,7 @@ open class EpisodeViewModel(
                 if (isInitialSession) {
                     isInitialSession = false
                 } else {
-                    startCachePlayback(session.episodeId, cacheId = null)
+                    startCachePlayback(session, cacheId = null)
                 }
             }
         }
@@ -1152,7 +1120,7 @@ open class EpisodeViewModel(
     fun updateFetchRequest(request: MediaFetchRequest) {
         val session = fetchPlayState.episodeSessionFlow.value
         if (request.episodeId != session.episodeId.toString()) return
-        session.fetchSelectFlow.replayCache.lastOrNull()?.mediaFetchSession?.setFetchRequest(request)
+        session.fetchSelectFlow.value?.mediaFetchSession?.setFetchRequest(request)
     }
 
     fun retryLoad(error: EpisodePageLoadError) {

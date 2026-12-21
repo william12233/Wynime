@@ -62,7 +62,6 @@ import com.wynime.app.platform.files
 import com.wynime.utils.io.absolutePath
 import com.wynime.utils.io.resolve
 import com.wynime.utils.ktor.ScopedHttpClient
-import com.wynime.utils.platform.currentPlatform
 import com.wynime.utils.platform.isDesktop
 import kotlin.math.roundToInt
 import okio.Path
@@ -94,7 +93,7 @@ internal fun ImageResult.Success.toWynimeImageLoadSuccess(): WynimeImageLoadSucc
 
 @Stable
 inline val defaultFilterQuality: FilterQuality
-    get() = if (currentPlatform().isDesktop()) FilterQuality.High else FilterQuality.Low
+    @Composable get() = if (LocalPlatform.current.isDesktop()) FilterQuality.High else FilterQuality.Low
 
 @Composable
 fun rememberWynimeSketchInstance(client: ScopedHttpClient): Sketch {

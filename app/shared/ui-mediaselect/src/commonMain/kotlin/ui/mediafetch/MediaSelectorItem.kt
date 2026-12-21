@@ -68,10 +68,6 @@ internal fun MediaSelectorItem(
     mediaSourceInfoProvider: MediaSourceInfoProvider,
     selected: Boolean,
     onSelect: (Media) -> Unit,
-    preferredResolution: () -> String?,
-    onPreferResolution: (String) -> Unit,
-    preferredSubtitleLanguageId: () -> String?,
-    onPreferSubtitleLanguageId: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
 
@@ -109,31 +105,29 @@ internal fun MediaSelectorItem(
             if (media.properties.size != FileSize.Zero && media.properties.size != FileSize.Unspecified) {
                 InputChip(
                     selected = false,
-                    onClick = {             },
+                    onClick = { onSelect(media) },
                     label = { Text(media.properties.size.toString()) },
                 )
             }
 
             InputChip(
                 selected = false,
-                onClick = { onPreferResolution(media.properties.resolution) },
+                onClick = { onSelect(media) },
                 label = { Text(media.properties.resolution) },
-                enabled = preferredResolution() != media.properties.resolution,
             )
 
             media.properties.subtitleLanguageIds.forEach { languageId ->
                 InputChip(
                     selected = false,
-                    onClick = { onPreferSubtitleLanguageId(languageId) },
+                    onClick = { onSelect(media) },
                     label = { Text(renderSubtitleLanguage(languageId, mediaDetailsStrings)) },
-                    enabled = preferredSubtitleLanguageId() != languageId,
                 )
             }
 
             reasonText?.let {
                 InputChip(
                     selected = false,
-                    onClick = {             },
+                    onClick = { onSelect(media) },
                     label = { Text(it) },
                     colors = InputChipDefaults.inputChipColors(
                         labelColor = MaterialTheme.colorScheme.error,

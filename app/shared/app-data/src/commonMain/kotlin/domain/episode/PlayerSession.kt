@@ -1,5 +1,6 @@
 package com.wynime.app.domain.episode
 
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -125,12 +126,14 @@ class PlayerSession(
             logger.info { "Set media data to player: $preparedData" }
 
             val playerSetStarted = TimeSource.Monotonic.markNow()
+            ensureActive()
             player.setMediaData(preparedData, playWhenReady = true)
             logger.info {
                 "playback_timing phase=player_set_media source=${media.mediaSourceId} " +
                     "elapsed_ms=${playerSetStarted.elapsedNow().inWholeMilliseconds} " +
                     "total_ms=${loadStarted.elapsedNow().inWholeMilliseconds}"
             }
+            ensureActive()
             hlsPlaybackProxySession = preparedHlsPlaybackProxySession
             preparedHlsPlaybackProxySession = null
             traceSourcePlaybackResult(media, SourceResultStatus.SUCCESS)

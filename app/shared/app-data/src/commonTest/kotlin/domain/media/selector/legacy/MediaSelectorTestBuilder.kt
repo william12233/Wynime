@@ -2,6 +2,7 @@
 
 package com.wynime.app.domain.media.selector.legacy
 
+import com.wynime.app.domain.episode.EpisodeMediaSelectionSession
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asFlow
@@ -117,7 +118,8 @@ class MediaSelectorTestBuilder(
         ),
     )
 
-    fun createMediaSelector(fetchSession: MediaFetchSession) = DefaultMediaSelector(
+    fun createMediaSelector(fetchSession: MediaFetchSession, playback: EpisodeMediaSelectionSession? = null) = DefaultMediaSelector(
+        playback = playback,
         mediaSelectorContextNotCached = fetchSession.request.map { createMediaSelectorContext(it) },
         mediaListNotCached = fetchSession.cumulativeResults,
         savedUserPreference = savedUserPreference,

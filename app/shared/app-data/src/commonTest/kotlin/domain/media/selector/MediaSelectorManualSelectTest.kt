@@ -47,8 +47,8 @@ class MediaSelectorManualSelectTest {
             }
 
             testScope.runCurrent()
-            selector.select(first)
-            selector.select(second)
+            selector.selectForDownload(first)
+            selector.selectForDownload(second)
             testScope.advanceUntilIdle()
 
             assertTrue(

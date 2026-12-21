@@ -19,7 +19,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import com.wynime.app.data.models.preference.MediaPreference
 import com.wynime.app.data.repository.user.SettingsRepository
 import com.wynime.app.domain.episode.CreateMediaFetchSelectBundleFlowUseCase
-import com.wynime.app.domain.episode.SubjectMediaFetchSessions
+import com.wynime.app.domain.episode.EpisodeMediaSelectionSession
 import com.wynime.app.domain.episode.MediaFetchSelectBundle
 import com.wynime.app.domain.episode.SubjectEpisodeInfoBundle
 import com.wynime.app.domain.media.fetch.MediaSourceFetchState
@@ -51,14 +51,11 @@ class MediaSelectionTraceRecorder(
 ) {
     fun decorate(delegate: CreateMediaFetchSelectBundleFlowUseCase): CreateMediaFetchSelectBundleFlowUseCase =
         object : CreateMediaFetchSelectBundleFlowUseCase {
-            override fun invoke(subjectEpisodeInfoBundleFlow: Flow<SubjectEpisodeInfoBundle?>): Flow<MediaFetchSelectBundle?> =
-                delegate(subjectEpisodeInfoBundleFlow).recording()
-
             override fun invoke(
                 subjectEpisodeInfoBundleFlow: Flow<SubjectEpisodeInfoBundle?>,
-                fetchSessions: SubjectMediaFetchSessions,
+                selection: EpisodeMediaSelectionSession,
             ): Flow<MediaFetchSelectBundle?> =
-                delegate(subjectEpisodeInfoBundleFlow, fetchSessions).recording()
+                delegate(subjectEpisodeInfoBundleFlow, selection).recording()
 
             private fun Flow<MediaFetchSelectBundle?>.recording(): Flow<MediaFetchSelectBundle?> =
                 transformLatest { bundle ->

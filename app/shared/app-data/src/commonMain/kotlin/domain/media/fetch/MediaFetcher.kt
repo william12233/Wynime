@@ -351,6 +351,14 @@ class MediaSourceMediaFetcher(
             }
         }
 
+        fun queryChanged() {
+            synchronized(this) {
+                if (state.value == MediaSourceFetchState.Disabled) return
+                state.value = MediaSourceFetchState.Idle
+                restartCount.value += 1
+            }
+        }
+
         override fun restart() {
 
             synchronized(this) {
@@ -403,16 +411,17 @@ class MediaSourceMediaFetcher(
                 .shareIn(CoroutineScope(flowContext), started = SharingStarted.Lazily, replay = 1)
                 .take(1)
 
+        private val updatedBase = MutableStateFlow<MediaFetchRequest?>(null)
         private val overrideFetchRequest = MutableStateFlow<MediaFetchRequest?>(null)
         override val hasFetchRequestOverride: Boolean get() = overrideFetchRequest.value != null
 
         override val latestRequest: Flow<MediaFetchRequest> =
-            combine(initialFetchRequest, overrideFetchRequest) { initial, override ->
-                override ?: initial
+            combine(initialFetchRequest, updatedBase, overrideFetchRequest) { initial, base, override ->
+                override ?: base?.copy(traceId = initial.traceId) ?: initial
             }
         override val request: Flow<MediaFetchRequest> = latestRequest.take(1)
 
-        override val mediaSourceResults: List<MediaSourceFetchResult> = mediaSources
+        override val mediaSourceResults = mediaSources
             .map { instance ->
                 MediaSourceResultImpl(
                     instanceId = instance.instanceId,
@@ -485,12 +494,18 @@ class MediaSourceMediaFetcher(
             }.flowOn(flowContext)
         }
 
+        override fun updateBaseRequest(request: MediaFetchRequest) {
+            if (updatedBase.value == request) return
+            updatedBase.value = request
+            if (!hasFetchRequestOverride) mediaSourceResults.forEach { it.queryChanged() }
+        }
+
         override fun setFetchRequest(request: MediaFetchRequest) {
             if (request == overrideFetchRequest.value) {
                 return
             }
             overrideFetchRequest.value = request
-            restartAll()
+            mediaSourceResults.forEach { it.queryChanged() }
         }
     }
 

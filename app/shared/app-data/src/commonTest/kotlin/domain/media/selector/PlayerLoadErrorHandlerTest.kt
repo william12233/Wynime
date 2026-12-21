@@ -46,7 +46,7 @@ class PlayerLoadErrorHandlerTest {
         sources.webB.complete(mediaB)
         testScope().runCurrent()
 
-        selector.select(selector.filteredCandidatesMedia.first().single { it.mediaId == mediaA.mediaId })
+        selector.selectForDownload(selector.filteredCandidatesMedia.first().single { it.mediaId == mediaA.mediaId })
 
         val handler = PlayerLoadErrorHandler(
             getPreferKind = { MediaSourceKind.WEB },
@@ -116,7 +116,7 @@ class PlayerLoadErrorHandlerTest {
         sources.webA.complete(mediaA, mediaB)
         testScope().runCurrent()
 
-        selector.select(selector.filteredCandidatesMedia.first().single { it.mediaId == mediaA.mediaId })
+        selector.selectForDownload(selector.filteredCandidatesMedia.first().single { it.mediaId == mediaA.mediaId })
 
         val handler = PlayerLoadErrorHandler(
             getPreferKind = { MediaSourceKind.WEB },
@@ -156,7 +156,7 @@ class PlayerLoadErrorHandlerTest {
         sources.webB.complete(mediaB)
         testScope().runCurrent()
 
-        selector.select(selector.filteredCandidatesMedia.first().single { it.mediaId == mediaA.mediaId })
+        selector.selectForDownload(selector.filteredCandidatesMedia.first().single { it.mediaId == mediaA.mediaId })
 
         val handler = PlayerLoadErrorHandler(
             getPreferKind = { null },
@@ -185,7 +185,7 @@ class PlayerLoadErrorHandlerTest {
         sources.webB.complete(mediaB)
         testScope().runCurrent()
 
-        selector.select(selector.filteredCandidatesMedia.first().single { it.mediaId == mediaA.mediaId })
+        selector.selectForDownload(selector.filteredCandidatesMedia.first().single { it.mediaId == mediaA.mediaId })
 
         val handler = PlayerLoadErrorHandler(
             getPreferKind = { MediaSourceKind.WEB },
@@ -233,7 +233,7 @@ class PlayerLoadErrorHandlerTest {
 
             assertTrue(handler.blacklist.isEmpty())
 
-            selector.select(mediaApi.mediaList.value.first { it.mediaId != defaultSelected.mediaId })
+            selector.selectForDownload(mediaApi.mediaList.value.first { it.mediaId != defaultSelected.mediaId })
             testScope.advanceUntilIdle()
             assertEquals(setOf(defaultSelected.mediaId), handler.blacklist)
 
@@ -256,7 +256,7 @@ class PlayerLoadErrorHandlerTest {
         sources.webB.complete(mediaB)
         testScope().runCurrent()
 
-        selector.select(selector.filteredCandidatesMedia.first().single { it.mediaId == mediaA.mediaId })
+        selector.selectForDownload(selector.filteredCandidatesMedia.first().single { it.mediaId == mediaA.mediaId })
 
         val handler1 = PlayerLoadErrorHandler(
             getPreferKind = { MediaSourceKind.WEB },
@@ -287,12 +287,12 @@ class PlayerLoadErrorHandlerTest {
         sources.web1.complete(media(kind = WEB, subjectName = initApi.subjectName))
         testScope().runCurrent()
         val failed = media(kind = WEB, subjectName = initApi.subjectName)
-        selector.select(failed)
+        selector.selectForDownload(failed)
         val handler = PlayerLoadErrorHandler(getPreferKind = { WEB }, getSourceTiers = { preferenceApi.sourceTiers!! })
         val job = testScope().launch { handler.handleError(session, selector) }
         testScope().runCurrent()
         val manual = media(kind = WEB, subjectName = initApi.subjectName)
-        selector.select(manual)
+        selector.selectForDownload(manual)
         testScope().advanceUntilIdle()
         assertTrue(job.isCompleted)
         assertEquals(manual, selector.selected.value)
@@ -313,7 +313,7 @@ class PlayerLoadErrorHandlerTest {
         sources.web1.complete(failed, replacement)
         sources.cached.complete(media(kind = MediaSourceKind.LocalCache, subjectName = initApi.subjectName))
         testScope().runCurrent()
-        selector.select(selector.filteredCandidatesMedia.first().single { it.mediaId == failed.mediaId })
+        selector.selectForDownload(selector.filteredCandidatesMedia.first().single { it.mediaId == failed.mediaId })
 
         val handler = PlayerLoadErrorHandler(getPreferKind = { WEB }, getSourceTiers = { preferenceApi.sourceTiers!! })
         val job = testScope().launch { handler.handleError(session, selector) }

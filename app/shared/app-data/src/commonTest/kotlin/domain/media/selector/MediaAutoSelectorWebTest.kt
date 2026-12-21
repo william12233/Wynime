@@ -212,7 +212,7 @@ class MediaAutoSelectorWebTest {
         val job = launchSelection(session)
         testScope().runCurrent()
         val manual = media(kind = WEB, subjectName = "Example Series")
-        selector.select(manual)
+        selector.selectForDownload(manual)
         testScope().runCurrent()
         assertTrue(job.isCompleted)
         sources.web1.complete(media(kind = WEB, subjectName = "Example Series"))
@@ -325,7 +325,7 @@ class MediaAutoSelectorWebTest {
             }
         }
         val previous = media(kind = WEB, subjectName = "Example Series")
-        selector.select(previous)
+        selector.selectForDownload(previous)
         val job = testScope().launch {
             MediaAutoSelector(selector).select(
                 session,
@@ -335,7 +335,7 @@ class MediaAutoSelectorWebTest {
         }
         testScope().runCurrent()
         val manual = media(kind = WEB, subjectName = "Example Series")
-        selector.select(manual)
+        selector.selectForDownload(manual)
         sources.web1.complete(media(kind = WEB, subjectName = "Example Series"))
         testScope().runCurrent()
         testScope().advanceTimeBy(15.seconds)

@@ -1,5 +1,8 @@
 package com.wynime.app.ui.mediafetch
 
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.platform.testTag
+import com.wynime.datasources.api.Media
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +19,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.HorizontalRule
 import androidx.compose.material.icons.outlined.Refresh
@@ -49,7 +51,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.materialkolor.ktx.blend
 import kotlinx.coroutines.launch
 import com.wynime.app.navigation.LocalNavigator
@@ -74,7 +75,6 @@ import com.wynime.app.ui.lang.media_source_results_help
 import com.wynime.app.ui.lang.media_source_results_searched
 import com.wynime.app.ui.lang.media_source_results_searching
 import com.wynime.app.ui.lang.media_source_results_settings
-import com.wynime.app.ui.lang.media_source_results_success
 import com.wynime.app.ui.lang.media_source_results_temp_enable
 import com.wynime.app.ui.lang.media_source_results_verify
 import com.wynime.app.ui.lang.settings_mediasource_refresh
@@ -89,21 +89,17 @@ import org.jetbrains.compose.resources.stringResource
 fun MediaSourceResultsView(
     sourceResults: MediaSourceResultListPresentation,
     mediaSelector: MediaSelectorState,
+    selected: Media?,
+    onSelect: (Media) -> Unit,
     onRefresh: () -> Unit,
     onRestartSource: (instanceId: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val presentation by mediaSelector.mediaSource.presentationFlow.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     MediaSourceResultsView(
         sourceResults = sourceResults,
-        sourceSelected = { presentation.finalSelected == it },
-        onClickEnabled = {
-            scope.launch {
-                mediaSelector.mediaSource.preferOrRemove(it)
-                mediaSelector.removePreferencesUntilFirstCandidate()
-            }
-        },
+        sourceSelected = { selected?.mediaSourceId == it },
+        onSelect = onSelect,
         onResolveCaptcha = { item ->
             scope.launch {
                 if (mediaSelector.resolveCaptcha(item.instanceId)) {
@@ -121,7 +117,7 @@ fun MediaSourceResultsView(
 fun MediaSourceResultsView(
     sourceResults: MediaSourceResultListPresentation,
     sourceSelected: (String) -> Boolean,
-    onClickEnabled: (mediaSourceId: String) -> Unit,
+    onSelect: (Media) -> Unit,
     onResolveCaptcha: (MediaSourceResultPresentation) -> Unit = {},
     onRefresh: () -> Unit,
     onRestartSource: (instanceId: String) -> Unit,
@@ -178,17 +174,15 @@ fun MediaSourceResultsView(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             val onClick: (MediaSourceResultPresentation) -> Unit = remember(
-                onClickEnabled,
+                onSelect,
                 onResolveCaptcha,
                 onRestartSource,
             ) {
                 { item ->
-                    if (item.isCaptchaRequired) {
-                        onResolveCaptcha(item)
-                    } else if (item.isDisabled || item.isFailedOrAbandoned || item.isNoMatch || item.isRateLimited) {
-                        onRestartSource(item.instanceId)
-                    } else {
-                        onClickEnabled(item.mediaSourceId)
+                    when {
+                        item.candidate != null -> onSelect(item.candidate)
+                        item.isCaptchaRequired -> onResolveCaptcha(item)
+                        !item.isWorking -> onRestartSource(item.instanceId)
                     }
                 }
             }
@@ -243,8 +237,8 @@ private fun MediaSourceResultsRow(
                         expanded = true,
                         { onClick(item) },
                         item,
-                        Modifier
-                            .widthIn(min = 100.dp)
+                        Modifier.testTag("source-${item.instanceId}")
+                            .width(156.dp)
                             .ifThen(item.isDisabled) {
                                 alpha(1 - 0.618f)
                             },
@@ -262,7 +256,7 @@ private fun MediaSourceResultsRow(
                         expanded = false,
                         { onClick(item) },
                         item,
-                        Modifier
+                        Modifier.testTag("source-${item.instanceId}").width(112.dp)
                             .ifThen(item.isDisabled) {
                                 alpha(1 - 0.618f)
                             },
@@ -295,7 +289,6 @@ private fun MediaSourceResultCard(
     val captchaRequiredText = stringResource(Lang.media_source_results_captcha_required)
     val rateLimitedText = stringResource(Lang.media_source_results_rate_limited)
     val clickVerifyText = stringResource(Lang.media_source_results_click_verify)
-    val successText = stringResource(Lang.media_source_results_success)
     val verifyText = stringResource(Lang.media_source_results_verify)
     val statusText = when (source.sourceStatus) {
         SourceResultStatus.SUBJECT_NO_MATCH -> subjectNoMatchText
@@ -320,6 +313,7 @@ private fun MediaSourceResultCard(
         OutlinedCard(
             onClick = onClick,
             modifier,
+            enabled = source.candidate != null || !source.isWorking,
             shape = MaterialTheme.shapes.medium,
             colors = CardDefaults.elevatedCardColors(
                 containerColor = (if (selected) MaterialTheme.colorScheme.secondaryContainer else
@@ -350,11 +344,12 @@ private fun MediaSourceResultCard(
 
                 ProvideTextStyle(MaterialTheme.typography.bodyMedium) {
                     Row(
-                        Modifier.heightIn(min = 24.dp),
+                        Modifier.heightIn(min = 44.dp, max = 44.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         when {
+                            source.candidate != null -> Text(source.totalCount.toString())
                             source.isDisabled -> {
                                 Icon(Icons.Outlined.HorizontalRule, null)
                                 Text(temporaryEnableText)
@@ -368,14 +363,14 @@ private fun MediaSourceResultCard(
                             source.isFailedOrAbandoned -> {
                                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.error) {
                                     Icon(Icons.Outlined.Close, failedText)
-                                    Text("$statusText · $clickRetryText")
+                                    Text("$clickRetryText · $statusText", maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 }
                             }
 
                             source.isNoMatch -> {
                                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.error) {
                                     Icon(Icons.Outlined.Close, noMatchText)
-                                    Text(noMatchText)
+                                    Text("$clickRetryText · $noMatchText", maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 }
                             }
 
@@ -389,13 +384,12 @@ private fun MediaSourceResultCard(
                             source.isRateLimited -> {
                                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.tertiary) {
                                     Icon(Icons.Outlined.HorizontalRule, rateLimitedText)
-                                    Text(rateLimitedText)
+                                    Text("$clickRetryText · $rateLimitedText", maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 }
                             }
 
                             else -> {
-                                Icon(Icons.Outlined.Check, successText)
-                                Text(remember(source.totalCount) { "${source.totalCount}" })
+                                Text(clickRetryText)
                             }
                         }
                     }
@@ -414,8 +408,10 @@ private fun MediaSourceResultCard(
         InputChip(
             selected,
             onClick,
+            enabled = source.candidate != null || !source.isWorking,
             label = {
                 when {
+                    source.candidate != null -> Text(source.totalCount.toString())
                     source.isDisabled -> {
                         Icon(Icons.Outlined.HorizontalRule, null)
                     }
@@ -426,13 +422,13 @@ private fun MediaSourceResultCard(
 
                     source.isFailedOrAbandoned -> {
                         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.error) {
-                            Icon(Icons.Outlined.Close, failedText)
+                            Text(clickRetryText)
                         }
                     }
 
                     source.isNoMatch -> {
                         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.error) {
-                            Icon(Icons.Outlined.Close, noMatchText)
+                            Text(clickRetryText)
                         }
                     }
 
@@ -444,12 +440,12 @@ private fun MediaSourceResultCard(
 
                     source.isRateLimited -> {
                         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.tertiary) {
-                            Text(rateLimitedText)
+                            Text("$clickRetryText · $rateLimitedText", maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
 
                     else -> {
-                        Text(remember(source.totalCount) { "${source.totalCount}" })
+                        Text(clickRetryText)
                     }
                 }
             },
@@ -483,6 +479,8 @@ private fun PreviewMediaSourceResultsView(modifier: Modifier = Modifier) = Provi
         MediaSourceResultsView(
             sourceResults = remember { TestMediaSourceResultListPresentation },
             mediaSelector = rememberTestMediaSelectorState(),
+            selected = null,
+            onSelect = {},
             onRefresh = { },
             onRestartSource = { },
             modifier = modifier,

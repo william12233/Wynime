@@ -1,5 +1,7 @@
 package com.wynime.app.ui.mediafetch
 
+import com.wynime.app.domain.episode.EpisodeMediaSelectionSession
+import com.wynime.app.domain.episode.ManualSelectionResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
@@ -56,7 +58,7 @@ class MediaSelectorCaptchaStateTest {
         val slow = object : MediaSourceFetchResult by loading {
             override val results = flow<List<Media>> { awaitCancellation() }
         }
-        val selector = createState(
+        val selector = createSelectorFixture(
             sourceResults = listOf(ready, slow),
             backgroundScope = backgroundScope,
             mediaList = listOf(media),
@@ -69,7 +71,7 @@ class MediaSelectorCaptchaStateTest {
         assertEquals(media, presentation.webSources.first { it.instanceId == ready.instanceId }.channels.single().original)
         assertTrue(presentation.groupedMediaListIncluded.isNotEmpty())
         assertTrue(selector.sourceResultsPresentationFlow.first { !it.isPlaceholder }.webSources.any { it.isWorking })
-        assertTrue(selector.selectAndWait(media))
+        assertEquals(ManualSelectionResult.Selected, selector.play(media))
         assertEquals(media, selector.presentationFlow.first { it.selected == media }.selected)
     }
 
@@ -77,7 +79,7 @@ class MediaSelectorCaptchaStateTest {
     fun `captcha state is exposed to simple mode presentation`() = runTest {
         val request = solveRequest(WebCaptchaKind.Cloudflare)
         val stateScope = CoroutineScope(backgroundScope.coroutineContext + SupervisorJob())
-        val state = createState(
+        val state = createSelectorFixture(
             sourceResults = listOf(
                 FakeMediaSourceFetchResult(
                     initialState = MediaSourceFetchState.CaptchaRequired(request, id = 1),
@@ -101,7 +103,7 @@ class MediaSelectorCaptchaStateTest {
     @Test
     fun `rate limited source without channels shows status in simple mode`() = runTest {
         val stateScope = CoroutineScope(backgroundScope.coroutineContext + SupervisorJob())
-        val state = createState(
+        val state = createSelectorFixture(
             sourceResults = listOf(
                 FakeMediaSourceFetchResult(
                     initialState = MediaSourceFetchState.RateLimited(retryAt = 4_000_000_000_000, id = 1),
@@ -120,7 +122,7 @@ class MediaSelectorCaptchaStateTest {
     @Test
     fun `failed source without channels remains retryable in simple mode`() = runTest {
         val stateScope = CoroutineScope(backgroundScope.coroutineContext + SupervisorJob())
-        val state = createState(
+        val state = createSelectorFixture(
             sourceResults = listOf(
                 FakeMediaSourceFetchResult(
                     initialState = MediaSourceFetchState.Failed(IllegalStateException("offline"), id = 1),
@@ -174,30 +176,33 @@ class MediaSelectorCaptchaStateTest {
         assertEquals(123L, presentation.rateLimitedUntilMillis)
     }
 
-    private fun createState(
-        sourceResults: List<MediaSourceFetchResult>,
-        backgroundScope: CoroutineScope,
-        mediaList: List<Media> = emptyList(),
-        context: MediaSelectorContext = MediaSelectorContext.EmptyForPreview,
-    ): MediaSelectorState {
-        return MediaSelectorState(
-            mediaSelector = DefaultMediaSelector(
-                mediaSelectorContextNotCached = flowOf(context),
-                mediaListNotCached = MutableStateFlow(mediaList),
-                savedUserPreference = flowOf(MediaPreference.Empty),
-                savedDefaultPreference = flowOf(MediaPreference.Empty),
-                mediaSelectorSettings = flowOf(MediaSelectorSettings.Default),
-            ),
-            mediaSourceFetchResults = flowOf(sourceResults),
-            mediaSourceInfoProvider = createTestMediaSourceInfoProvider(),
-            preferredWebMediaSource = flowOf(null),
-            backgroundScope = backgroundScope,
-            webSessionManager = createTestWebSessionManager(backgroundScope),
-        )
-    }
 }
 
-private class FakeMediaSourceFetchResult(
+@OptIn(TestOnly::class)
+internal fun createSelectorFixture(
+    sourceResults: List<MediaSourceFetchResult>,
+    backgroundScope: CoroutineScope,
+    mediaList: List<Media> = emptyList(),
+    context: MediaSelectorContext = MediaSelectorContext.EmptyForPreview,
+): MediaSelectorState {
+    return MediaSelectorState(
+        mediaSelector = DefaultMediaSelector(
+            playback = EpisodeMediaSelectionSession(backgroundScope),
+            mediaSelectorContextNotCached = flowOf(context),
+            mediaListNotCached = MutableStateFlow(mediaList),
+            savedUserPreference = flowOf(MediaPreference.Empty),
+            savedDefaultPreference = flowOf(MediaPreference.Empty),
+            mediaSelectorSettings = flowOf(MediaSelectorSettings.Default),
+        ),
+        mediaSourceFetchResults = flowOf(sourceResults),
+        mediaSourceInfoProvider = createTestMediaSourceInfoProvider(),
+        preferredWebMediaSource = flowOf(null),
+        backgroundScope = backgroundScope,
+        webSessionManager = createTestWebSessionManager(backgroundScope),
+    )
+}
+
+internal class FakeMediaSourceFetchResult(
     override val instanceId: String = "source-1",
     override val mediaSourceId: String = instanceId,
     override val sourceInfo: MediaSourceInfo = MediaSourceInfo(displayName = instanceId),

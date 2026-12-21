@@ -1,10 +1,9 @@
 package com.wynime.app.domain.player.extension
 
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flatMapLatest
 import com.wynime.app.domain.episode.EpisodeSession
-import com.wynime.app.domain.media.selector.MediaSelector
 import com.wynime.app.domain.media.selector.MediaSelectorAutoSelectUseCase
 import org.koin.core.Koin
 
@@ -20,9 +19,12 @@ class AutoSelectExtension(
     ) {
         backgroundTaskScope.launch("AutoSelect") {
             combine(
-                context.sessionFlow.flatMapLatest { it.fetchSelectFlow },
+                episodeSession.fetchSelectFlow,
                 context.mediaAutoSelectEnabled,
-            ) { fetchSelect, enabled -> fetchSelect to enabled }.collectLatest { (fetchSelect, enabled) ->
+                episodeSession.selection.choice,
+            ) { fetchSelect, enabled, choice ->
+                fetchSelect to (enabled && !choice.manual && choice.target?.cache == null)
+            }.distinctUntilChanged().collectLatest { (fetchSelect, enabled) ->
                 if (fetchSelect == null || !enabled) {
                     context.setMediaAutoSelectInProgress(false)
                     return@collectLatest

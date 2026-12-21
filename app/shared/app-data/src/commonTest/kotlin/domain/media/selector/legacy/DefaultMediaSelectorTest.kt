@@ -44,8 +44,8 @@ class DefaultMediaSelectorTest : AbstractDefaultMediaSelectorTest() {
             media(alliance = "字幕组4", subtitleLanguages = listOf("CHS", "CHT", "R")),
             media(alliance = "字幕组5", subtitleLanguages = listOf("CHS")),
         )
-        assertTrue { selector.select(target) }
-        assertFalse { selector.select(target) }
+        assertTrue { selector.selectForDownload(target) }
+        assertFalse { selector.selectForDownload(target) }
     }
 
     @Test
@@ -289,7 +289,7 @@ class DefaultMediaSelectorTest : AbstractDefaultMediaSelectorTest() {
             media(alliance = "字幕组4", subtitleLanguages = listOf("CHS", "CHT", "R")),
             media(alliance = "字幕组5", subtitleLanguages = listOf("CHS")),
         )
-        selector.select(target)
+        selector.selectForDownload(target)
         assertEquals(null, selector.trySelectDefault())
     }
 
@@ -624,7 +624,7 @@ class DefaultMediaSelectorTest : AbstractDefaultMediaSelectorTest() {
             media(sourceId = "4", episodeRange = EpisodeRange.Companion.single("3"), kind = MediaSourceKind.WEB),
             media(sourceId = "5", episodeRange = EpisodeRange.Companion.single("4"), kind = MediaSourceKind.WEB),
         )
-        selector.select(userSelection)
+        selector.selectForDownload(userSelection)
         assertEquals(1, selector.preferredCandidatesMedia.first().size)
         assertEquals(
             null,
@@ -657,7 +657,7 @@ class DefaultMediaSelectorTest : AbstractDefaultMediaSelectorTest() {
             media(sourceId = "4", episodeRange = EpisodeRange.Companion.single("3"), kind = MediaSourceKind.WEB),
             media(sourceId = "5", episodeRange = EpisodeRange.Companion.single("4"), kind = MediaSourceKind.WEB),
         )
-        selector.select(userSelection)
+        selector.selectForDownload(userSelection)
         assertEquals(1, selector.preferredCandidatesMedia.first().size)
         assertEquals(
             target,
@@ -692,7 +692,7 @@ class DefaultMediaSelectorTest : AbstractDefaultMediaSelectorTest() {
             media(sourceId = "4", episodeRange = EpisodeRange.Companion.single("3"), kind = MediaSourceKind.WEB),
             media(sourceId = "5", episodeRange = EpisodeRange.Companion.single("4"), kind = MediaSourceKind.WEB),
         )
-        selector.select(userSelection)
+        selector.selectForDownload(userSelection)
         assertEquals(1, selector.preferredCandidatesMedia.first().size)
         assertEquals(
             target,
@@ -1170,7 +1170,7 @@ class DefaultMediaSelectorTest : AbstractDefaultMediaSelectorTest() {
         val target = media(alliance = "字幕组", subtitleLanguages = listOf("CHS", "CHT"))
         addMedia(target)
         runCollectEvents {
-            selector.select(target)
+            selector.selectForDownload(target)
         }.run {
             assertEquals(1, onSelect.size)
             assertEquals(
@@ -1201,7 +1201,7 @@ class DefaultMediaSelectorTest : AbstractDefaultMediaSelectorTest() {
         val target = media(alliance = "字幕组", subtitleLanguages = listOf("CHS"))
         addMedia(target)
         runCollectEvents {
-            selector.select(target)
+            selector.selectForDownload(target)
         }.run {
             assertEquals(1, onSelect.size)
             assertEquals(
@@ -1236,10 +1236,10 @@ class DefaultMediaSelectorTest : AbstractDefaultMediaSelectorTest() {
         addMedia(first)
         addMedia(second)
 
-        selector.select(first)
+        selector.selectForDownload(first)
 
         runCollectEvents {
-            selector.select(second)
+            selector.selectForDownload(second)
         }.run {
             assertEquals(1, onSelect.size)
             val event = onSelect.first()
@@ -1336,7 +1336,7 @@ class DefaultMediaSelectorTest : AbstractDefaultMediaSelectorTest() {
         val current = media(alliance = "字幕组1", subtitleLanguages = listOf("CHS"))
         val target = media(alliance = "字幕组2", subtitleLanguages = listOf("CHT"))
         addMedia(current, target)
-        selector.select(current)
+        selector.selectForDownload(current)
 
         runCollectEvents {
             assertEquals(null, selector.trySelectDefault())

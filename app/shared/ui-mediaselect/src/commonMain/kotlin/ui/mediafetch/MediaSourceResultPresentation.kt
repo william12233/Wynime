@@ -46,6 +46,7 @@ data class MediaSourceResultPresentation(
     val kind: MediaSourceKind,
     val totalCount: Int,
     val isPreferred: Boolean,
+    val candidate: Media? = null,
 ) {
     val isWorking: Boolean get() = state.isWorking
     val isDisabled: Boolean get() = state.isDisabled

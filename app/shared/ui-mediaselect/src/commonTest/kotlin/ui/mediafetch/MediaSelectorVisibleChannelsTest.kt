@@ -1,5 +1,6 @@
 package com.wynime.app.ui.mediafetch
 
+import com.wynime.app.ui.mediaselect.selector.WebSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -18,6 +19,25 @@ import com.wynime.source.plugin.api.SourceDiagnostics
 import com.wynime.source.plugin.api.SourceResultStatus
 
 class MediaSelectorVisibleChannelsTest {
+    @Test
+    fun openPanelRetainsSourcesAndLinesAcrossCompletionAndQueryChanges() {
+        val panel = PanelSources()
+        val line = WebSourceChannel("one", TestMediaList.first())
+        val other = WebSourceChannel("two", TestMediaList[1])
+        val first = WebSource("a", "a", "", "A", listOf(line), false, false, false)
+        val second = first.copy(instanceId = "b", channels = emptyList(), isLoading = true)
+        panel.update(listOf(first, second))
+        assertEquals(listOf(first, second), panel.update(emptyList()))
+        val result = panel.update(listOf(
+            second.copy(isLoading = false, isError = true),
+            first.copy(channels = listOf(other, line)),
+            first.copy(instanceId = "c"),
+        ))
+        assertEquals(listOf("a", "b", "c"), result.map { it.instanceId })
+        assertEquals(listOf(line, other), result.first().channels)
+        assertTrue(result[1].isError)
+    }
+
     @Test
     fun `simple mode excludes other season candidates from source channels`() {
         val candidates = listOf(
@@ -115,7 +135,7 @@ class MediaSelectorVisibleChannelsTest {
         assertTrue(
             shouldShowSimpleWebSource(
                 MediaSourceFetchState.Failed(IllegalStateException(), 1),
-                listOf(WebSourceChannel("可用線路")),
+                listOf(WebSourceChannel("可用線路", TestMediaList.first())),
             ),
         )
     }

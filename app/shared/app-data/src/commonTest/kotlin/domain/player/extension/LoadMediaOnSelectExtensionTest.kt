@@ -68,7 +68,7 @@ class LoadMediaOnSelectExtensionTest : AbstractPlayerExtensionTest() {
 
         val myMedia = TestMediaList[0]
         ms1.complete(listOf(myMedia))
-        state.mediaSelectorFlow.filterNotNull().first().select(myMedia)
+        state.mediaSelectorFlow.filterNotNull().first().play(myMedia)
         advanceUntilIdle()
 
         assertIs<UriMediaData>(suite.player.mediaData.first())
@@ -87,7 +87,7 @@ class LoadMediaOnSelectExtensionTest : AbstractPlayerExtensionTest() {
         val file = Path(SystemTemporaryDirectory, "ani-dropped-${Random.nextLong()}.mkv").inSystem
         file.writeBytes(byteArrayOf(0))
         try {
-            state.mediaSelectorFlow.filterNotNull().first().selectTemporarily(DroppedFileMedia.create(file))
+            state.episodeSessionFlow.value.selection.dropFile(DroppedFileMedia.create(file))
             advanceUntilIdle()
 
             assertIs<VideoLoadingState.Succeed>(state.playerSession.videoLoadingState.value)
@@ -112,7 +112,7 @@ class LoadMediaOnSelectExtensionTest : AbstractPlayerExtensionTest() {
 
         val myMedia = TestMediaList[0]
         ms1.complete(listOf(myMedia))
-        state.mediaSelectorFlow.filterNotNull().first().select(myMedia)
+        state.mediaSelectorFlow.filterNotNull().first().play(myMedia)
         advanceUntilIdle()
 
         assertIs<UriMediaData>(suite.player.mediaData.first())
@@ -134,7 +134,7 @@ class LoadMediaOnSelectExtensionTest : AbstractPlayerExtensionTest() {
 
         ms1.complete(TestMediaList.take(2))
 
-        state.mediaSelectorFlow.filterNotNull().first().select(TestMediaList[0])
+        state.mediaSelectorFlow.filterNotNull().first().play(TestMediaList[0])
         advanceUntilIdle()
         val previousData = suite.player.mediaData.first()
         assertIs<UriMediaData>(previousData)
@@ -142,7 +142,7 @@ class LoadMediaOnSelectExtensionTest : AbstractPlayerExtensionTest() {
 
         suite.player.seekTo(2000)
 
-        state.mediaSelectorFlow.filterNotNull().first().select(TestMediaList[1])
+        state.mediaSelectorFlow.filterNotNull().first().play(TestMediaList[1])
         advanceUntilIdle()
         assertNotSame(previousData, suite.player.mediaData.first())
         assertEquals(0, suite.player.currentPositionMillis.value)
@@ -151,7 +151,7 @@ class LoadMediaOnSelectExtensionTest : AbstractPlayerExtensionTest() {
     }
 
     @Test
-    fun `noop when unselect`() = runTest {
+    fun `choosing the same line closes without resetting playback`() = runTest {
         val (testScope, suite, state) =
             createCase()
 
@@ -163,7 +163,7 @@ class LoadMediaOnSelectExtensionTest : AbstractPlayerExtensionTest() {
 
         ms1.complete(TestMediaList.take(2))
 
-        state.mediaSelectorFlow.filterNotNull().first().select(TestMediaList[0])
+        state.mediaSelectorFlow.filterNotNull().first().play(TestMediaList[0])
         advanceUntilIdle()
         val previousData = suite.player.mediaData.first()
         assertIs<UriMediaData>(previousData)
@@ -171,7 +171,7 @@ class LoadMediaOnSelectExtensionTest : AbstractPlayerExtensionTest() {
 
         suite.player.seekTo(2000)
 
-        state.mediaSelectorFlow.filterNotNull().first().unselect()
+        state.mediaSelectorFlow.filterNotNull().first().play(TestMediaList[0])
         advanceUntilIdle()
         assertSame(previousData, suite.player.mediaData.first())
         assertEquals(2000, suite.player.currentPositionMillis.value)

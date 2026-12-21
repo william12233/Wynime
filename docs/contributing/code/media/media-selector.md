@@ -13,10 +13,28 @@ MediaSelector 主要包含以下四个阶段：
 2. **排序**：通过第一阶段的 media，将会按阶级（数据源或 channel 级，代表质量）、字幕类型等属性排序。
 3. **偏好**：根据用户对这个番剧的偏好，只采取满足用户喜好的 media。
 4. **选择**：支持手动或自动方式来选中某个 [Media]：
-    - 手动调用 `select` 方法。
+    - 播放使用 `play` 提交手动命令，下载使用独立的 `selectForDownload`。
     - 自动通过 `trySelectDefault`、`trySelectCached` 或 `trySelectFromMediaSources` 等方法完成。
 
    最终选定的资源会存入 `selected: StateFlow<Media>`，并通过 `events` Flow 广播变更。
+
+## 播放选择的所有权
+
+每个 `EpisodeSession` 持有一个 `EpisodeMediaSelectionSession`。它在查询前即可接受本地缓存，
+以 `Choice` 一次发布播放目标和手动意图。播放器仅订阅目标的变化。确认同一条线路会关闭面板，
+保留当前进度，并将自动选择的线路确认为手动选择。
+
+第一次请求线上来源时在该集作用域内启动查询，初始化一组 fetch session 和 selector。
+作品资料持续更新基础查询，用户编辑的查询优先。每次有效查询变化都推进来源请求版本，
+搜索工作的取消和重启不影响选择。下载拥有独立的查询与候选确认流程。
+
+底部面板和播放器侧栏直接调用所呈现的 selector。已显示的线路携带可播放的媒体，
+面板按首次出现的顺序保存位置。详细来源卡优先使用当前最佳候选，无候选时显示重试或验证入口。
+选中结果同步提交，偏好事件由集数作用域内的队列依序处理。
+
+自动选择、错误换源与初始缓存检查共享同一提交规则。手动意图持续到本集会话结束，
+后续手动命令可以替换目标。切集或退出时取消整个作用域，旧命令返回集数已切换。
+已删除的缓存返回资源已失效。两种拒绝都会提示用户并刷新列表。
 
 ## 前提问题
 
@@ -189,7 +207,7 @@ Sealed class [`MaybeExcludedMedia`][MaybeExcludedMedia] 表示一个可能被排
 
 `MediaAutoSelectSnapshot` 从源状态及对应结果直接计算过滤与偏好候选，
 不读取 UI 候选流的旧回放。源完成时读取 fetcher 已发布的最终结果，再生成决策快照。
-执行循环处理快照和定时器事件，只有它提交选择；提交使用 compare-and-set，且不保存自动选择偏好。
+执行循环处理快照和定时器事件。自动决策提交时，播放会话在同一临界区检查手动意图和预期媒体。自动决策不写入偏好。
 
 [MediaSelectorFilterSortAlgorithm]: ../../../../app/shared/app-data/src/commonMain/kotlin/domain/media/selector/filter/MediaSelectorFilterSortAlgorithm.kt
 

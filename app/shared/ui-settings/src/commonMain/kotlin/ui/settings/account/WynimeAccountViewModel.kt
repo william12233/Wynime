@@ -49,6 +49,15 @@ class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
     private val _waiting = MutableStateFlow(false)
     val waiting = _waiting.asStateFlow()
     private var cancelled = false
+    private var pendingState: String? = null
+    private var pastedCallback: OAuthCallbackRegistry.Callback? = null
+
+    fun pasteAuthorization(url: String?) {
+        val state = pendingState ?: return
+        if (cancelled || pastedCallback != null) return
+        pastedCallback = GoogleAccountConfig.parseBrowserCallback(url.orEmpty(), state)
+        _error.value = if (pastedCallback == null) "網址無效，請複製這次授權後的完整網址。" else null
+    }
 
     fun cancelAuthorization() {
         if (_waiting.value) cancelled = true
@@ -115,12 +124,13 @@ class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
 
     private suspend fun awaitCallback(state: String): OAuthCallbackRegistry.Callback {
         cancelled = false
+        pendingState = state
         _waiting.value = true
         try {
             val deadline = Clock.System.now() + 5.minutes
             while (Clock.System.now() < deadline) {
                 check(!cancelled) { "已取消授權，可重新嘗試。" }
-                OAuthCallbackRegistry.take(state)?.let {
+                (pastedCallback ?: OAuthCallbackRegistry.take(state))?.let {
                     check(it.error == null) { "授權未完成，請重試。" }
                     return it
                 }
@@ -128,6 +138,8 @@ class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
             }
             error("等待授權結果逾時，請重試。")
         } finally {
+            pendingState = null
+            pastedCallback = null
             _waiting.value = false
         }
     }

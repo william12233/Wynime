@@ -16,7 +16,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.testTag
+import com.wynime.app.ui.foundation.LocalPlatform
+import com.wynime.app.ui.foundation.getClipEntryText
+import com.wynime.utils.platform.isDesktop
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -87,6 +91,19 @@ fun SettingsScope.ProfileGroup(
 
         Group({ Text("Wynime 帳號") }) {
             if (waiting) {
+                if (LocalPlatform.current.isDesktop()) {
+                    val clipboard = LocalClipboard.current
+                    TextItem(
+                        title = { Text("貼上授權網址") },
+                        description = {
+                            Text(accountError ?: "授權後，即使網頁顯示錯誤，請複製網址列的完整網址，再點此貼上。請勿分享網址。")
+                        },
+                        onClick = {
+                            scope.launch { accountVm.pasteAuthorization(clipboard.getClipEntryText()) }
+                        },
+                        modifier = Modifier.testTag("wynime-paste-authorization"),
+                    )
+                }
                 TextItem(
                     title = { Text("取消授權") },
                     description = { Text("正在等待瀏覽器完成授權。") },

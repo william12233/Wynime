@@ -64,7 +64,7 @@ class WynimeApplication : Application() {
         if (BuildConfig.DEBUG && BuildConfig.OAUTH_SCHEME == "ani-preview") {
             GoogleAccountConfig.configurePreview(BuildConfig.GOOGLE_CLIENT_ID)
         } else if (!BuildConfig.DEBUG && BuildConfig.APPLICATION_ID == "com.wynime.app") {
-            GoogleAccountConfig.configureProductionAndroid()
+            GoogleAccountConfig.configureProduction()
         }
         val startupTimeMonitor = StartupTimeMonitor()
 

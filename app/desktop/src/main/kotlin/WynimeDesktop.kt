@@ -59,6 +59,7 @@ import com.wynime.app.data.repository.user.UserRepository
 import com.wynime.app.desktop.storage.AppFolderResolver
 import com.wynime.app.desktop.storage.AppInfo
 import com.wynime.app.desktop.window.WindowFrame
+import com.wynime.app.domain.session.GoogleAccountConfig
 import com.wynime.app.domain.session.WynimeCloudSyncLifecycle
 import com.wynime.app.domain.settings.ProxyProvider
 import com.wynime.app.domain.update.UpdateManager
@@ -205,6 +206,7 @@ object WynimeDesktop {
 
     @JvmStatic
     fun main(args: Array<String>) {
+        GoogleAccountConfig.configureProduction()
         val startupTimeMonitor = StartupTimeMonitor()
 
         val originalExceptionHandler = Thread.currentThread().uncaughtExceptionHandler

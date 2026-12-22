@@ -21,7 +21,9 @@ import com.wynime.app.data.repository.subject.SubjectCollectionRepository
 import com.wynime.app.data.repository.user.SettingsRepository
 import com.wynime.app.domain.foundation.LoadError
 import com.wynime.app.domain.session.SessionEvent
+import com.wynime.app.data.repository.sync.CloudSyncStatus
 import com.wynime.app.domain.session.SessionStateProvider
+import com.wynime.app.domain.session.WynimeCloudSyncLifecycle
 import com.wynime.app.navigation.WynimeNavigator
 import com.wynime.app.tools.MonoTasker
 import com.wynime.app.ui.foundation.AbstractViewModel
@@ -52,6 +54,16 @@ open class UserCollectionsViewModel : AbstractViewModel(), KoinComponent {
     private val settingsRepository: SettingsRepository by inject()
     private val sessionStateProvider: SessionStateProvider by inject()
     private val setSubjectCollectionTypeOrDeleteUseCase: SetSubjectCollectionTypeOrDeleteUseCase by inject()
+    private val cloudSyncLifecycle: WynimeCloudSyncLifecycle by inject()
+    val cloudSyncStatus: StateFlow<CloudSyncStatus> = cloudSyncLifecycle.status
+
+    /** 下拉刷新：真 pull 雲端增量（收藏+播放）並重讀本機列表。 */
+    fun pullRefreshFromCloud() {
+        cloudSyncLifecycle.requestAllSync()
+        refreshCollections()
+    }
+
+    fun retryCloudSync() = cloudSyncLifecycle.requestAllSync()
 
     val lazyGridState = LazyGridState()
 

@@ -798,7 +798,7 @@ class SubjectCollectionRepositoryImpl(
                     collectionType = type?.name ?: UnifiedCollectionType.NOT_COLLECTED.name,
                 ),
             )
-            if (collectionSyncEnqueuer == null && trackingSyncSettingsStore?.flow?.first()?.autoSyncTracking == true) {
+            if (collectionSyncEnqueuer == null) {
                 trackingSyncEnqueuer?.enqueueLocalChange(subjectId)
             }
         }

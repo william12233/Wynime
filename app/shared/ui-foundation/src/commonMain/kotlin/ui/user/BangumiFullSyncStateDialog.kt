@@ -33,7 +33,10 @@ import org.jetbrains.compose.resources.stringResource
 fun BangumiFullSyncStateDialog(
     state: BangumiSyncState?,
     onDismissRequest: () -> Unit,
+    onRetry: (() -> Unit)? = null,
 ) {
+    val failed = state is BangumiSyncState.Finished &&
+        (state.error != null || state.localError != null)
     val progress = state?.progressFraction()
     AlertDialog(
         title = { Text(stringResource(Lang.foundation_bangumi_sync_title)) },
@@ -52,9 +55,23 @@ fun BangumiFullSyncStateDialog(
         },
         onDismissRequest = onDismissRequest,
         confirmButton = {
-            TextButton(onDismissRequest) {
-                Text(stringResource(Lang.foundation_bangumi_sync_continue_background))
+            if (failed && onRetry != null) {
+                TextButton(onRetry) { Text("重試同步") }
+            } else {
+                TextButton(onDismissRequest) {
+                    Text(
+                        if (state is BangumiSyncState.Finished) "關閉"
+                        else stringResource(Lang.foundation_bangumi_sync_continue_background),
+                    )
+                }
             }
+        },
+        dismissButton = if (failed && onRetry != null) {
+            {
+                TextButton(onDismissRequest) { Text("關閉") }
+            }
+        } else {
+            null
         },
     )
 }

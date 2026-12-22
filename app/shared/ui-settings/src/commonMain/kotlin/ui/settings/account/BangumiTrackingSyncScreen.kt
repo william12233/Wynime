@@ -28,11 +28,12 @@ import com.wynime.app.data.repository.subject.BangumiTrackingAutoSyncEvent
 import com.wynime.app.data.repository.subject.BangumiCollectionUpstreamStatus
 import com.wynime.app.data.repository.subject.BangumiTrackingConnectionError
 import com.wynime.app.data.repository.subject.BangumiTrackingConnectionResult
-import com.wynime.app.data.repository.subject.BangumiTrackingConflictPolicy
 import com.wynime.app.data.repository.subject.BangumiTrackingSyncRepository
 import com.wynime.app.data.repository.subject.BangumiTrackingSyncResult
-import com.wynime.app.data.repository.subject.BangumiTrackingSyncSettings
-import com.wynime.app.data.repository.subject.BangumiTrackingSyncSettingsStore
+import com.wynime.app.data.repository.subject.BangumiCollectionSyncCoordinator
+import com.wynime.app.data.repository.sync.CloudSyncPhase
+import com.wynime.app.data.repository.sync.CloudSyncStatus
+import com.wynime.app.domain.session.WynimeCloudSyncLifecycle
 import com.wynime.app.data.repository.subject.BangumiTrackingSyncSummary
 import com.wynime.app.data.repository.subject.BangumiFullSyncSummary
 import com.wynime.app.data.repository.subject.BangumiSyncCoordinator
@@ -54,8 +55,6 @@ import com.wynime.app.ui.lang.settings_account_tracking_sync_cloud_unavailable
 import com.wynime.app.ui.lang.settings_account_tracking_sync_connected
 import com.wynime.app.ui.lang.settings_account_tracking_sync_connection_success
 import com.wynime.app.ui.lang.settings_account_tracking_sync_description
-import com.wynime.app.ui.lang.settings_account_tracking_sync_latest_wins
-import com.wynime.app.ui.lang.settings_account_tracking_sync_latest_wins_description
 import com.wynime.app.ui.lang.settings_account_tracking_sync_last_success
 import com.wynime.app.ui.lang.settings_account_tracking_sync_local_count
 import com.wynime.app.ui.lang.settings_account_tracking_sync_login
@@ -64,7 +63,6 @@ import com.wynime.app.ui.lang.settings_account_tracking_sync_never
 import com.wynime.app.ui.lang.settings_account_tracking_sync_network_error
 import com.wynime.app.ui.lang.settings_account_tracking_sync_not_connected
 import com.wynime.app.ui.lang.settings_account_tracking_sync_now
-import com.wynime.app.ui.lang.settings_account_tracking_sync_preferences
 import com.wynime.app.ui.lang.settings_account_tracking_sync_progress_applying
 import com.wynime.app.ui.lang.settings_account_tracking_sync_progress_collections
 import com.wynime.app.ui.lang.settings_account_tracking_sync_progress_connecting
@@ -75,8 +73,6 @@ import com.wynime.app.ui.lang.settings_account_tracking_sync_progress_partial
 import com.wynime.app.ui.lang.settings_account_tracking_sync_progress_reloading
 import com.wynime.app.ui.lang.settings_account_tracking_sync_running
 import com.wynime.app.ui.lang.settings_account_tracking_sync_rate_limited
-import com.wynime.app.ui.lang.settings_account_tracking_sync_show_result
-import com.wynime.app.ui.lang.settings_account_tracking_sync_show_result_description
 import com.wynime.app.ui.lang.settings_account_tracking_sync_test_connection
 import com.wynime.app.ui.lang.settings_account_tracking_sync_title
 import com.wynime.app.ui.lang.settings_account_tracking_sync_unknown_error
@@ -86,7 +82,6 @@ import com.wynime.app.ui.lang.settings_account_tracking_sync_full_summary
 import com.wynime.app.ui.lang.settings_account_tracking_sync_full_summary_partial
 import com.wynime.app.ui.settings.SettingsTab
 import com.wynime.app.ui.settings.framework.components.SettingsScope
-import com.wynime.app.ui.settings.framework.components.SwitchItem
 import com.wynime.app.ui.settings.framework.components.TextButtonItem
 import com.wynime.app.ui.settings.framework.components.TextItem
 import org.jetbrains.compose.resources.stringResource
@@ -107,17 +102,21 @@ class BangumiTrackingSyncViewModel : AbstractViewModel(), KoinComponent {
     private val repository: BangumiTrackingSyncRepository by inject()
     private val subjectCollectionRepository: SubjectCollectionRepository by inject()
     private val syncCoordinator: BangumiSyncCoordinator by inject()
-    private val settingsStore: BangumiTrackingSyncSettingsStore by inject()
+    private val cloudSyncLifecycle: WynimeCloudSyncLifecycle by inject()
+    private val collectionSync: BangumiCollectionSyncCoordinator by inject()
+    val cloudStatus: StateFlow<CloudSyncStatus> = cloudSyncLifecycle.status
+    val quarantinedCount: StateFlow<Int> = collectionSync.quarantinedCount
+
+    fun retryCloudSync() = cloudSyncLifecycle.requestAllSync()
+
+    fun resendQuarantined() = backgroundScope.launch { collectionSync.resendQuarantined() }
+
+    fun discardQuarantined() = backgroundScope.launch { collectionSync.discardQuarantined() }
 
     private val _connection = MutableStateFlow<BangumiTrackingConnectionUiState>(
         BangumiTrackingConnectionUiState.Checking,
     )
     val connection: StateFlow<BangumiTrackingConnectionUiState> = _connection.asStateFlow()
-    val settings: StateFlow<BangumiTrackingSyncSettings> = settingsStore.flow.stateIn(
-        backgroundScope,
-        SharingStarted.WhileSubscribed(5_000),
-        BangumiTrackingSyncSettings(),
-    )
     private val _isSyncing = MutableStateFlow(false)
     val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
 
@@ -138,9 +137,7 @@ class BangumiTrackingSyncViewModel : AbstractViewModel(), KoinComponent {
     init {
         backgroundScope.launch {
             repository.autoSyncEvents.collect { event ->
-                if (settingsStore.flow.first().showSyncResult) {
-                    _autoResult.value = event
-                }
+                _autoResult.value = event
                 _summary.value = repository.summary()
             }
         }
@@ -219,9 +216,6 @@ class BangumiTrackingSyncViewModel : AbstractViewModel(), KoinComponent {
         }
     }
 
-    fun setShowResult(value: Boolean) = backgroundScope.launch { settingsStore.setShowSyncResult(value) }
-    fun setConflictPolicy(value: BangumiTrackingConflictPolicy) =
-        backgroundScope.launch { settingsStore.setConflictPolicy(value) }
 }
 
 @Composable
@@ -231,7 +225,8 @@ fun BangumiTrackingSyncScreen(
     modifier: Modifier = Modifier,
 ) {
     val connection by vm.connection.collectAsStateWithLifecycle()
-    val settings by vm.settings.collectAsStateWithLifecycle()
+    val cloudStatus by vm.cloudStatus.collectAsStateWithLifecycle()
+    val quarantinedCount by vm.quarantinedCount.collectAsStateWithLifecycle()
     val isSyncing by vm.isSyncing.collectAsStateWithLifecycle()
     val syncState by vm.syncState.collectAsStateWithLifecycle()
     val fullSyncSummary by vm.fullSyncSummary.collectAsStateWithLifecycle()
@@ -243,7 +238,8 @@ fun BangumiTrackingSyncScreen(
 
     BangumiTrackingSyncContent(
         connection = connection,
-        settings = settings,
+        cloudStatus = cloudStatus,
+        quarantinedCount = quarantinedCount,
         isSyncing = isSyncing,
         syncState = syncState,
         fullSyncSummary = fullSyncSummary,
@@ -255,7 +251,9 @@ fun BangumiTrackingSyncScreen(
         onNavigateToLogin = onNavigateToLogin,
         onTestConnection = vm::testConnection,
         onSyncNow = vm::syncNow,
-        onSetShowResult = vm::setShowResult,
+        onRetryCloudSync = vm::retryCloudSync,
+        onResendQuarantined = vm::resendQuarantined,
+        onDiscardQuarantined = vm::discardQuarantined,
         modifier = modifier,
     )
 }
@@ -263,7 +261,8 @@ fun BangumiTrackingSyncScreen(
 @Composable
 internal fun BangumiTrackingSyncContent(
     connection: BangumiTrackingConnectionUiState,
-    settings: BangumiTrackingSyncSettings,
+    cloudStatus: CloudSyncStatus = CloudSyncStatus(),
+    quarantinedCount: Int = 0,
     isSyncing: Boolean,
     syncState: BangumiSyncUiState = BangumiSyncUiState.Idle,
     fullSyncSummary: BangumiFullSyncSummary? = null,
@@ -274,7 +273,9 @@ internal fun BangumiTrackingSyncContent(
     onNavigateToLogin: () -> Unit,
     onTestConnection: () -> Unit,
     onSyncNow: () -> Unit,
-    onSetShowResult: (Boolean) -> Unit,
+    onRetryCloudSync: () -> Unit = {},
+    onResendQuarantined: () -> Unit = {},
+    onDiscardQuarantined: () -> Unit = {},
     autoResult: BangumiTrackingAutoSyncEvent? = null,
     modifier: Modifier = Modifier,
 ) = SettingsTab(modifier) {
@@ -388,19 +389,49 @@ internal fun BangumiTrackingSyncContent(
         }
     }
 
-    Group({ Text(stringResource(Lang.settings_account_tracking_sync_preferences)) }) {
+    Group({ Text("雲端同步狀態") }) {
         TextItem(
-            title = { Text(stringResource(Lang.settings_account_tracking_sync_latest_wins)) },
-            description = { Text(stringResource(Lang.settings_account_tracking_sync_latest_wins_description)) },
-            modifier = Modifier.testTag("bangumi-tracking-conflict-policy"),
+            title = {
+                Text(
+                    when {
+                        !cloudStatus.signedIn -> "未登入，變更只保存在本機"
+                        cloudStatus.phase == CloudSyncPhase.SYNCING -> "同步中…"
+                        cloudStatus.phase == CloudSyncPhase.FAILED -> "同步失敗，點按重試"
+                        cloudStatus.phase == CloudSyncPhase.PENDING ->
+                            "待傳 ${cloudStatus.pendingCount} 筆"
+                        else -> "已同步"
+                    },
+                )
+            },
+            description = {
+                Text(
+                    listOfNotNull(
+                        cloudStatus.lastSuccessAtMillis?.let { "上次同步 " + formatTrackingSyncTime(it) },
+                        cloudStatus.lastError,
+                    ).joinToString(" · ").ifEmpty { "收藏與播放進度會自動同步。" },
+                )
+            },
+            onClick = if (cloudStatus.phase == CloudSyncPhase.FAILED ||
+                cloudStatus.phase == CloudSyncPhase.PENDING
+            ) onRetryCloudSync else null,
+            modifier = Modifier.testTag("wynime-cloud-sync-status"),
         )
-        SwitchItem(
-            checked = settings.showSyncResult,
-            onCheckedChange = onSetShowResult,
-            title = { Text(stringResource(Lang.settings_account_tracking_sync_show_result)) },
-            description = { Text(stringResource(Lang.settings_account_tracking_sync_show_result_description)) },
-            modifier = Modifier.testTag("bangumi-tracking-show-result"),
-        )
+        if (quarantinedCount > 0) {
+            TextItem(
+                title = { Text("隔離待傳 $quarantinedCount 筆") },
+                description = {
+                    Text("換帳號或改綁 Bangumi 前的未同步變更，未推向目前帳號。確認屬於目前帳號可重送。")
+                },
+                onClick = onResendQuarantined,
+                modifier = Modifier.testTag("wynime-quarantine-resend"),
+            )
+            TextItem(
+                title = { Text("捨棄隔離待傳") },
+                description = { Text("永久捨棄這 $quarantinedCount 筆未同步變更。") },
+                onClick = onDiscardQuarantined,
+                modifier = Modifier.testTag("wynime-quarantine-discard"),
+            )
+        }
     }
 
     Group({ Text(stringResource(Lang.settings_account_tracking_sync_last_success)) }) {

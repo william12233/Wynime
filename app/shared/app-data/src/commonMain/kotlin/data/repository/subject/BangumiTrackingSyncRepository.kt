@@ -545,7 +545,6 @@ class BangumiTrackingSyncRepository(
     }
 
     suspend fun retryPendingChanges(account: BangumiTrackingAccount) {
-        if (!settingsStore.flow.first().autoSyncTracking) return
         val accountKey = metadataRepository.adoptAccount(account)
         metadataDao.list(accountKey)
             .asSequence()
@@ -608,8 +607,6 @@ class BangumiTrackingSyncRepository(
         var expectedMetadata: BangumiTrackingMetadataExpectation? = null
         var expectedLocal: BangumiTrackingLocalSnapshot? = null
         try {
-            val settings = settingsStore.flow.first()
-            if (!settings.autoSyncTracking && !confirmWebRemoval) return
             val user = currentBangumiUser() ?: return
             val resolvedAccountKey = metadataRepository.adoptAccount(user)
             accountKey = resolvedAccountKey
@@ -747,9 +744,6 @@ class BangumiTrackingSyncRepository(
         val user = currentBangumiUser() ?: throw RepositoryAuthorizationException("Bangumi login is required")
         val account = user
         val accountKey = metadataRepository.adoptAccount(account)
-        val settings = settingsStore.flow.first().copy(
-            conflictPolicy = BangumiTrackingConflictPolicy.LATEST_WINS,
-        )
         val local = subjectCollectionDao.listAll()
             .associateBy { it.subjectId }
             .mapValues { (_, value) ->
@@ -761,7 +755,7 @@ class BangumiTrackingSyncRepository(
         val remote = fetched.items.associateBy { it.subjectId }
         val subjectIds = (local.keys + remote.keys + metadata.keys).toSortedSet()
         logger.info {
-            "BangumiSync start strategy=${settings.conflictPolicy} local=${local.size} " +
+            "BangumiSync start strategy=LATEST_WINS local=${local.size} " +
                 "remote=${remote.size} baseline=${metadata.count { it.value.lastSyncedAt > 0 }} " +
                 "pending=${metadata.count { it.value.pendingOperation != null || it.value.localDeletedAt != null }}"
         }
@@ -774,7 +768,7 @@ class BangumiTrackingSyncRepository(
                 return@map BangumiTrackingSyncPlan(subjectId, BangumiTrackingSyncAction.DeleteRemote, conflict = false)
             }
             BangumiTrackingSyncEngine.plan(
-                policy = settings.conflictPolicy,
+                policy = BangumiTrackingConflictPolicy.LATEST_WINS,
                 local = local[subjectId],
                 remote = remote[subjectId],
                 tombstone = metadataRow?.localDeletedAt?.let(::BangumiTrackingTombstoneSnapshot),

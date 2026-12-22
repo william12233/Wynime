@@ -26,6 +26,8 @@ import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Deselect
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
@@ -67,6 +69,9 @@ import com.wynime.app.data.models.player.EpisodeHistory
 import com.wynime.app.data.repository.player.EpisodePlayHistoryRepository
 import com.wynime.app.data.repository.player.PlaybackHistoryPendingOp
 import com.wynime.app.data.repository.player.PlaybackHistorySyncer
+import com.wynime.app.data.repository.sync.CloudSyncPhase
+import com.wynime.app.data.repository.sync.CloudSyncStatus
+import com.wynime.app.domain.session.WynimeCloudSyncLifecycle
 import com.wynime.app.tools.formatDateTime
 import com.wynime.app.ui.adaptive.WynimeTopAppBar
 import com.wynime.app.ui.adaptive.WynimeTopAppBarDefaults
@@ -138,6 +143,12 @@ data class PlaybackHistorySyncStatusUiItem(
 class PlaybackHistoryViewModel : AbstractViewModel(), KoinComponent {
     private val repository: EpisodePlayHistoryRepository by inject()
     private val syncer: PlaybackHistorySyncer by inject()
+    private val cloudSyncLifecycle: WynimeCloudSyncLifecycle by inject()
+    val cloudSyncStatus = cloudSyncLifecycle.status
+
+    fun retrySync() {
+        cloudSyncLifecycle.requestAllSync()
+    }
 
     val stateFlow = repository.flow
         .stateInBackground(emptyList())
@@ -176,6 +187,7 @@ fun PlaybackHistoryScreen(
     val asyncHandler = rememberAsyncHandler()
     val histories by vm.stateFlow.collectAsStateWithLifecycle()
     val pendingOps by vm.pendingOpsFlow.collectAsStateWithLifecycle()
+    val cloudSyncStatus by vm.cloudSyncStatus.collectAsStateWithLifecycle()
     fun requestSync() {
         if (asyncHandler.isWorking) return
         asyncHandler.launch {
@@ -190,6 +202,7 @@ fun PlaybackHistoryScreen(
     PlaybackHistoryScreen(
         histories = histories.toUiItems(),
         pendingOpCount = pendingOps.size,
+        cloudSyncStatus = cloudSyncStatus,
         onNavigateBack = onNavigateBack,
         onOpenHistory = onOpenHistory,
         onOpenSyncStatus = onOpenSyncStatus,
@@ -207,6 +220,7 @@ fun PlaybackHistoryScreen(
 fun PlaybackHistoryScreen(
     histories: List<PlaybackHistoryUiItem>,
     pendingOpCount: Int = 0,
+    cloudSyncStatus: CloudSyncStatus = CloudSyncStatus(),
     onNavigateBack: () -> Unit,
     onOpenHistory: (PlaybackHistoryUiItem) -> Unit,
     onOpenSyncStatus: () -> Unit = {},
@@ -262,6 +276,7 @@ fun PlaybackHistoryScreen(
                 allSelected = allSelected,
                 hasEntries = histories.isNotEmpty(),
                 pendingOpCount = pendingOpCount,
+                cloudSyncStatus = cloudSyncStatus,
                 onEnterSelection = { selectionMode = true },
                 onOpenSyncStatus = onOpenSyncStatus,
                 onExitSelection = {
@@ -339,6 +354,7 @@ private fun PlaybackHistoryTopBar(
     allSelected: Boolean,
     hasEntries: Boolean,
     pendingOpCount: Int,
+    cloudSyncStatus: CloudSyncStatus = CloudSyncStatus(),
     onEnterSelection: () -> Unit,
     onOpenSyncStatus: () -> Unit,
     onExitSelection: () -> Unit,
@@ -374,10 +390,13 @@ private fun PlaybackHistoryTopBar(
         )
     } else {
         val enterSelectionText = stringResource(Lang.playback_history_enter_selection_mode)
-        val syncStatusText = if (pendingOpCount > 0) {
-            stringResource(Lang.playback_history_sync_status_pending, pendingOpCount)
-        } else {
-            stringResource(Lang.playback_history_sync_status_synced)
+        val syncStatusText = when {
+            !cloudSyncStatus.signedIn -> "未登入，播放歷史未同步"
+            cloudSyncStatus.phase == CloudSyncPhase.FAILED -> "同步失敗，點按查看並重試"
+            pendingOpCount > 0 ->
+                stringResource(Lang.playback_history_sync_status_pending, pendingOpCount)
+            cloudSyncStatus.lastSuccessAtMillis == null -> "尚未同步"
+            else -> stringResource(Lang.playback_history_sync_status_synced)
         }
         WynimeTopAppBar(
             title = { WynimeTopAppBarDefaults.Title(stringResource(Lang.playback_history_title)) },
@@ -385,12 +404,21 @@ private fun PlaybackHistoryTopBar(
             actions = {
                 IconButton(onClick = onOpenSyncStatus) {
                     Icon(
-                        if (pendingOpCount > 0) Icons.Rounded.CloudUpload else Icons.Rounded.CloudDone,
+                        when {
+                            !cloudSyncStatus.signedIn ||
+                                cloudSyncStatus.lastSuccessAtMillis == null &&
+                                pendingOpCount == 0 -> Icons.Rounded.CloudOff
+                            pendingOpCount > 0 ||
+                                cloudSyncStatus.phase == CloudSyncPhase.FAILED ->
+                                Icons.Rounded.CloudUpload
+                            else -> Icons.Rounded.CloudDone
+                        },
                         syncStatusText,
-                        tint = if (pendingOpCount > 0) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = when {
+                            cloudSyncStatus.phase == CloudSyncPhase.FAILED ->
+                                MaterialTheme.colorScheme.error
+                            pendingOpCount > 0 -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
                         },
                     )
                 }
@@ -416,8 +444,11 @@ fun PlaybackHistorySyncStatusScreen(
     windowInsets: WindowInsets = WynimeWindowInsets.forPageContent(),
 ) {
     val pendingOps by vm.pendingOpsFlow.collectAsStateWithLifecycle()
+    val cloudSyncStatus by vm.cloudSyncStatus.collectAsStateWithLifecycle()
     PlaybackHistorySyncStatusScreen(
         pendingOps = pendingOps.toSyncStatusUiItems(),
+        cloudSyncStatus = cloudSyncStatus,
+        onRetrySync = vm::retrySync,
         onNavigateBack = onNavigateBack,
         onDeletePendingOps = vm::deletePendingOps,
         modifier = modifier,
@@ -429,12 +460,31 @@ fun PlaybackHistorySyncStatusScreen(
 @Composable
 fun PlaybackHistorySyncStatusScreen(
     pendingOps: List<PlaybackHistorySyncStatusUiItem>,
+    cloudSyncStatus: CloudSyncStatus = CloudSyncStatus(),
+    onRetrySync: () -> Unit = {},
     onNavigateBack: () -> Unit,
     onDeletePendingOps: (Collection<Long>) -> Unit,
     modifier: Modifier = Modifier,
     navigationIcon: @Composable () -> Unit = {},
     windowInsets: WindowInsets = WynimeWindowInsets.forPageContent(),
 ) {
+    var pendingDeleteIds by remember { mutableStateOf<List<Long>?>(null) }
+    pendingDeleteIds?.let { ids ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteIds = null },
+            title = { Text("捨棄待同步變更？") },
+            text = { Text("刪除待同步項目等於放棄這 ${ids.size} 筆播放歷史同步，其他裝置不會收到。") },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteIds = null }) { Text("取消") }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeletePendingOps(ids)
+                    pendingDeleteIds = null
+                }) { Text("捨棄") }
+            },
+        )
+    }
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -442,8 +492,11 @@ fun PlaybackHistorySyncStatusScreen(
                 title = { WynimeTopAppBarDefaults.Title(stringResource(Lang.playback_history_sync_status_title)) },
                 navigationIcon = navigationIcon,
                 actions = {
+                    IconButton(onClick = onRetrySync) {
+                        Icon(Icons.Rounded.Sync, "立即重試同步")
+                    }
                     if (pendingOps.isNotEmpty()) {
-                        IconButton(onClick = { onDeletePendingOps(pendingOps.map { it.id }) }) {
+                        IconButton(onClick = { pendingDeleteIds = pendingOps.map { it.id } }) {
                             Icon(
                                 Icons.Rounded.Delete,
                                 stringResource(Lang.playback_history_sync_delete_all),
@@ -462,11 +515,35 @@ fun PlaybackHistorySyncStatusScreen(
         BackHandler {
             onNavigateBack()
         }
-        if (pendingOps.isEmpty()) {
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            Text(
+                text = when {
+                    !cloudSyncStatus.signedIn -> "未登入，播放歷史只保存在本機"
+                    cloudSyncStatus.phase == CloudSyncPhase.SYNCING -> "同步中…"
+                    cloudSyncStatus.phase == CloudSyncPhase.FAILED ->
+                        "同步失敗：${cloudSyncStatus.lastError ?: "請重試"}"
+                    pendingOps.isNotEmpty() -> "待傳 ${pendingOps.size} 筆"
+                    cloudSyncStatus.lastSuccessAtMillis != null ->
+                        "已同步，上次 " + formatDateTime(cloudSyncStatus.lastSuccessAtMillis)
+                    else -> "尚未同步"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (cloudSyncStatus.phase == CloudSyncPhase.FAILED) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)
+                    .testTag("playback-sync-status-summary"),
+            )
+            TextButton(onClick = onRetrySync, modifier = Modifier.padding(horizontal = 16.dp)) {
+                Text("立即重試同步")
+            }
+            if (pendingOps.isEmpty()) {
             Box(
                 Modifier
-                    .padding(padding)
-                    .fillMaxSize(),
+                    .weight(1f)
+                    .fillMaxWidth(),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -478,8 +555,8 @@ fun PlaybackHistorySyncStatusScreen(
         } else {
             LazyColumn(
                 modifier = Modifier
-                    .padding(padding)
-                    .fillMaxSize()
+                    .weight(1f)
+                    .fillMaxWidth()
                     .testTag(PlaybackHistoryTestTags.SYNC_PENDING_LIST),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -494,9 +571,10 @@ fun PlaybackHistorySyncStatusScreen(
                 items(pendingOps, key = { it.id }) { item ->
                     PlaybackHistorySyncPendingItem(
                         item = item,
-                        onDelete = { onDeletePendingOps(listOf(item.id)) },
+                        onDelete = { pendingDeleteIds = listOf(item.id) },
                     )
                 }
+            }
             }
         }
     }

@@ -68,8 +68,6 @@ class BangumiTrackingSyncRepositoryTest {
     fun `auto sync coalesces rapid changes to the final type`() = runTest {
         val fixture = fixture(backgroundScope)
         try {
-            fixture.settings.setAutoSyncTracking(true)
-            assertTrue(fixture.settings.flow.first().autoSyncTracking)
             fixture.database.subjectCollection().upsert(subject(1, UnifiedCollectionType.WISH, 100))
             val event = async(start = CoroutineStart.UNDISPATCHED) { fixture.repository.autoSyncEvents.first() }
             val userLookupGate = CompletableDeferred<Unit>()
@@ -374,7 +372,6 @@ class BangumiTrackingSyncRepositoryTest {
     fun `account switch during removal query preserves both accounts pending operations`() = runTest {
         val fixture = fixture(backgroundScope)
         try {
-            fixture.settings.update { copy(autoSyncTracking = false) }
             val oldAccount = fixture.api.account
             fixture.metadata.adoptAccount(oldAccount)
             fixture.database.subjectCollection().upsert(subject(1, UnifiedCollectionType.WISH, 100))

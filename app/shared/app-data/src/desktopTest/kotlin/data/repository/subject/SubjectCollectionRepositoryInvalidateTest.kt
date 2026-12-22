@@ -273,7 +273,6 @@ class SubjectCollectionRepositoryInvalidateTest {
             val episodeService = unusedEpisodeService
             val getEpisodeTypeFiltersUseCase = GetEpisodeTypeFiltersUseCase { flowOf(EpisodeType.entries) }
             val trackingSettingsStore = BangumiTrackingSyncSettingsStore(createTestPreferencesDataStore())
-            if (autoSync) trackingSettingsStore.setAutoSyncTracking(true)
             val enqueuedSubjectIds = mutableListOf<Int>()
             val tokenRepository = TokenRepository(MemoryDataStore(TokenSave.Initial))
             val trackingMetadataRepository = BangumiTrackingMetadataRepository(

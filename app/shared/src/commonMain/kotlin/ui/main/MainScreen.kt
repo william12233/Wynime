@@ -289,6 +289,10 @@ private fun MainScreenNavigationLayout(
                             onClickLogin = onLogin,
                             onClickSettings = { navigator.navigateSettings() },
                             onFullSync = userCollectionsViewModel::fullSync,
+                            cloudSyncStatus = userCollectionsViewModel.cloudSyncStatus
+                                .collectAsStateWithLifecycle().value,
+                            onPullRefresh = userCollectionsViewModel::pullRefreshFromCloud,
+                            onRetryCloudSync = userCollectionsViewModel::retryCloudSync,
                             onCollectionUpdate = { subjectId, episode ->
                                 coroutineScope.launch {
                                     userCollectionsViewModel.toggleEpisodeCollection(

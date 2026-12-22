@@ -18,7 +18,6 @@ import androidx.compose.ui.test.performScrollTo
 import com.wynime.app.data.repository.subject.BangumiTrackingAccount
 import com.wynime.app.data.repository.subject.BangumiCollectionUpstreamStatus
 import com.wynime.app.data.repository.subject.BangumiTrackingSyncResult
-import com.wynime.app.data.repository.subject.BangumiTrackingSyncSettings
 import com.wynime.app.data.repository.subject.BangumiTrackingSyncSummary
 import com.wynime.app.data.repository.subject.BangumiSyncOperation
 import com.wynime.app.data.repository.subject.BangumiSyncPhase
@@ -61,7 +60,6 @@ class BangumiTrackingSyncScreenTest {
                 ProvideCompositionLocalsForPreview {
                     BangumiTrackingSyncContent(
                         connection = connection,
-                        settings = BangumiTrackingSyncSettings(),
                         isSyncing = isSyncing,
                         syncState = syncState,
                         isTesting = false,
@@ -75,7 +73,6 @@ class BangumiTrackingSyncScreenTest {
                         onNavigateToLogin = { callbacks.loginClicks++ },
                         onTestConnection = {},
                         onSyncNow = { callbacks.syncClicks++ },
-                        onSetShowResult = { callbacks.showResultValues += it },
                         modifier = Modifier.verticalScroll(rememberScrollState()),
                     )
                 }

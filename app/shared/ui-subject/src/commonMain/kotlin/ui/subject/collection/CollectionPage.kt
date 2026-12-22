@@ -94,6 +94,13 @@ import com.wynime.app.data.models.subject.SubjectCollectionCounts
 import com.wynime.app.data.models.subject.SubjectCollectionInfo
 import com.wynime.app.data.models.subject.toNavPlaceholder
 import com.wynime.app.data.repository.subject.CollectionsFilterQuery
+import com.wynime.app.data.repository.sync.CloudSyncPhase
+import com.wynime.app.data.repository.sync.CloudSyncStatus
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.testTag
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Instant
 import com.wynime.app.navigation.LocalNavigator
 import com.wynime.app.ui.adaptive.WynimeTopAppBar
 import com.wynime.app.ui.adaptive.WynimeTopAppBarDefaults
@@ -234,6 +241,9 @@ fun CollectionPage(
     onClickLogin: () -> Unit,
     onClickSettings: () -> Unit,
     onFullSync: () -> Unit = {},
+    cloudSyncStatus: CloudSyncStatus = CloudSyncStatus(),
+    onPullRefresh: () -> Unit = {},
+    onRetryCloudSync: () -> Unit = {},
     onCollectionUpdate: (subjectId: Int, episode: EpisodeListItem) -> Unit,
     modifier: Modifier = Modifier,
     actions: @Composable RowScope.() -> Unit = {},
@@ -276,6 +286,7 @@ fun CollectionPage(
                     )
                 }
             }
+            CloudSyncStatusChip(cloudSyncStatus, onRetryCloudSync)
             actions()
         },
         avatar = { recommendedSize ->
@@ -333,7 +344,7 @@ fun CollectionPage(
         },
         isRefreshing = { state.selectedPageRefreshing },
         isSyncing = isBangumiSyncing,
-        onRefresh = { state.refreshSelectedPage() },
+        onRefresh = { onPullRefresh(); state.refreshSelectedPage() },
         onFullSync = {
             hideBangumiSync = false
             onFullSync()
@@ -349,7 +360,7 @@ fun CollectionPage(
             val isPullToRefreshing = items.isLoadingFirstPageOrRefreshing
             PullToRefreshBox(
                 isPullToRefreshing,
-                onRefresh = { items.refresh() },
+                onRefresh = { onPullRefresh(); items.refresh() },
                 state = pullToRefreshState,
                 touchOnly = true,
                 indicator = {
@@ -398,6 +409,7 @@ fun CollectionPage(
         BangumiFullSyncStateDialog(
             state = fullSyncState,
             onDismissRequest = { hideBangumiSync = true },
+            onRetry = onFullSync,
         )
     }
 }
@@ -449,7 +461,11 @@ private fun CollectionPageLayout(
                         ) {
                             Icon(
                                 Icons.Rounded.Sync,
-                                contentDescription = stringResource(Lang.subject_collection_syncing),
+                                contentDescription = if (isSyncing) {
+                                    stringResource(Lang.subject_collection_syncing)
+                                } else {
+                                    "立即同步收藏"
+                                },
                             )
                         }
 
@@ -725,4 +741,40 @@ private fun GuestTips(
             }
         }
     }
+}
+
+
+/** 收藏頁全域四態指示：已同步（含上次時間）/同步中/待傳 N/失敗點按重試。 */
+@Composable
+private fun CloudSyncStatusChip(status: CloudSyncStatus, onRetry: () -> Unit) {
+    if (!status.signedIn) return
+    val text = when (status.phase) {
+        CloudSyncPhase.SYNCING -> "同步中"
+        CloudSyncPhase.FAILED -> "同步失敗，重試"
+        CloudSyncPhase.PENDING -> "待傳 ${status.pendingCount}"
+        CloudSyncPhase.SYNCED -> status.lastSuccessAtMillis?.let {
+            "已同步 " + formatCloudSyncTime(it)
+        } ?: "已同步"
+    }
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        color = if (status.phase == CloudSyncPhase.FAILED) {
+            MaterialTheme.colorScheme.error
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        modifier = Modifier
+            .testTag("collection-cloud-sync-status")
+            .clickable(enabled = status.phase == CloudSyncPhase.FAILED ||
+                status.phase == CloudSyncPhase.PENDING) { onRetry() }
+            .padding(horizontal = 4.dp),
+    )
+}
+
+private fun formatCloudSyncTime(epochMillis: Long): String {
+    val local = Instant.fromEpochMilliseconds(epochMillis)
+        .toLocalDateTime(TimeZone.currentSystemDefault())
+    return local.hour.toString().padStart(2, '0') + ":" +
+        local.minute.toString().padStart(2, '0')
 }

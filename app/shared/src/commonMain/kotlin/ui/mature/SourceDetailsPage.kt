@@ -47,6 +47,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wynime.app.domain.mature.MatureBrowseProvider
+import com.wynime.app.domain.mature.MatureDetailCache
 import com.wynime.app.domain.mature.MatureChannel
 import com.wynime.app.domain.mature.MatureEpisode
 import com.wynime.app.domain.mature.MatureLibraryRepository
@@ -66,6 +67,7 @@ import com.wynime.app.ui.lang.Lang
 import com.wynime.app.ui.lang.mature_detail_favorite
 import com.wynime.app.ui.lang.mature_detail_favorited
 import com.wynime.app.ui.lang.mature_detail_load_failed
+import com.wynime.app.ui.lang.media_source_results_click_retry
 import com.wynime.app.ui.lang.mature_detail_no_episodes
 import com.wynime.app.ui.lang.subject_details_episodes
 import com.wynime.app.ui.lang.subject_details_summary
@@ -112,20 +114,37 @@ class MatureDetailViewModel(
     private val _isFavorite = MutableStateFlow(false)
     val isFavorite: StateFlow<Boolean> = _isFavorite.asStateFlow()
 
-    private val _uiState = MutableStateFlow(MatureDetailUiState())
+    private val _uiState = MutableStateFlow(
+        MatureDetailCache.get(card.ref)?.let { cached ->
+            MatureDetailUiState(isLoading = false, detail = cached)
+        } ?: MatureDetailUiState(),
+    )
     val uiState: StateFlow<MatureDetailUiState> = _uiState.asStateFlow()
 
     init {
         launchInBackground {
             _isFavorite.value = libraryRepository.isFavorite(card.ref)
         }
+        load()
+    }
+
+    fun retry() {
+        _uiState.value = _uiState.value.copy(
+            isLoading = _uiState.value.detail == null,
+            loadFailed = false,
+        )
+        load()
+    }
+
+    private fun load() {
         launchInBackground {
             val detail = runCatching { browseProvider.subjectDetail(card.ref) }.getOrNull()
-            _uiState.value = MatureDetailUiState(
-                isLoading = false,
-                detail = detail,
-                loadFailed = detail == null,
-            )
+            _uiState.value = if (detail != null) {
+                MatureDetailUiState(isLoading = false, detail = detail, loadFailed = false)
+            } else {
+                // Keep showing cached detail; only fail when nothing to show.
+                _uiState.value.copy(isLoading = false, loadFailed = _uiState.value.detail == null)
+            }
         }
     }
 
@@ -298,11 +317,16 @@ fun SourceDetailsPage(
                     Modifier.fillMaxWidth().padding(vertical = 32.dp),
                     contentAlignment = Alignment.Center,
                 ) { CircularProgressIndicator() }
-                state.loadFailed -> Text(
-                    stringResource(Lang.mature_detail_load_failed),
-                    modifier = Modifier.padding(16.dp).testTag("mature_detail_load_failed"),
-                    color = MaterialTheme.colorScheme.error,
-                )
+                state.loadFailed -> Column(Modifier.padding(16.dp)) {
+                    Text(
+                        stringResource(Lang.mature_detail_load_failed),
+                        modifier = Modifier.testTag("mature_detail_load_failed"),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    Button(onClick = { viewModel.retry() }) {
+                        Text(stringResource(Lang.media_source_results_click_retry))
+                    }
+                }
                 else -> {
                     if (channels.size > 1) {
                         FlowRow(

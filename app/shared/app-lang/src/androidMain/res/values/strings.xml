@@ -470,6 +470,9 @@
     <string name="mature_detail_no_episodes">No episodes available from this source yet</string>
     <string name="mature_remove_favorite">Remove from favorites</string>
     <string name="mature_detail_load_failed">Failed to load details</string>
+    <string name="mature_search_load_failed">Search failed. Check the source or network and retry.</string>
+    <string name="mature_home_load_failed">Failed to load home sections</string>
+    <string name="mature_episodes_load_failed">Failed to load the episode list</string>
     <string name="mature_home_no_sections_title">No home sections yet</string>
     <string name="mature_home_no_sections_description">Use search to find something to watch.</string>
     <string name="mature_player_resolve_failed">Failed to resolve playback URL</string>

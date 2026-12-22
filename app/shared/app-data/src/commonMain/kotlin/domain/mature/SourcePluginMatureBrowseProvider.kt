@@ -8,6 +8,8 @@ import com.wynime.source.plugin.api.SourceCoverTransform
 import com.wynime.source.plugin.api.SourceResolveRequest
 import com.wynime.source.plugin.api.SourceSearchRequest
 import com.wynime.source.plugin.api.SourceSubject
+import com.wynime.utils.logging.logger
+import com.wynime.utils.logging.warn
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
@@ -21,11 +23,14 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 class SourcePluginMatureBrowseProvider(
     private val registry: SourcePluginRegistry,
 ) : MatureBrowseProvider {
+    private val logger = logger<SourcePluginMatureBrowseProvider>()
+
     override suspend fun hasSource(): Boolean =
         registry.loadedPluginIds(mature = true).isNotEmpty()
 
     override suspend fun homeSections(): List<MatureHomeSection> {
         val sections = mutableListOf<MatureHomeSection>()
+        var firstFailure: Throwable? = null
         for (pluginId in registry.loadedPluginIds(mature = true)) {
             val plugin = registry.plugin(pluginId) ?: continue
             val home = try {
@@ -33,6 +38,8 @@ class SourcePluginMatureBrowseProvider(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
+                logger.warn(e) { "Mature home sections failed for plugin $pluginId" }
+                if (firstFailure == null) firstFailure = e
                 null
             } ?: continue
             home.sections.mapTo(sections) { section ->
@@ -45,6 +52,8 @@ class SourcePluginMatureBrowseProvider(
                 )
             }
         }
+        // Surface total failure instead of an empty home page.
+        if (sections.isEmpty()) firstFailure?.let { throw it }
         return sections
     }
 
@@ -72,6 +81,7 @@ class SourcePluginMatureBrowseProvider(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
+                logger.warn(e) { "Mature categories failed for plugin $pluginId" }
                 emptyList()
             }
             list.mapTo(categories) { category ->
@@ -90,6 +100,7 @@ class SourcePluginMatureBrowseProvider(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
+            logger.warn(e) { "Mature category subjects failed for plugin $pluginId" }
             null
         } ?: return emptyList()
         return page.items.map { it.toCard(pluginId) }
@@ -97,6 +108,7 @@ class SourcePluginMatureBrowseProvider(
 
     override suspend fun search(keyword: String): List<MatureSubjectCard> {
         val results = mutableListOf<MatureSubjectCard>()
+        var firstFailure: Throwable? = null
         for (pluginId in registry.loadedPluginIds(mature = true)) {
             val plugin = registry.plugin(pluginId) ?: continue
             val subjects = try {
@@ -104,24 +116,35 @@ class SourcePluginMatureBrowseProvider(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
+                logger.warn(e) { "Mature search failed for plugin $pluginId" }
+                if (firstFailure == null) firstFailure = e
                 emptyList()
             }
             subjects.mapTo(results) { subject -> subject.toCard(pluginId) }
         }
+        // Distinguish "source failed" from "no results" for the UI.
+        if (results.isEmpty()) firstFailure?.let { throw it }
         return results
     }
 
     override suspend fun subjectDetail(ref: MatureSubjectRef): MatureSubjectDetail? {
-        if (ref.pluginId !in registry.loadedPluginIds(mature = true)) return null
-        val plugin = registry.plugin(ref.pluginId) ?: return null
+        if (ref.pluginId !in registry.loadedPluginIds(mature = true)) {
+            logger.warn { "Mature detail: plugin ${ref.pluginId} is not loaded" }
+            return null
+        }
+        val plugin = registry.plugin(ref.pluginId) ?: run {
+            logger.warn { "Mature detail: plugin ${ref.pluginId} instance missing" }
+            return null
+        }
         val details = try {
             plugin.getSubject(ref.subjectId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
+            logger.warn(e) { "Mature detail failed for ${ref.pluginId}/${ref.subjectId}" }
             return null
         }
-        return MatureSubjectDetail(
+        val detail = MatureSubjectDetail(
             description = details.description,
             tags = details.tags,
             card = details.subject.toCard(ref.pluginId),
@@ -135,6 +158,8 @@ class SourcePluginMatureBrowseProvider(
                 )
             },
         )
+        MatureDetailCache.put(detail)
+        return detail
     }
 
     override suspend fun resolve(
@@ -156,6 +181,7 @@ class SourcePluginMatureBrowseProvider(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
+            logger.warn(e) { "Mature resolve failed for ${ref.pluginId}/${ref.subjectId} ep=$episodeId" }
             return null
         }
         return MatureResolvedMedia(

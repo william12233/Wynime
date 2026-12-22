@@ -66,7 +66,9 @@ import com.wynime.app.ui.lang.mature_favorites_empty
 import com.wynime.app.ui.lang.mature_favorites_empty_description
 import com.wynime.app.ui.lang.mature_home_continue_watching
 import com.wynime.app.ui.lang.mature_home_no_sections_description
+import com.wynime.app.ui.lang.mature_home_load_failed
 import com.wynime.app.ui.lang.mature_home_no_sections_title
+import com.wynime.app.ui.lang.media_source_results_click_retry
 import com.wynime.app.ui.lang.mature_open_plugin_store
 import com.wynime.app.ui.lang.settings
 import com.wynime.app.ui.main.MainNavigationFrame
@@ -176,6 +178,7 @@ fun MatureMainContent(
                             MatureHomePage(
                                 open = { sectionId = it },
                                 state = state,
+                                onRetry = refresh,
                                 onClickSubject = onClickSubject,
                                 onOpenPluginStore = { onNavigateToSettings(SettingsTab.MEDIA_SOURCE) },
                             )
@@ -223,6 +226,7 @@ private fun MatureTopBar(
 private fun MatureHomePage(
     open: (String) -> Unit,
     state: MatureMainUiState,
+    onRetry: () -> Unit,
     onClickSubject: (MatureSubjectCard) -> Unit,
     onOpenPluginStore: () -> Unit,
 ) {
@@ -239,6 +243,15 @@ private fun MatureHomePage(
             actionText = stringResource(Lang.mature_open_plugin_store),
             onAction = onOpenPluginStore,
             modifier = Modifier.testTag("mature_home_empty"),
+        )
+        return
+    }
+    if (state.loadFailed && state.homeSections.isEmpty() && state.continueWatching.isEmpty()) {
+        MatureEmptyState(
+            title = stringResource(Lang.mature_home_load_failed),
+            actionText = stringResource(Lang.media_source_results_click_retry),
+            onAction = onRetry,
+            modifier = Modifier.testTag("mature_home_load_failed"),
         )
         return
     }

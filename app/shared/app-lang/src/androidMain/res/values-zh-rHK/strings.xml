@@ -482,6 +482,9 @@
     <string name="mature_detail_no_episodes">此來源尚未提供集數</string>
     <string name="mature_remove_favorite">取消收藏</string>
     <string name="mature_detail_load_failed">詳情載入失敗</string>
+    <string name="mature_search_load_failed">搜尋失敗，請檢查來源或網絡後重試</string>
+    <string name="mature_home_load_failed">首頁分區載入失敗</string>
+    <string name="mature_episodes_load_failed">選集載入失敗</string>
     <string name="mature_home_no_sections_title">首頁分區尚待來源提供</string>
     <string name="mature_home_no_sections_description">可以先用搜尋找劇來看。</string>
     <string name="mature_player_resolve_failed">播放網址解析失敗</string>

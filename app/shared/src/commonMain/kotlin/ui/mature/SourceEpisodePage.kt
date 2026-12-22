@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -28,9 +29,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.Lifecycle
@@ -38,6 +39,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wynime.app.data.models.preference.VideoScaffoldConfig
 import com.wynime.app.domain.mature.MatureBrowseProvider
+import com.wynime.app.domain.mature.MatureDetailCache
 import com.wynime.app.domain.mature.MatureEpisode
 import com.wynime.app.domain.mature.MatureHistoryEntry
 import com.wynime.app.domain.mature.MatureLibraryRepository
@@ -69,6 +71,7 @@ import com.wynime.app.ui.foundation.layout.setSystemBarVisible
 import com.wynime.app.ui.foundation.navigation.BackHandler
 import com.wynime.app.ui.lang.Lang
 import com.wynime.app.ui.lang.downloads_episode_picker_back
+import com.wynime.app.ui.lang.mature_episodes_load_failed
 import com.wynime.app.ui.lang.media_source_results_click_retry
 import com.wynime.app.ui.lang.subject_episode_close
 import com.wynime.app.ui.lang.video_player_select_episode
@@ -91,6 +94,8 @@ import com.wynime.app.videoplayer.ui.progress.PlayerControllerDefaults
 import com.wynime.app.videoplayer.ui.progress.rememberMediaProgressSliderState
 import com.wynime.app.videoplayer.ui.rememberPlayerFullscreenState
 import com.wynime.app.videoplayer.ui.rememberVideoControllerState
+import com.wynime.utils.logging.logger
+import com.wynime.utils.logging.warn
 import com.wynime.utils.platform.isAndroid
 import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
@@ -150,13 +155,21 @@ class MaturePlayerViewModel(
     val config = KoinPlatform.getKoin().get<GetVideoScaffoldConfigUseCase>()()
         .stateInBackground(VideoScaffoldConfig.Default)
     private val ref = MatureSubjectRef(route.pluginId, route.subjectId)
-    var card by mutableStateOf(MatureSubjectCard(ref, route.title, route.coverUrl))
+    val channel = route.channelId
+
+    // Detail already loaded by the details page: show its episodes (and
+    // cover transform) immediately instead of depending on a second fetch.
+    private val cachedDetail = MatureDetailCache.get(ref)
+    var card by mutableStateOf(cachedDetail?.card ?: MatureSubjectCard(ref, route.title, route.coverUrl))
         private set
     var current by mutableStateOf(MatureEpisode(route.episodeId, route.episodeTitle))
         private set
-    var episodes by mutableStateOf(listOf(current))
+    var episodes by mutableStateOf(
+        cachedDetail?.let { episodesForChannel(it, channel, current.id) }?.takeIf { it.isNotEmpty() } ?: listOf(current),
+    )
         private set
-    val channel = route.channelId
+    var episodesLoadFailed by mutableStateOf(false)
+        private set
     val next get() = episodes.indexOfFirst { it.id == current.id }.takeIf { it >= 0 }
         ?.let { episodes.getOrNull(it + 1) }
     val item get() = SourceDownload(card, channel, current.id, current.name)
@@ -182,16 +195,7 @@ class MaturePlayerViewModel(
 
     init {
         play(current)
-        launchInBackground {
-            if (downloadOnly) {
-                val local = downloads.completedEpisodes(item)
-                if (local.isNotEmpty()) episodes = local
-            } else {
-                val detail = browseProvider.subjectDetail(ref) ?: return@launchInBackground
-                card = detail.card
-                episodes = detail.channels.firstOrNull { it.id == channel }?.episodes ?: episodes
-            }
-        }
+        loadEpisodes()
         launchInBackground {
             player.events.collect { event ->
                 if (event is PlaybackEvent.MediaEnded && foreground && !leaving &&
@@ -205,6 +209,31 @@ class MaturePlayerViewModel(
             while (true) {
                 delay(5000)
                 save()
+            }
+        }
+    }
+
+    /** (Re)load the episode list. Failure keeps any cached episodes and
+     *  surfaces a retry state instead of silently staying single-episode. */
+    fun loadEpisodes() {
+        launchInBackground {
+            if (downloadOnly) {
+                val local = downloads.completedEpisodes(item)
+                if (local.isNotEmpty()) episodes = local
+                episodesLoadFailed = local.isEmpty()
+            } else {
+                val detail = browseProvider.subjectDetail(ref)
+                if (detail == null) {
+                    // Keep cached episodes if we have them; only surface
+                    // failure when there is nothing but the current episode.
+                    episodesLoadFailed = episodes.size <= 1
+                } else {
+                    card = detail.card
+                    episodes = episodesForChannel(detail, channel, current.id)
+                        .takeIf { it.isNotEmpty() } ?: episodes
+                    episodesLoadFailed = episodes.size <= 1 &&
+                        detail.channels.none { ch -> ch.episodes.any { it.id == current.id } }
+                }
             }
         }
     }
@@ -336,7 +365,8 @@ internal fun SourceEpisodePage(
     val window = LocalPlatformWindow.current
     val android = LocalPlatform.current.isAndroid()
     val components = remember(context) { context.getComponentAccessors() }
-    var expanded by rememberSaveable { mutableStateOf(false) }
+    // Not rememberSaveable: restoring fullscreen on entry hides the episode list.
+    var expanded by remember { mutableStateOf(false) }
     var sidebar by remember { mutableStateOf(false) }
     val fullscreen = rememberPlayerFullscreenState(
         isFullscreen = { expanded },
@@ -378,8 +408,8 @@ internal fun SourceEpisodePage(
     val width = properties?.videoWidth ?: 0
     val height = properties?.videoHeight ?: 0
     val portrait = width > 0 && height > width
-    val episodeRows: @Composable (() -> Unit) -> Unit = { onSelected ->
-        LazyColumn {
+    val episodeRows: @Composable (Modifier, () -> Unit) -> Unit = { rowsModifier, onSelected ->
+        LazyColumn(rowsModifier) {
             itemsIndexed(vm.episodes, key = { _, ep -> ep.id }) { index, ep ->
                 MatureEpisodeRow(
                     episode = ep,
@@ -456,7 +486,7 @@ internal fun SourceEpisodePage(
                                     }
                                 },
                             ) {
-                                episodeRows(close)
+                                episodeRows(Modifier.fillMaxSize(), close)
                             }
                         },
                     )
@@ -477,7 +507,24 @@ internal fun SourceEpisodePage(
                 if (load is VideoLoadingState.Failed) {
                     Button(onClick = { vm.play(vm.current) }) { Text(stringResource(Lang.media_source_results_click_retry)) }
                 }
-                episodeRows {}
+                if (vm.episodesLoadFailed && vm.episodes.size <= 1) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            stringResource(Lang.mature_episodes_load_failed),
+                            modifier = Modifier.weight(1f),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        Button(onClick = { vm.loadEpisodes() }) {
+                            Text(stringResource(Lang.media_source_results_click_retry))
+                        }
+                    }
+                }
+                // weight(1f): without it the LazyColumn viewport is taller
+                // than the remaining space and tail episodes are unreachable.
+                episodeRows(Modifier.weight(1f).fillMaxWidth()) {}
             }
         }
     }
@@ -512,4 +559,35 @@ internal fun MatureEpisodeRow(
         enabled = enabled,
         checkedForDownload = checkedForDownload,
     )
+}
+
+private val maturePlayerLogger = logger<MaturePlayerViewModel>()
+
+/**
+ * Episodes for [channelId], falling back to the channel containing
+ * [currentEpisodeId], then the first channel. Never silently single-episode
+ * when the detail actually has episodes.
+ */
+private fun episodesForChannel(
+    detail: com.wynime.app.domain.mature.MatureSubjectDetail,
+    channelId: String,
+    currentEpisodeId: String,
+): List<MatureEpisode> {
+    val exact = detail.channels.firstOrNull { it.id == channelId }
+    if (exact != null && exact.episodes.isNotEmpty()) return exact.episodes
+    val containing = detail.channels.firstOrNull { ch -> ch.episodes.any { it.id == currentEpisodeId } }
+    if (containing != null) {
+        maturePlayerLogger.warn {
+            "Mature episodes: channel $channelId missing/empty, using channel ${containing.id}"
+        }
+        return containing.episodes
+    }
+    val first = detail.channels.firstOrNull { it.episodes.isNotEmpty() }
+    if (first != null) {
+        maturePlayerLogger.warn {
+            "Mature episodes: channel $channelId and episode $currentEpisodeId not found, using first channel ${first.id}"
+        }
+        return first.episodes
+    }
+    return emptyList()
 }

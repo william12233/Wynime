@@ -23,6 +23,7 @@ data class MatureMainUiState(
     val homeSections: List<MatureHomeSection> = emptyList(),
     val favorites: List<MatureSubjectCard> = emptyList(),
     val continueWatching: List<MatureSubjectCard> = emptyList(),
+    val loadFailed: Boolean = false,
 )
 
 class MatureMainViewModel(
@@ -33,6 +34,7 @@ class MatureMainViewModel(
         val isLoading: Boolean = true,
         val hasSource: Boolean = false,
         val homeSections: List<MatureHomeSection> = emptyList(),
+        val loadFailed: Boolean = false,
     )
 
     private val browseData = MutableStateFlow(BrowseData())
@@ -48,6 +50,7 @@ class MatureMainViewModel(
             homeSections = browse.homeSections,
             favorites = favorites.map { fav -> history.firstOrNull { it.ref == fav.ref }?.toCard() ?: fav.toCard() },
             continueWatching = history.map { it.toCard() },
+            loadFailed = browse.loadFailed,
         )
     }.stateInBackground(MatureMainUiState())
 
@@ -69,11 +72,17 @@ class MatureMainViewModel(
 
     fun refresh() {
         loading?.cancel()
-        browseData.update { it.copy(isLoading = true) }
+        browseData.update { it.copy(isLoading = true, loadFailed = false) }
         loading = launchInBackground {
-            val hasSource = browseProvider.hasSource()
-            val sections = if (hasSource) browseProvider.homeSections() else emptyList()
-            browseData.value = BrowseData(isLoading = false, hasSource = hasSource, homeSections = sections)
+            try {
+                val hasSource = browseProvider.hasSource()
+                val sections = if (hasSource) browseProvider.homeSections() else emptyList()
+                browseData.value = BrowseData(isLoading = false, hasSource = hasSource, homeSections = sections)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                browseData.update { it.copy(isLoading = false, loadFailed = true) }
+            }
         }
     }
 

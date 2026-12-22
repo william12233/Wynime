@@ -45,6 +45,8 @@ import com.wynime.app.ui.lang.exploration_search
 import com.wynime.app.ui.lang.mature_empty_no_source_description
 import com.wynime.app.ui.lang.mature_empty_no_source_title
 import com.wynime.app.ui.lang.mature_search_empty
+import com.wynime.app.ui.lang.mature_search_load_failed
+import com.wynime.app.ui.lang.media_source_results_click_retry
 import com.wynime.app.ui.lang.mature_search_history
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -60,6 +62,7 @@ data class MatureSearchUiState(
     val isSearching: Boolean = false,
     val hasSearched: Boolean = false,
     val hasSource: Boolean = false,
+    val loadFailed: Boolean = false,
     val results: List<MatureSubjectCard> = emptyList(),
 )
 
@@ -94,15 +97,19 @@ class MatureSearchViewModel(
     fun submit(keyword: String = _uiState.value.keyword) {
         val trimmed = keyword.trim()
         if (trimmed.isEmpty()) return
-        _uiState.value = _uiState.value.copy(keyword = trimmed, isSearching = true)
+        _uiState.value = _uiState.value.copy(keyword = trimmed, isSearching = true, loadFailed = false)
         search?.cancel()
         search = launchInBackground {
             libraryRepository.addSearchHistory(trimmed)
-            val results = runCatching { browseProvider.search(trimmed) }.getOrDefault(emptyList())
+            var loadFailed = false
+            val results = runCatching { browseProvider.search(trimmed) }
+                .onFailure { loadFailed = true }
+                .getOrDefault(emptyList())
             currentCoroutineContext().ensureActive()
             _uiState.value = _uiState.value.copy(
                 isSearching = false,
                 hasSearched = true,
+                loadFailed = loadFailed,
                 results = results,
             )
         }
@@ -197,6 +204,15 @@ fun SourceSearchPage(
                         title = stringResource(Lang.mature_empty_no_source_title),
                         description = stringResource(Lang.mature_empty_no_source_description),
                         modifier = Modifier.testTag("mature_search_no_source"),
+                    )
+                }
+
+                state.hasSearched && state.loadFailed -> {
+                    MatureEmptyState(
+                        title = stringResource(Lang.mature_search_load_failed),
+                        actionText = stringResource(Lang.media_source_results_click_retry),
+                        onAction = { viewModel.submit() },
+                        modifier = Modifier.testTag("mature_search_load_failed"),
                     )
                 }
 

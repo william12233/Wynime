@@ -106,7 +106,7 @@ class KtorStreamProber private constructor(
     }
 
     private suspend fun probeUnknown(stream: VerifiedStream): ProbeOutcome {
-        val fetched = fetch(stream.uri, stream.headers, SEGMENT_READ_LIMIT, rangeEnd = SEGMENT_READ_LIMIT - 1)
+        val fetched = fetch(stream.uri, stream.headers, SEGMENT_READ_LIMIT, rangeEnd = SEGMENT_READ_LIMIT - 1L)
             ?: return ProbeOutcome.Unknown(PlayabilityFailureReason.Timeout)
         classifyHttpStatus(fetched.status)?.let { return it.withHost(stream.uri, fetched) }
         val text = fetched.bytes.decodeToString(0, minOf(fetched.bytes.size, 64)).trimStart()
@@ -120,7 +120,7 @@ class KtorStreamProber private constructor(
     }
 
     private suspend fun probeMp4(stream: VerifiedStream): ProbeOutcome {
-        val fetched = fetch(stream.uri, stream.headers, SEGMENT_READ_LIMIT, rangeEnd = SEGMENT_READ_LIMIT - 1)
+        val fetched = fetch(stream.uri, stream.headers, SEGMENT_READ_LIMIT, rangeEnd = SEGMENT_READ_LIMIT - 1L)
             ?: return ProbeOutcome.Unknown(PlayabilityFailureReason.Timeout)
         classifyHttpStatus(fetched.status)?.let { return it.withHost(stream.uri, fetched) }
         return when {
@@ -197,7 +197,7 @@ class KtorStreamProber private constructor(
 
         extractMapUri(rawContent)?.let { mapUri ->
             val absolute = UrlHelpers.computeAbsoluteUrlOrNull(playlistUrl, mapUri) ?: mapUri
-            val init = fetch(absolute, stream.headers, SEGMENT_READ_LIMIT, rangeEnd = SEGMENT_READ_LIMIT - 1)
+            val init = fetch(absolute, stream.headers, SEGMENT_READ_LIMIT, rangeEnd = SEGMENT_READ_LIMIT - 1L)
                 ?: return ProbeOutcome.Unknown(PlayabilityFailureReason.Timeout)
             classifyHttpStatus(init.status)?.let { return it.withHost(absolute, init) }
             if (!isFmp4(init.bytes) && !isTsSegment(init.bytes)) {

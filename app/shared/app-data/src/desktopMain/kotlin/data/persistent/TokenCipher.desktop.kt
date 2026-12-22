@@ -26,7 +26,7 @@ private class DpapiTokenCipher(
     override fun encrypt(plaintext: ByteArray): ByteArray {
         checkAvailable()
         return try {
-            Crypt32Util.cryptProtectData(plaintext, entropy, CRYPTPROTECT_UI_FORBIDDEN, DESCRIPTION)
+            Crypt32Util.cryptProtectData(plaintext, entropy, CRYPTPROTECT_UI_FORBIDDEN, DESCRIPTION, null)
         } catch (e: Exception) {
             throw TokenCipherException("Failed to encrypt token store", e)
         }
@@ -35,7 +35,7 @@ private class DpapiTokenCipher(
     override fun decrypt(ciphertext: ByteArray): ByteArray {
         checkAvailable()
         return try {
-            Crypt32Util.cryptUnprotectData(ciphertext, entropy, CRYPTPROTECT_UI_FORBIDDEN)
+            Crypt32Util.cryptUnprotectData(ciphertext, entropy, CRYPTPROTECT_UI_FORBIDDEN, null)
         } catch (e: Exception) {
             throw TokenCipherException("Failed to decrypt token store", e)
         }

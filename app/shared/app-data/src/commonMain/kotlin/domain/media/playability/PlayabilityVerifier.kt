@@ -121,22 +121,22 @@ class PlayabilityVerifier(
 
     /** Episode changed: cancel pending verification and forget checking states. */
     fun newGeneration() {
-        val pending: List<Deferred<PlayabilityState>>
-        synchronized(lock) {
+        val pending = synchronized(lock) {
             generation++
-            pending = jobs.values.toList()
+            val active = jobs.values.toList()
             jobs.clear()
             _states.value = _states.value.filterValues { it is PlayabilityState.Verified }
+            active
         }
         pending.forEach { it.cancel() }
     }
 
     fun cancelAll() {
-        val pending: List<Deferred<PlayabilityState>>
-        synchronized(lock) {
+        val pending = synchronized(lock) {
             generation++
-            pending = jobs.values.toList()
+            val active = jobs.values.toList()
             jobs.clear()
+            active
         }
         pending.forEach { it.cancel() }
     }

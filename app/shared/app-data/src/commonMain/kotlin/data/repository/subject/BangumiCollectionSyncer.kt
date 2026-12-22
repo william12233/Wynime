@@ -204,7 +204,7 @@ class BangumiCollectionSyncer(
         foreground.value = active
     }
 
-    suspend fun flushPending() = syncOnRequest(pendingOnly = true)
+    override suspend fun flushPending() = syncOnRequest(pendingOnly = true)
 
     override suspend fun enqueueSubject(change: BangumiSubjectCollectionChange) {
         require(change.subjectId > 0) { "subjectId must be positive" }

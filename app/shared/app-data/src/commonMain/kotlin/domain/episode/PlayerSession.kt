@@ -153,7 +153,7 @@ class PlayerSession(
                     "elapsed_ms=${hlsPrepareStarted.elapsedNow().inWholeMilliseconds}"
             }
 
-            logger.info { "Set media data to player: host=${preparedData.uri.substringAfter("://", "").substringBefore('/').substringBefore('?').ifBlank { "local" }}" }
+            logger.info { "Set media data to player: source=${if (preparedData is UriMediaData) "uri" else "local"}" }
 
             val playerSetStarted = TimeSource.Monotonic.markNow()
             ensureActive()

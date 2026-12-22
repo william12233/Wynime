@@ -119,7 +119,7 @@ class PlaybackHistorySyncer(
         progressCheckpoint.value?.invoke()
     }
 
-    suspend fun flushPending() = syncOnceCatching(pendingOnly = true)
+    override suspend fun flushPending() = syncOnceCatching(pendingOnly = true)
 
     suspend fun syncOnce() {
         _syncStatus.value = _syncStatus.value.copy(phase = CloudSyncPhase.SYNCING)
@@ -138,7 +138,7 @@ class PlaybackHistorySyncer(
 
     private suspend fun syncOnce(pendingOnly: Boolean): Boolean {
         val generation = appliedBatches.value
-        syncMutex.withLock {
+        return syncMutex.withLock {
             val state = sessionStateProvider.stateFlow.first()
             if (tokenRepository.accountSave.first() == null &&
                 (state !is SessionState.Valid || !state.bangumiConnected)) return@withLock false

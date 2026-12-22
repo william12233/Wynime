@@ -26,7 +26,6 @@ import com.wynime.datasources.api.PackedDate
 import com.wynime.datasources.api.topic.UnifiedCollectionType
 import com.wynime.datasources.bangumi.models.BangumiSubject
 import com.wynime.datasources.bangumi.models.BangumiV0SubjectRelation
-import com.wynime.utils.logging.logger
 import com.wynime.utils.logging.warn
 import kotlin.coroutines.CoroutineContext
 
@@ -35,7 +34,6 @@ class SubjectRelationGraphRepository(
     private val subjectCollectionDao: SubjectCollectionDao,
     defaultDispatcher: CoroutineContext = Dispatchers.Default,
 ) : Repository(defaultDispatcher) {
-    private val logger = logger<SubjectRelationGraphRepository>()
 
     fun subjectRelationGraphFlow(subjectId: Int): Flow<SubjectRelationGraph> = flow {
         val graph = try {

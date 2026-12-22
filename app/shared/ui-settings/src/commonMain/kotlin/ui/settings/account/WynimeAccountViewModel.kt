@@ -22,8 +22,23 @@ import com.wynime.app.domain.session.auth.OAuthCallbackRegistry
 import com.wynime.app.ui.foundation.AbstractViewModel
 import com.wynime.app.domain.session.AccountDeviceInfo
 import com.wynime.utils.platform.Uuid
+import com.wynime.app.ui.lang.Lang
+import com.wynime.app.ui.lang.settings_wynime_account_google_not_configured
+import com.wynime.app.ui.lang.settings_wynime_account_vm_authorization_denied
+import com.wynime.app.ui.lang.settings_wynime_account_vm_cloud_sync_incomplete
+import com.wynime.app.ui.lang.settings_wynime_account_vm_collections_synced
+import com.wynime.app.ui.lang.settings_wynime_account_vm_link_incomplete
+import com.wynime.app.ui.lang.settings_wynime_account_vm_login_first
+import com.wynime.app.ui.lang.settings_wynime_account_vm_sync_pending
+import com.wynime.app.ui.lang.settings_wynime_account_vm_sync_unfinished
+import com.wynime.app.ui.lang.settings_wynime_account_vm_unlink_incomplete
+import com.wynime.app.ui.lang.settings_wynime_account_vm_web_authorized
+import com.wynime.app.ui.lang.settings_wynime_account_vm_web_login_not_detected
+import com.wynime.app.ui.lang.settings_wynime_account_vm_web_revoked
+import com.wynime.app.ui.lang.settings_wynime_account_vm_web_revoked_paused
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
+import org.jetbrains.compose.resources.getString
 
 class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
     private val accountManager: AccountSessionManager by inject()
@@ -67,9 +82,8 @@ class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
                 listOf("https://bgm.tv/", "https://bgm.tv/login"),
             ).filter { it.name.startsWith("chii_") && it.value.isNotBlank() }
                 .distinctBy { it.name }
-            check(cookies.isNotEmpty()) {
-                "尚未偵測到 Bangumi 登入狀態，請先在網頁完成登入再按完成授權。"
-            }
+            val webLoginNotDetected = getString(Lang.settings_wynime_account_vm_web_login_not_detected)
+            check(cookies.isNotEmpty()) { webLoginNotDetected }
             val status = accountManager.uploadBangumiWebSession(
                 cookies = cookies.map { BangumiWebSessionCookieInput(it.name, it.value) },
                 userAgent = browser.userAgent,
@@ -78,7 +92,7 @@ class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
             _webSessionStatus.value = status
             cancelBangumiWebLogin()
             refreshWebSessionAndJobs()
-            _syncMessage.value = "Bangumi 網頁授權完成，取消收藏將自動在 Bangumi 真刪。"
+            _syncMessage.value = getString(Lang.settings_wynime_account_vm_web_authorized)
         }
     }
 
@@ -87,9 +101,9 @@ class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
             val paused = accountManager.revokeBangumiWebSession()
             refreshWebSessionAndJobs()
             _syncMessage.value = if (paused != null && paused > 0) {
-                "已撤銷並銷毀網頁授權，$paused 筆待刪已暫停。"
+                getString(Lang.settings_wynime_account_vm_web_revoked_paused, paused)
             } else {
-                "已撤銷並銷毀網頁授權。"
+                getString(Lang.settings_wynime_account_vm_web_revoked)
             }
         }
     }
@@ -114,10 +128,10 @@ class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
         runBusy(retry = { syncCollections() }) {
             val result = collectionSync.syncNow(reconcile = true)
             _syncMessage.value = when {
-                !result.cloudSynced -> "雲端同步未完成，請檢查網路後重試。"
-                result.completed -> "Wynime 與 Bangumi 收藏已同步。"
-                result.pendingCount > 0 -> "已寫入 Wynime，仍有 ${result.pendingCount} 筆等待同步至 Bangumi。"
-                else -> "已寫入 Wynime，Bangumi 同步尚未完成，請重試或檢查授權。"
+                !result.cloudSynced -> getString(Lang.settings_wynime_account_vm_cloud_sync_incomplete)
+                result.completed -> getString(Lang.settings_wynime_account_vm_collections_synced)
+                result.pendingCount > 0 -> getString(Lang.settings_wynime_account_vm_sync_pending, result.pendingCount)
+                else -> getString(Lang.settings_wynime_account_vm_sync_unfinished)
             }
         }
     }
@@ -157,7 +171,7 @@ class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
         if (!googleConfigured) {
             _accountError.value = AccountError(
                 AccountErrorKind.ServerNotConfigured,
-                "Google 登入尚未設定完成。",
+                getString(Lang.settings_wynime_account_google_not_configured),
             )
             retryAction = null
             return
@@ -185,7 +199,7 @@ class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
             val url = accountManager.startBangumiLink(state, pkce.codeChallenge)
                 ?: throw AccountFlowException(
                     AccountErrorKind.Denied,
-                    "請先登入 Wynime 帳號。",
+                    getString(Lang.settings_wynime_account_vm_login_first),
                 )
             onOpenUrl(url)
             val linked = awaitAuthorization {
@@ -196,13 +210,15 @@ class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
                     wakeup = { bangumiCallbackWakeup(state) },
                 )
             }
-            check(linked == true) { "綁定未完成，請重新登入。" }
+            val linkIncomplete = getString(Lang.settings_wynime_account_vm_link_incomplete)
+            check(linked == true) { linkIncomplete }
         }
     }
 
     suspend fun unlinkBangumi() {
         runBusy(retry = { unlinkBangumi() }) {
-            check(accountManager.unlinkBangumi() == false) { "解除綁定未完成，請重試。" }
+            val unlinkIncomplete = getString(Lang.settings_wynime_account_vm_unlink_incomplete)
+            check(accountManager.unlinkBangumi() == false) { unlinkIncomplete }
         }
     }
 
@@ -273,7 +289,7 @@ class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
         callback.error?.let {
             throw AccountFlowException(
                 AccountErrorKind.Denied,
-                "授權被拒絕或已取消，請重新嘗試並完成授權。",
+                getString(Lang.settings_wynime_account_vm_authorization_denied),
             )
         }
         callback.ticket?.let { code ->
@@ -288,7 +304,7 @@ class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
         callback.error?.let {
             throw AccountFlowException(
                 AccountErrorKind.Denied,
-                "授權被拒絕或已取消，請重新嘗試並完成授權。",
+                getString(Lang.settings_wynime_account_vm_authorization_denied),
             )
         }
         return true

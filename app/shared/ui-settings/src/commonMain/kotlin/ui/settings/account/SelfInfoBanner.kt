@@ -27,6 +27,7 @@ import com.wynime.app.ui.foundation.avatar.AvatarImage
 import com.wynime.app.ui.foundation.text.ProvideTextStyleContentColor
 import com.wynime.app.ui.lang.Lang
 import com.wynime.app.ui.lang.settings_account_login_register
+import com.wynime.app.ui.lang.settings_wynime_account_login
 import com.wynime.app.ui.user.SelfInfoUiState
 import com.wynime.app.ui.user.TestSelfInfoUiState
 import com.wynime.utils.platform.annotations.TestOnly
@@ -42,7 +43,7 @@ internal fun SelfInfoBanner(
     containerColor: Color = MaterialTheme.colorScheme.surface
 ) {
     val isLogin = remember(state) { state.isSessionValid == true }
-    val loginRegisterText = if (GoogleAccountConfig.isConfigured) "登入 Wynime" else stringResource(Lang.settings_account_login_register)
+    val loginRegisterText = if (GoogleAccountConfig.isConfigured) stringResource(Lang.settings_wynime_account_login) else stringResource(Lang.settings_account_login_register)
 
     Surface(
         checked = checked,

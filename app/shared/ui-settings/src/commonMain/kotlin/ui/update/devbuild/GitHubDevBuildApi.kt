@@ -30,6 +30,11 @@ import com.wynime.utils.io.SystemPath
 import com.wynime.utils.io.bufferedSink
 import com.wynime.utils.logging.info
 import com.wynime.utils.logging.logger
+import com.wynime.app.ui.lang.Lang
+import com.wynime.app.ui.lang.settings_dev_build_redirect_no_location
+import com.wynime.app.ui.lang.settings_dev_build_server_redirect_no_location
+import com.wynime.app.ui.lang.settings_dev_build_too_many_redirects
+import org.jetbrains.compose.resources.getString
 
 class GitHubDevBuildApi(
     private val client: HttpClient,
@@ -106,7 +111,7 @@ class GitHubDevBuildApi(
         }
         if (response.status.value in 300..399) {
             return response.headers[HttpHeaders.Location]
-                ?: throw GitHubApiException(response.status, "GitHub 返回了重定向但没有 Location 头")
+                ?: throw GitHubApiException(response.status, getString(Lang.settings_dev_build_redirect_no_location))
         }
         throw response.toApiException()
     }
@@ -121,7 +126,7 @@ class GitHubDevBuildApi(
         while (true) {
             val redirectedTo = downloadFileOnce(currentUrl, target, onProgress) ?: return
             if (++redirects > MAX_DOWNLOAD_REDIRECTS) {
-                throw GitHubApiException(HttpStatusCode.Found, "重定向次数过多: $url")
+                throw GitHubApiException(HttpStatusCode.Found, getString(Lang.settings_dev_build_too_many_redirects, url))
             }
             currentUrl = resolveRedirect(currentUrl, redirectedTo)
         }
@@ -148,7 +153,7 @@ class GitHubDevBuildApi(
         }.execute { response ->
             if (response.status.value in 300..399) {
                 return@execute response.headers[HttpHeaders.Location]
-                    ?: throw GitHubApiException(response.status, "服务器返回了重定向但没有 Location 头")
+                    ?: throw GitHubApiException(response.status, getString(Lang.settings_dev_build_server_redirect_no_location))
             }
             if (!response.status.isSuccess()) {
                 throw response.toApiException()

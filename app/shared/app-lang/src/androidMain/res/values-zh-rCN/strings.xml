@@ -1416,6 +1416,33 @@
     <string name="settings_wynime_account_delete_prompt">请输入 Wynime 账号的电子邮箱以确认。</string>
     <string name="settings_wynime_account_delete_email">账号邮箱</string>
     <string name="settings_wynime_account_delete_confirm">永久删除</string>
+    <string name="mature_source_not_installed">未安装来源</string>
+    <string name="mature_remove">移除</string>
+    <string name="mature_retry">重试</string>
+    <string name="mature_detail_source_not_installed">未安装来源：这台设备没有安装此作品的来源插件，安装后即可播放。</string>
+    <string name="mature_detail_open_plugin_store_install">前往插件商店安装</string>
+    <string name="mature_back">返回</string>
+    <string name="mature_clear_history">清除记录</string>
+    <string name="mature_view_all">查看全部</string>
+    <string name="mature_search_delete_history">删除</string>
+    <string name="mature_sync_signed_out_local">未登录，收藏与历史仅存本机</string>
+    <string name="mature_sync_account_required_cross_device">需要登录 Wynime 账号才能跨设备同步</string>
+    <string name="mature_sync_disabled_local">同步已关闭，收藏与历史仅存本机</string>
+    <string name="mature_sync_not_enabled_yet">跨设备同步尚未开启</string>
+    <string name="mature_sync_sign_in_again">重新登录</string>
+    <string name="mature_sync_sign_in">登录</string>
+    <string name="mature_sync_enable_title">开启跨设备同步？</string>
+    <string name="mature_sync_enable_warning">成熟模式的收藏与观看历史将同步到你的 Wynime 账号，可在其他设备继续观看。这些数据不会传到 Bangumi，搜索记录与下载也不会同步。</string>
+    <string name="mature_sync_not_now_local">先不要，仅存本机</string>
+    <string name="mature_sync_enable">开启同步</string>
+    <string name="mature_sync_conflict_title">本机数据属于其他账号</string>
+    <string name="mature_sync_conflict_warning">这台设备的成熟模式收藏与历史先前同步到另一个 Wynime 账号。要把本机数据并入当前登录的账号，还是保留本机、不同步？</string>
+    <string name="mature_sync_keep_local">保留本机，不同步</string>
+    <string name="mature_sync_merge_into_current">并入当前账号</string>
+    <string name="media_source_results_challenge">来源需要验证</string>
+    <string name="media_source_results_episode_no_match">查无符合的剧集</string>
+    <string name="media_source_results_http_error">来源网站暂时无法连接</string>
+    <string name="media_source_results_parse_error">来源解析失败</string>
+    <string name="media_source_results_plugin_error">来源插件发生错误</string>
+    <string name="media_source_results_subject_no_match">查无符合的作品</string>
 </resources>
-
-

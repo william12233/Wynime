@@ -49,9 +49,13 @@ import com.wynime.app.ui.lang.Lang
 import com.wynime.app.ui.lang.playback_history_title
 import com.wynime.app.ui.lang.settings
 import com.wynime.app.ui.lang.settings_account_popup_edit_profile
-import com.wynime.app.ui.lang.settings_account_popup_login_register
+import com.wynime.app.ui.lang.settings_account_login_register
 import com.wynime.app.ui.lang.settings_account_popup_logout
 import com.wynime.app.ui.lang.settings_account_popup_not_logged_in
+import com.wynime.app.ui.lang.settings_text_field_edit
+import com.wynime.app.ui.lang.settings_wynime_account_login
+import com.wynime.app.ui.lang.settings_wynime_account_logout
+import com.wynime.app.ui.lang.settings_wynime_account_title
 import com.wynime.app.ui.settings.SettingsTab
 import com.wynime.app.ui.settings.framework.components.TextItem
 import com.wynime.app.ui.user.SelfInfoUiState
@@ -70,11 +74,11 @@ internal fun ProfilePopupLayout(
 ) {
     val isLogin = remember(state) { state.selfInfo.isSessionValid == true }
     val notLoggedInText = stringResource(Lang.settings_account_popup_not_logged_in)
-    val editProfileText = if (GoogleAccountConfig.isConfigured) "Wynime 帳號" else stringResource(Lang.settings_account_popup_edit_profile)
-    val loginRegisterText = if (GoogleAccountConfig.isConfigured) "登入 Wynime" else stringResource(Lang.settings_account_popup_login_register)
+    val editProfileText = if (GoogleAccountConfig.isConfigured) stringResource(Lang.settings_wynime_account_title) else stringResource(Lang.settings_account_popup_edit_profile)
+    val loginRegisterText = if (GoogleAccountConfig.isConfigured) stringResource(Lang.settings_wynime_account_login) else stringResource(Lang.settings_account_login_register)
     val playbackHistoryText = stringResource(Lang.playback_history_title)
     val settingsText = stringResource(Lang.settings)
-    val logoutText = stringResource(Lang.settings_account_popup_logout)
+    val logoutText = if (GoogleAccountConfig.isConfigured) stringResource(Lang.settings_wynime_account_logout) else stringResource(Lang.settings_account_popup_logout)
     Column(modifier) {
         Box(
             modifier = Modifier
@@ -226,7 +230,7 @@ private fun EditableSelfAvatar(
                     IconButton(onClickEditAvatar) {
                         Icon(
                             Icons.Outlined.Edit,
-                            contentDescription = "Edit avatar",
+                            contentDescription = stringResource(Lang.settings_text_field_edit),
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                     }

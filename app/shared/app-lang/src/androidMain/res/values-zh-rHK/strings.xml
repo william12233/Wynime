@@ -1405,6 +1405,45 @@
     <string name="settings_wynime_account_delete_prompt">請輸入 Wynime 帳號的電子郵件以確認。</string>
     <string name="settings_wynime_account_delete_email">帳號電子郵件</string>
     <string name="settings_wynime_account_delete_confirm">永久刪除</string>
+    <string name="mature_source_not_installed">未安裝來源</string>
+    <string name="mature_remove">移除</string>
+    <string name="mature_retry">重試</string>
+    <string name="mature_detail_source_not_installed">未安裝來源：這台裝置沒有安裝此作品的來源插件，安裝後即可播放。</string>
+    <string name="mature_detail_open_plugin_store_install">前往插件商店安裝</string>
+    <string name="mature_back">返回</string>
+    <string name="mature_clear_history">清除紀錄</string>
+    <string name="mature_view_all">查看全部</string>
+    <string name="mature_search_delete_history">刪除</string>
+    <string name="mature_sync_signed_out_local">未登入，收藏與歷史僅存本機</string>
+    <string name="mature_sync_account_required_cross_device">需要登入 Wynime 帳號才能跨裝置同步</string>
+    <string name="mature_sync_disabled_local">同步已關閉，收藏與歷史僅存本機</string>
+    <string name="mature_sync_not_enabled_yet">跨裝置同步尚未開啟</string>
+    <string name="mature_sync_sign_in_again">重新登入</string>
+    <string name="mature_sync_sign_in">登入</string>
+    <string name="mature_sync_enable_title">開啟跨裝置同步？</string>
+    <string name="mature_sync_enable_warning">成熟模式的收藏與觀看歷史將同步到你的 Wynime 帳號，可在其他裝置繼續觀看。這些數據不會傳到 Bangumi，搜尋紀錄與下載也不會同步。</string>
+    <string name="mature_sync_not_now_local">先不要，僅存本機</string>
+    <string name="mature_sync_enable">開啟同步</string>
+    <string name="mature_sync_conflict_title">本機數據屬於其他帳號</string>
+    <string name="mature_sync_conflict_warning">這台裝置的成熟模式收藏與歷史先前同步到另一個 Wynime 帳號。要把本機數據併入目前登入的帳號，還是保留本機、不同步？</string>
+    <string name="mature_sync_keep_local">保留本機，不同步</string>
+    <string name="mature_sync_merge_into_current">併入目前帳號</string>
+    <string name="media_source_results_challenge">來源需要驗證</string>
+    <string name="media_source_results_episode_no_match">查無符合的劇集</string>
+    <string name="media_source_results_http_error">來源網站暫時無法連線</string>
+    <string name="media_source_results_parse_error">來源解析失敗</string>
+    <string name="media_source_results_plugin_error">來源插件發生錯誤</string>
+    <string name="media_source_results_subject_no_match">查無符合的作品</string>
+    <string name="settings_app_subject_title">條目標題</string>
+    <string name="settings_app_use_original_title">顯示原名</string>
+    <string name="settings_app_use_original_title_description">在條目列表和詳情頁優先顯示原名（通常為日文），而非中文名</string>
+    <string name="settings_storage_backup_op_backup_description">複製所有應用程式設定到剪貼簿，可以在重裝後透過下方的導入來繼承所有應用程式設定項。\n注意：包含帳號敏感資訊，請勿分享備份內容給他人。</string>
+    <string name="settings_storage_backup_op_backup_error">無法導出應用程式設定，請在日誌查看錯誤資訊</string>
+    <string name="settings_storage_backup_op_backup_title">複製應用程式設定到剪貼簿</string>
+    <string name="settings_storage_backup_op_restore">從剪貼簿導入應用程式設定</string>
+    <string name="settings_storage_backup_op_restore_description">導入設定會覆蓋目前應用程式的所有設定。</string>
+    <string name="settings_storage_backup_op_restore_error">剪貼簿中內容無效或者不是設定備份內容</string>
+    <string name="settings_storage_backup_op_restore_succees">導入設定成功</string>
+    <string name="settings_storage_backup_op_restore_warning">這會覆蓋目前應用程式的所有設定，且無法撤銷，確認導入嗎？</string>
+    <string name="settings_storage_backup_title">備份</string>
 </resources>
-
-

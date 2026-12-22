@@ -71,7 +71,11 @@ import com.wynime.utils.io.SystemPath
 import com.wynime.utils.io.inSystem
 import com.wynime.utils.io.length
 import com.wynime.utils.io.name
+import com.wynime.utils.logging.logger
+import com.wynime.utils.logging.warn
 import org.jetbrains.compose.resources.stringResource
+
+private val logger = logger<DropInstallPackageState>()
 
 @Stable
 class DropInstallPackageState(
@@ -114,6 +118,11 @@ class DropInstallPackageState(
     suspend fun installPending(context: ContextMP) {
         val file = pendingPackage ?: return
         pendingPackage = null
+        // 拖入的本機安裝包沒有可信的 SHA-256 校驗值，安裝未經校驗的套件前明確警告。
+        logger.warn {
+            "Installing dropped package ${file.name} without SHA-256 checksum verification; " +
+                "package integrity is unverified"
+        }
         lastInstalledPackage = file
         installationRunner.install(file, packageUrls = emptyList(), context = context)
     }

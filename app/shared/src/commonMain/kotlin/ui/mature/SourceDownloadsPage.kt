@@ -49,24 +49,14 @@ internal fun SourceDownloadsPage(
             previous = now
         }
     }
-    val byId = transfers.value.associateBy { it.item.id.value }
-    val groups = transfers.value.groupBy { it.item.card.ref }.map { (ref, rows) ->
-        val entries = rows.map { row ->
-            row.toSourceDownloadItem(
-                subjectId = ref.subjectId.toIntOrNull() ?: 0,
-                episodeId = row.item.episode.toIntOrNull() ?: 0,
-                sort = EpisodeSort(row.item.episode),
-                speed = speeds[row.item.id.value],
-            )
-        }
-        SubjectDownloadGroup(
-            entries.first().subjectId, entries.first().subjectName, entries, null, sourceKey = ref.syncKey,
-        )
+    // Grouping/mapping/summing only reruns when transfers or the per-second
+    // speeds actually change, not on every recomposition.
+    val model = remember(transfers.value, speeds) {
+        buildSourceDownloadsModel(transfers.value, speeds)
     }
-    val stats = MediaStats.Zero.copy(
-        downloaded = transfers.value.sumOf { it.state?.downloadedBytes ?: 0L }.bytes,
-        downloadSpeed = speeds.values.sum().bytes,
-    )
+    val byId = model.byId
+    val groups = model.groups
+    val stats = model.stats
     DownloadManagementScreen(
         state = DownloadManagementUiState(stats, groups),
         selfInfo = null,
@@ -88,6 +78,39 @@ internal fun SourceDownloadsPage(
     )
 }
 
+
+internal class SourceDownloadsModel(
+    val byId: Map<String, SourceTransfer>,
+    val groups: List<SubjectDownloadGroup>,
+    val stats: MediaStats,
+)
+
+internal fun buildSourceDownloadsModel(
+    transfers: List<SourceTransfer>,
+    speeds: Map<String, Long>,
+): SourceDownloadsModel {
+    val groups = transfers.groupBy { it.item.card.ref }.map { (ref, rows) ->
+        val entries = rows.map { row ->
+            row.toSourceDownloadItem(
+                subjectId = ref.subjectId.toIntOrNull() ?: 0,
+                episodeId = row.item.episode.toIntOrNull() ?: 0,
+                sort = EpisodeSort(row.item.episode),
+                speed = speeds[row.item.id.value],
+            )
+        }
+        SubjectDownloadGroup(
+            entries.first().subjectId, entries.first().subjectName, entries, null, sourceKey = ref.syncKey,
+        )
+    }
+    return SourceDownloadsModel(
+        byId = transfers.associateBy { it.item.id.value },
+        groups = groups,
+        stats = MediaStats.Zero.copy(
+            downloaded = transfers.sumOf { it.state?.downloadedBytes ?: 0L }.bytes,
+            downloadSpeed = speeds.values.sum().bytes,
+        ),
+    )
+}
 
 internal fun SourceTransfer.toSourceDownloadItem(
     subjectId: Int,

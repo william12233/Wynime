@@ -34,7 +34,7 @@ class MpvOptionsItemTest {
         waitForIdle()
 
         onNodeWithTag(MpvOptionsItemTestTags.TEXT_FIELD).performTextInput("hwdec=auto\nprofile=fast")
-        onNodeWithText("确认").performClick()
+        onNodeWithText("確認").performClick()
 
         waitUntil { state.value.mpvOptions == listOf("hwdec=auto", "profile=fast") }
     }

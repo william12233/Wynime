@@ -26,14 +26,20 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.wynime.app.domain.mature.MatureCoverTransform
 import com.wynime.app.domain.mature.MatureSubjectCard
 import com.wynime.app.ui.exploration.recommend.RecommendationDefaults
 import com.wynime.app.ui.foundation.AsyncImage
+import com.wynime.app.ui.foundation.WynimeSpacing
 import com.wynime.app.ui.subject.SubjectCoverCard
+import com.wynime.app.ui.lang.Lang
+import com.wynime.app.ui.lang.mature_player_loading
+import com.wynime.app.ui.lang.mature_remove
+import com.wynime.app.ui.lang.mature_retry
+import com.wynime.app.ui.lang.mature_source_not_installed
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * 成熟模式作品卡片：直式封面（3:4）、標題、集數文字與觀看進度。
@@ -62,7 +68,7 @@ fun MatureSubjectCardItem(
             // 同步來的收藏/歷史在本機沒裝該插件：標示未安裝來源，
             // 點擊引導去插件商店，不破圖也不做死按鈕。
             Text(
-                text = "未安裝來源",
+                text = stringResource(Lang.mature_source_not_installed),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
                 maxLines = 1,
@@ -96,7 +102,7 @@ fun MatureSubjectGrid(
     LazyVerticalGrid(
         columns = layout.gridCells,
         modifier = modifier,
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(WynimeSpacing.lg),
         horizontalArrangement = layout.horizontalArrangement,
         verticalArrangement = layout.verticalArrangement,
     ) {
@@ -108,14 +114,14 @@ fun MatureSubjectGrid(
                     sourceInstalled = installedPluginIds == null ||
                         card.ref.pluginId in installedPluginIds,
                 )
-                if (onRemove != null) Button(onClick = { onRemove(card) }) { Text("移除") }
+                if (onRemove != null) Button(onClick = { onRemove(card) }) { Text(stringResource(Lang.mature_remove)) }
             }
         }
         if (nextCursor != null) item(key = "more/$nextCursor") {
-            if (failed) Button(onClick = loadMore) { Text("重試") }
+            if (failed) Button(onClick = loadMore) { Text(stringResource(Lang.mature_retry)) }
             else {
                 LaunchedEffect(nextCursor) { loadMore() }
-                Text("載入中…")
+                Text(stringResource(Lang.mature_player_loading))
             }
         }
     }
@@ -129,10 +135,10 @@ fun MatureEmptyState(
     onAction: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+    Box(modifier.fillMaxSize().padding(WynimeSpacing.xxl), contentAlignment = Alignment.Center) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(WynimeSpacing.sm),
         ) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             if (description != null) {
@@ -143,7 +149,7 @@ fun MatureEmptyState(
                 )
             }
             if (actionText != null && onAction != null) {
-                Button(onClick = onAction, modifier = Modifier.padding(top = 8.dp)) {
+                Button(onClick = onAction, modifier = Modifier.padding(top = WynimeSpacing.sm)) {
                     Text(actionText)
                 }
             }

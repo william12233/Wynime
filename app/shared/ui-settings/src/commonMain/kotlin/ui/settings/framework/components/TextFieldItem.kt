@@ -41,6 +41,8 @@ import com.wynime.app.ui.foundation.effects.onKey
 import com.wynime.app.ui.foundation.text.ProvideTextStyleContentColor
 import com.wynime.app.ui.lang.Lang
 import com.wynime.app.ui.lang.settings_cancel
+import com.wynime.app.ui.lang.settings_confirm
+import com.wynime.app.ui.lang.settings_text_field_edit
 import com.wynime.app.ui.settings.SettingsTab
 import org.jetbrains.compose.resources.stringResource
 
@@ -101,7 +103,7 @@ fun SettingsScope.TextFieldItem(
             },
             trailingContent = {
                 IconButton({ showDialog = true }) {
-                    Icon(Icons.Rounded.Edit, "编辑", tint = MaterialTheme.colorScheme.primary)
+                    Icon(Icons.Rounded.Edit, stringResource(Lang.settings_text_field_edit), tint = MaterialTheme.colorScheme.primary)
                 }
             },
         )
@@ -193,7 +195,7 @@ internal fun SettingsScope.TextFieldDialog(
                 onClick = onConfirm,
                 enabled = confirmEnabled,
             ) {
-                Text("确认")
+                Text(stringResource(Lang.settings_confirm))
             }
         },
         title = title,
@@ -239,7 +241,7 @@ private fun PreviewTextFieldDialog() {
         TextFieldDialog(
             onDismissRequest = {},
             onConfirm = {},
-            title = { Text(text = "编辑") },
+            title = { Text(text = stringResource(Lang.settings_text_field_edit)) },
             description = {
                 Text(
                     "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt" +

@@ -23,7 +23,6 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -56,6 +55,8 @@ import com.wynime.app.ui.adaptive.WynimeTopAppBarDefaults
 import com.wynime.app.ui.adaptive.navigation.WynimeNavigationSuiteDefaults
 import com.wynime.app.ui.foundation.animation.LocalWynimeMotionScheme
 import com.wynime.app.ui.exploration.recommend.RecommendationDefaults
+import com.wynime.app.ui.foundation.IconButton
+import com.wynime.app.ui.foundation.WynimeSpacing
 import com.wynime.app.ui.foundation.layout.WynimeWindowInsets
 import com.wynime.app.ui.foundation.layout.currentWindowAdaptiveInfo1
 import com.wynime.app.ui.foundation.navigation.BackHandler
@@ -72,6 +73,10 @@ import com.wynime.app.ui.lang.mature_home_no_sections_title
 import com.wynime.app.ui.lang.media_source_results_click_retry
 import com.wynime.app.ui.lang.mature_open_plugin_store
 import com.wynime.app.ui.lang.settings
+import com.wynime.app.ui.lang.mature_back
+import com.wynime.app.ui.lang.mature_clear_history
+import com.wynime.app.ui.lang.mature_main_page_favorites
+import com.wynime.app.ui.lang.mature_view_all
 import com.wynime.app.ui.main.MainNavigationFrame
 import org.jetbrains.compose.resources.stringResource
 import org.koin.mp.KoinPlatform
@@ -147,11 +152,11 @@ fun MatureMainContent(
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { sectionId = null }) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回")
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(Lang.mature_back))
                 }
                 Text(active.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                 if (active.id == "history") {
-                    TextButton(onClick = { removeHistory(null); sectionId = null }) { Text("清除紀錄") }
+                    TextButton(onClick = { removeHistory(null); sectionId = null }) { Text(stringResource(Lang.mature_clear_history)) }
                 }
             }
             PullToRefreshBox(
@@ -182,12 +187,12 @@ fun MatureMainContent(
     }
     MainNavigationFrame(
         page, onNavigateToPage, onNavigateToSettings, onNavigateToSearch,
-        modifier, navigationLayoutType, collectionTitle = "收藏",
+        modifier, navigationLayoutType, collectionTitle = stringResource(Lang.mature_main_page_favorites),
     ) {
         Column(Modifier.fillMaxSize()) {
             if (page != MainScreenPage.CacheManagement) {
                 MatureTopBar(
-                    title = if (page == MainScreenPage.Collection) "收藏" else page.getText(),
+                    title = if (page == MainScreenPage.Collection) stringResource(Lang.mature_main_page_favorites) else page.getText(),
                     onNavigateToSearch = onNavigateToSearch,
                     onNavigateToSettings = { onNavigateToSettings(null) },
                 )
@@ -326,8 +331,8 @@ private fun MatureHomePage(
     }
     LazyColumn(
         Modifier.fillMaxSize().testTag("mature_home_sections"),
-        contentPadding = PaddingValues(vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
+        contentPadding = PaddingValues(vertical = WynimeSpacing.lg),
+        verticalArrangement = Arrangement.spacedBy(WynimeSpacing.xl),
     ) {
         if (state.continueWatching.isNotEmpty()) {
             item(key = "continue-watching") {
@@ -363,8 +368,8 @@ private fun MatureSectionRow(
         NavTitleHeader(
             title = { Text(title) },
             modifier = Modifier.clickable(onClick = open),
-            trailingActions = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "查看全部") },
-            contentPadding = PaddingValues(horizontal = 16.dp),
+            trailingActions = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, stringResource(Lang.mature_view_all)) },
+            contentPadding = PaddingValues(horizontal = WynimeSpacing.lg),
         )
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val layout = RecommendationDefaults.layoutParameters()
@@ -376,7 +381,7 @@ private fun MatureSectionRow(
             }
             val width = with(density) { cell.toDp() }
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                contentPadding = PaddingValues(horizontal = WynimeSpacing.lg, vertical = WynimeSpacing.md),
                 horizontalArrangement = layout.horizontalArrangement,
             ) {
                 items(subjects, key = { it.ref.pluginId to it.ref.subjectId }) { card ->

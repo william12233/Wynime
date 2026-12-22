@@ -35,6 +35,56 @@ import com.wynime.app.domain.sourceplugin.compareSourcePluginVersions
 import com.wynime.app.ui.foundation.AsyncImage
 import com.wynime.app.ui.settings.framework.components.SettingsScope
 import com.wynime.app.ui.settings.framework.components.TextItem
+import com.wynime.app.ui.lang.Lang
+import com.wynime.app.ui.lang.settings_cancel
+import com.wynime.app.ui.lang.settings_plugin_store_add_index
+import com.wynime.app.ui.lang.settings_plugin_store_add_third_party_description
+import com.wynime.app.ui.lang.settings_plugin_store_add_third_party_title
+import com.wynime.app.ui.lang.settings_plugin_store_arbitrary_code_warning
+import com.wynime.app.ui.lang.settings_plugin_store_clear_cookie
+import com.wynime.app.ui.lang.settings_plugin_store_confirm_import_title
+import com.wynime.app.ui.lang.settings_plugin_store_confirm_install_title
+import com.wynime.app.ui.lang.settings_plugin_store_confirm_trust_title
+import com.wynime.app.ui.lang.settings_plugin_store_confirm_trust_warning
+import com.wynime.app.ui.lang.settings_plugin_store_description
+import com.wynime.app.ui.lang.settings_plugin_store_description_mature
+import com.wynime.app.ui.lang.settings_plugin_store_import_from_file
+import com.wynime.app.ui.lang.settings_plugin_store_import_warning
+import com.wynime.app.ui.lang.settings_plugin_store_index_or_install_failed
+import com.wynime.app.ui.lang.settings_plugin_store_index_url
+import com.wynime.app.ui.lang.settings_plugin_store_install
+import com.wynime.app.ui.lang.settings_plugin_store_installed_disabled
+import com.wynime.app.ui.lang.settings_plugin_store_installed_enabled
+import com.wynime.app.ui.lang.settings_plugin_store_installed_title
+import com.wynime.app.ui.lang.settings_plugin_store_next
+import com.wynime.app.ui.lang.settings_plugin_store_no_plugins
+import com.wynime.app.ui.lang.settings_plugin_store_no_plugins_description
+import com.wynime.app.ui.lang.settings_plugin_store_no_third_party_index
+import com.wynime.app.ui.lang.settings_plugin_store_none_installed
+import com.wynime.app.ui.lang.settings_plugin_store_none_installed_description
+import com.wynime.app.ui.lang.settings_plugin_store_refresh
+import com.wynime.app.ui.lang.settings_plugin_store_reinstall
+import com.wynime.app.ui.lang.settings_plugin_store_remove
+import com.wynime.app.ui.lang.settings_plugin_store_retry
+import com.wynime.app.ui.lang.settings_plugin_store_sha256_prefix
+import com.wynime.app.ui.lang.settings_plugin_store_signer_changed_warning
+import com.wynime.app.ui.lang.settings_plugin_store_signer_fingerprint
+import com.wynime.app.ui.lang.settings_plugin_store_source_index
+import com.wynime.app.ui.lang.settings_plugin_store_third_party_description
+import com.wynime.app.ui.lang.settings_plugin_store_third_party_index
+import com.wynime.app.ui.lang.settings_plugin_store_third_party_title
+import com.wynime.app.ui.lang.settings_plugin_store_title
+import com.wynime.app.ui.lang.settings_plugin_store_trust_and_add
+import com.wynime.app.ui.lang.settings_plugin_store_trust_and_import
+import com.wynime.app.ui.lang.settings_plugin_store_trust_and_install
+import com.wynime.app.ui.lang.settings_plugin_store_trust_status
+import com.wynime.app.ui.lang.settings_plugin_store_uninstall
+import com.wynime.app.ui.lang.settings_plugin_store_unsigned
+import com.wynime.app.ui.lang.settings_plugin_store_unsigned_hash_trust
+import com.wynime.app.ui.lang.settings_plugin_store_up_to_date
+import com.wynime.app.ui.lang.settings_plugin_store_update
+import com.wynime.app.ui.lang.settings_plugin_store_website
+import org.jetbrains.compose.resources.stringResource
 
 private object SourcePluginStoreTestTags {
     const val REFRESH = "source_plugin_store_refresh"
@@ -68,14 +118,14 @@ fun SettingsScope.SourcePluginStoreTab(state: SourcePluginStoreState) {
     }
 
     Group(
-        title = { Text("來源插件商店") },
+        title = { Text(stringResource(Lang.settings_plugin_store_title)) },
         description = {
-            Text(if (appMode.isMature) "可直接下載安裝，或從檔案匯入同一版本的套件。" else "從官方索引安裝影片來源套件。")
+            Text(if (appMode.isMature) stringResource(Lang.settings_plugin_store_description_mature) else stringResource(Lang.settings_plugin_store_description))
         },
         actions = {
             if (appMode.isMature) {
                 TextButton(onClick = { pickPlugin() }, enabled = busyPluginIds.isEmpty()) {
-                    Text("從檔案匯入")
+                    Text(stringResource(Lang.settings_plugin_store_import_from_file))
                 }
             }
             IconButton(
@@ -83,7 +133,7 @@ fun SettingsScope.SourcePluginStoreTab(state: SourcePluginStoreState) {
                 enabled = !isRefreshing,
                 modifier = Modifier.testTag(SourcePluginStoreTestTags.REFRESH),
             ) {
-                Icon(Icons.Rounded.Refresh, contentDescription = "重新整理來源插件")
+                Icon(Icons.Rounded.Refresh, contentDescription = stringResource(Lang.settings_plugin_store_refresh))
             }
         },
     ) {
@@ -94,23 +144,23 @@ fun SettingsScope.SourcePluginStoreTab(state: SourcePluginStoreState) {
             TextItem(
                 description = { Text(message) },
                 action = {
-                    TextButton(onClick = { state.refresh() }) { Text("重試") }
+                    TextButton(onClick = { state.refresh() }) { Text(stringResource(Lang.settings_plugin_store_retry)) }
                 },
-                title = { Text("索引或安裝失敗") },
+                title = { Text(stringResource(Lang.settings_plugin_store_index_or_install_failed)) },
             )
             HorizontalDividerItem()
         }
         trustNotice?.let { notice ->
             TextItem(
-                title = { Text("索引信任狀態") },
+                title = { Text(stringResource(Lang.settings_plugin_store_trust_status)) },
                 description = { Text(notice) },
             )
             HorizontalDividerItem()
         }
         if (!isRefreshing && available.isEmpty() && error == null) {
             TextItem(
-                title = { Text("目前沒有可用插件") },
-                description = { Text("按右上角重新整理以讀取官方插件索引。") },
+                title = { Text(stringResource(Lang.settings_plugin_store_no_plugins)) },
+                description = { Text(stringResource(Lang.settings_plugin_store_no_plugins_description)) },
             )
         }
         available.forEachIndexed { index, availableEntry ->
@@ -127,13 +177,13 @@ fun SettingsScope.SourcePluginStoreTab(state: SourcePluginStoreState) {
                         Text("${entry.id} · v${entry.version}")
                         if (entry.description.isNotBlank()) Text(entry.description)
                         Text(
-                            "網站：${entry.website}",
+                            stringResource(Lang.settings_plugin_store_website, entry.website),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         if (!availableEntry.isOfficial) {
                             Text(
-                                "第三方索引：${availableEntry.sourceIndexUrl}",
+                                stringResource(Lang.settings_plugin_store_third_party_index, availableEntry.sourceIndexUrl),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -158,10 +208,10 @@ fun SettingsScope.SourcePluginStoreTab(state: SourcePluginStoreState) {
                     ) {
                         Text(
                             when {
-                                current == null -> "安裝"
-                                repairNeeded -> "重新安裝"
-                                updateAvailable -> "更新"
-                                else -> "已是最新"
+                                current == null -> stringResource(Lang.settings_plugin_store_install)
+                                repairNeeded -> stringResource(Lang.settings_plugin_store_reinstall)
+                                updateAvailable -> stringResource(Lang.settings_plugin_store_update)
+                                else -> stringResource(Lang.settings_plugin_store_up_to_date)
                             },
                         )
                     }
@@ -170,11 +220,11 @@ fun SettingsScope.SourcePluginStoreTab(state: SourcePluginStoreState) {
         }
     }
 
-    Group(title = { Text("已安裝插件") }) {
+    Group(title = { Text(stringResource(Lang.settings_plugin_store_installed_title)) }) {
         if (installed.isEmpty()) {
             TextItem(
-                title = { Text("尚未安裝來源插件") },
-                description = { Text("安裝後插件會出現在影片來源選擇中。") },
+                title = { Text(stringResource(Lang.settings_plugin_store_none_installed)) },
+                description = { Text(stringResource(Lang.settings_plugin_store_none_installed_description)) },
             )
         } else {
             installed.forEachIndexed { index, runtime ->
@@ -190,21 +240,21 @@ fun SettingsScope.SourcePluginStoreTab(state: SourcePluginStoreState) {
         }
     }
     Group(
-        title = { Text("第三方插件索引") },
-        description = { Text("第三方索引的插件同樣是任意程式碼，加入前請確認來源可信。") },
+        title = { Text(stringResource(Lang.settings_plugin_store_third_party_title)) },
+        description = { Text(stringResource(Lang.settings_plugin_store_third_party_description)) },
         actions = {
-            TextButton(onClick = { showAddIndex = true }) { Text("新增索引") }
+            TextButton(onClick = { showAddIndex = true }) { Text(stringResource(Lang.settings_plugin_store_add_index)) }
         },
     ) {
         if (customIndexUrls.isEmpty()) {
-            TextItem(title = { Text("尚未加入第三方索引") })
+            TextItem(title = { Text(stringResource(Lang.settings_plugin_store_no_third_party_index)) })
         } else {
             customIndexUrls.forEachIndexed { index, url ->
                 if (index > 0) HorizontalDividerItem()
                 TextItem(
                     title = { Text(url, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     action = {
-                        TextButton(onClick = { state.removeCustomIndex(url) }) { Text("移除") }
+                        TextButton(onClick = { state.removeCustomIndex(url) }) { Text(stringResource(Lang.settings_plugin_store_remove)) }
                     },
                 )
             }
@@ -214,30 +264,36 @@ fun SettingsScope.SourcePluginStoreTab(state: SourcePluginStoreState) {
     pendingInstall?.let { pending ->
         AlertDialog(
             onDismissRequest = { state.cancelInstall() },
-            title = { Text("確認安裝插件") },
+            title = { Text(stringResource(Lang.settings_plugin_store_confirm_install_title)) },
             text = {
                 Column {
                     Text("${pending.available.entry.displayName} v${pending.available.entry.version}")
-                    Text("來源索引：${pending.available.sourceIndexUrl}")
-                    Text("套件 SHA-256 前綴：${pending.artifactSha256Prefix}")
+                    Text(stringResource(Lang.settings_plugin_store_source_index, pending.available.sourceIndexUrl))
+                    Text(stringResource(Lang.settings_plugin_store_sha256_prefix, pending.artifactSha256Prefix))
                     Text(
-                        "簽章指紋：" + (pending.available.signerFingerprint ?: "未簽章（hash 信任）"),
+                        stringResource(
+                            Lang.settings_plugin_store_signer_fingerprint,
+                            pending.available.signerFingerprint
+                                ?: stringResource(Lang.settings_plugin_store_unsigned_hash_trust),
+                        ),
                     )
                     if (pending.signerChanged) {
                         Text(
-                            "警告：簽章指紋與已安裝記錄不同" +
-                                "（原：${pending.previousSignerFingerprint ?: "未簽章"}），" +
-                                "這代表發布者金鑰已變更，請確認後再更新。",
+                            stringResource(
+                                Lang.settings_plugin_store_signer_changed_warning,
+                                pending.previousSignerFingerprint
+                                    ?: stringResource(Lang.settings_plugin_store_unsigned),
+                            ),
                         )
                     }
-                    Text("插件是任意程式碼，安裝後將在 App 內執行。只安裝你信任來源的插件。")
+                    Text(stringResource(Lang.settings_plugin_store_arbitrary_code_warning))
                 }
             },
             confirmButton = {
-                TextButton(onClick = { state.confirmInstall() }) { Text("信任並安裝") }
+                TextButton(onClick = { state.confirmInstall() }) { Text(stringResource(Lang.settings_plugin_store_trust_and_install)) }
             },
             dismissButton = {
-                TextButton(onClick = { state.cancelInstall() }) { Text("取消") }
+                TextButton(onClick = { state.cancelInstall() }) { Text(stringResource(Lang.settings_cancel)) }
             },
         )
     }
@@ -245,18 +301,17 @@ fun SettingsScope.SourcePluginStoreTab(state: SourcePluginStoreState) {
     if (pendingImportWarning) {
         AlertDialog(
             onDismissRequest = { state.cancelImportPreview() },
-            title = { Text("確認匯入套件") },
+            title = { Text(stringResource(Lang.settings_plugin_store_confirm_import_title)) },
             text = {
                 Text(
-                    "匯入的套件會先複製進 App 私有目錄並驗證雜湊與 manifest，" +
-                        "但插件仍是任意程式碼。只匯入你信任來源的檔案。",
+                    stringResource(Lang.settings_plugin_store_import_warning),
                 )
             },
             confirmButton = {
-                TextButton(onClick = { state.confirmImportPreview() }) { Text("信任並匯入") }
+                TextButton(onClick = { state.confirmImportPreview() }) { Text(stringResource(Lang.settings_plugin_store_trust_and_import)) }
             },
             dismissButton = {
-                TextButton(onClick = { state.cancelImportPreview() }) { Text("取消") }
+                TextButton(onClick = { state.cancelImportPreview() }) { Text(stringResource(Lang.settings_cancel)) }
             },
         )
     }
@@ -265,14 +320,14 @@ fun SettingsScope.SourcePluginStoreTab(state: SourcePluginStoreState) {
         var input by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showAddIndex = false },
-            title = { Text("新增第三方索引") },
+            title = { Text(stringResource(Lang.settings_plugin_store_add_third_party_title)) },
             text = {
                 Column {
-                    Text("輸入 https 的 index.json URL。第三方索引未經官方簽章，條目與套件必須同 host。")
+                    Text(stringResource(Lang.settings_plugin_store_add_third_party_description))
                     OutlinedTextField(
                         value = input,
                         onValueChange = { input = it },
-                        label = { Text("索引 URL") },
+                        label = { Text(stringResource(Lang.settings_plugin_store_index_url)) },
                         singleLine = true,
                     )
                 }
@@ -284,10 +339,10 @@ fun SettingsScope.SourcePluginStoreTab(state: SourcePluginStoreState) {
                         pendingCustomIndex = input.trim()
                     },
                     enabled = input.isNotBlank(),
-                ) { Text("下一步") }
+                ) { Text(stringResource(Lang.settings_plugin_store_next)) }
             },
             dismissButton = {
-                TextButton(onClick = { showAddIndex = false }) { Text("取消") }
+                TextButton(onClick = { showAddIndex = false }) { Text(stringResource(Lang.settings_cancel)) }
             },
         )
     }
@@ -295,11 +350,10 @@ fun SettingsScope.SourcePluginStoreTab(state: SourcePluginStoreState) {
     pendingCustomIndex?.let { url ->
         AlertDialog(
             onDismissRequest = { pendingCustomIndex = null },
-            title = { Text("確認信任第三方索引") },
+            title = { Text(stringResource(Lang.settings_plugin_store_confirm_trust_title)) },
             text = {
                 Text(
-                    "即將信任此索引來源：$url\n" +
-                        "該來源發布的插件是任意程式碼，安裝時仍會逐一要求確認。",
+                    stringResource(Lang.settings_plugin_store_confirm_trust_warning, url),
                 )
             },
             confirmButton = {
@@ -308,10 +362,10 @@ fun SettingsScope.SourcePluginStoreTab(state: SourcePluginStoreState) {
                         pendingCustomIndex = null
                         state.addCustomIndex(url)
                     },
-                ) { Text("信任並加入") }
+                ) { Text(stringResource(Lang.settings_plugin_store_trust_and_add)) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingCustomIndex = null }) { Text("取消") }
+                TextButton(onClick = { pendingCustomIndex = null }) { Text(stringResource(Lang.settings_cancel)) }
             },
         )
     }
@@ -332,10 +386,17 @@ private fun SettingsScope.InstalledSourcePluginItem(
             Column {
                 Text(
                     runtime.errorMessage
-                        ?: "${plugin.id} · v${plugin.version}${if (plugin.enabled) " · 啟用" else " · 停用"}",
+                        ?: if (plugin.enabled) {
+                            stringResource(Lang.settings_plugin_store_installed_enabled, plugin.id, plugin.version)
+                        } else {
+                            stringResource(Lang.settings_plugin_store_installed_disabled, plugin.id, plugin.version)
+                        },
                 )
                 Text(
-                    "網站：${runtime.metadata?.website ?: plugin.manifest.website}",
+                    stringResource(
+                        Lang.settings_plugin_store_website,
+                        runtime.metadata?.website ?: plugin.manifest.website,
+                    ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -354,7 +415,7 @@ private fun SettingsScope.InstalledSourcePluginItem(
         action = {
             Row {
                 TextButton(onClick = onClearCookies, enabled = !busy) {
-                    Text("清除 Cookie")
+                    Text(stringResource(Lang.settings_plugin_store_clear_cookie))
                 }
                 androidx.compose.material3.Switch(
                     checked = plugin.enabled,
@@ -366,7 +427,7 @@ private fun SettingsScope.InstalledSourcePluginItem(
                     enabled = !busy,
                     modifier = Modifier.testTag(SourcePluginStoreTestTags.UNINSTALL_PREFIX + plugin.id),
                 ) {
-                    Icon(Icons.Rounded.Delete, contentDescription = "解除安裝 ${plugin.id}")
+                    Icon(Icons.Rounded.Delete, contentDescription = stringResource(Lang.settings_plugin_store_uninstall, plugin.id))
                 }
             }
         },

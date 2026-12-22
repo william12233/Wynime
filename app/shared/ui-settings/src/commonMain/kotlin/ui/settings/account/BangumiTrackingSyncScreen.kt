@@ -77,6 +77,19 @@ import com.wynime.app.ui.lang.settings_account_tracking_sync_remote_count
 import com.wynime.app.ui.lang.settings_account_tracking_sync_failed
 import com.wynime.app.ui.lang.settings_account_tracking_sync_full_summary
 import com.wynime.app.ui.lang.settings_account_tracking_sync_full_summary_partial
+import com.wynime.app.ui.lang.settings_cloud_sync_auto_description
+import com.wynime.app.ui.lang.settings_cloud_sync_discard_quarantined
+import com.wynime.app.ui.lang.settings_cloud_sync_discard_quarantined_description
+import com.wynime.app.ui.lang.settings_cloud_sync_failed_tap_retry
+import com.wynime.app.ui.lang.settings_cloud_sync_last_sync
+import com.wynime.app.ui.lang.settings_cloud_sync_pending
+import com.wynime.app.ui.lang.settings_cloud_sync_quarantined
+import com.wynime.app.ui.lang.settings_cloud_sync_quarantined_description
+import com.wynime.app.ui.lang.settings_cloud_sync_signed_out
+import com.wynime.app.ui.lang.settings_cloud_sync_status_title
+import com.wynime.app.ui.lang.settings_cloud_sync_synced
+import com.wynime.app.ui.lang.settings_cloud_sync_syncing
+import com.wynime.app.ui.lang.settings_wynime_account_manage
 import com.wynime.app.ui.settings.SettingsTab
 import com.wynime.app.ui.settings.framework.components.SettingsScope
 import com.wynime.app.ui.settings.framework.components.TextButtonItem
@@ -298,7 +311,7 @@ internal fun BangumiTrackingSyncContent(
             enabled = !isTesting,
             title = {
                 if (isTesting) CircularProgressIndicator()
-                else if (connected == null && GoogleAccountConfig.isConfigured) Text("管理 Wynime 帳號")
+                else if (connected == null && GoogleAccountConfig.isConfigured) Text(stringResource(Lang.settings_wynime_account_manage))
                 else Text(
                     stringResource(
                         if (connected == null) Lang.settings_account_tracking_sync_login
@@ -386,26 +399,26 @@ internal fun BangumiTrackingSyncContent(
         }
     }
 
-    Group({ Text("雲端同步狀態") }) {
+    Group({ Text(stringResource(Lang.settings_cloud_sync_status_title)) }) {
         TextItem(
             title = {
                 Text(
                     when {
-                        !cloudStatus.signedIn -> "未登入，變更只保存在本機"
-                        cloudStatus.phase == CloudSyncPhase.SYNCING -> "同步中…"
-                        cloudStatus.phase == CloudSyncPhase.FAILED -> "同步失敗，點按重試"
+                        !cloudStatus.signedIn -> stringResource(Lang.settings_cloud_sync_signed_out)
+                        cloudStatus.phase == CloudSyncPhase.SYNCING -> stringResource(Lang.settings_cloud_sync_syncing)
+                        cloudStatus.phase == CloudSyncPhase.FAILED -> stringResource(Lang.settings_cloud_sync_failed_tap_retry)
                         cloudStatus.phase == CloudSyncPhase.PENDING ->
-                            "待傳 ${cloudStatus.pendingCount} 筆"
-                        else -> "已同步"
+                            stringResource(Lang.settings_cloud_sync_pending, cloudStatus.pendingCount)
+                        else -> stringResource(Lang.settings_cloud_sync_synced)
                     },
                 )
             },
             description = {
                 Text(
                     listOfNotNull(
-                        cloudStatus.lastSuccessAtMillis?.let { "上次同步 " + formatTrackingSyncTime(it) },
+                        cloudStatus.lastSuccessAtMillis?.let { stringResource(Lang.settings_cloud_sync_last_sync, formatTrackingSyncTime(it)) },
                         cloudStatus.lastError,
-                    ).joinToString(" · ").ifEmpty { "收藏與播放進度會自動同步。" },
+                    ).joinToString(" · ").ifEmpty { stringResource(Lang.settings_cloud_sync_auto_description) },
                 )
             },
             onClick = if (cloudStatus.phase == CloudSyncPhase.FAILED ||
@@ -415,16 +428,16 @@ internal fun BangumiTrackingSyncContent(
         )
         if (quarantinedCount > 0) {
             TextItem(
-                title = { Text("隔離待傳 $quarantinedCount 筆") },
+                title = { Text(stringResource(Lang.settings_cloud_sync_quarantined, quarantinedCount)) },
                 description = {
-                    Text("換帳號或改綁 Bangumi 前的未同步變更，未推向目前帳號。確認屬於目前帳號可重送。")
+                    Text(stringResource(Lang.settings_cloud_sync_quarantined_description))
                 },
                 onClick = onResendQuarantined,
                 modifier = Modifier.testTag("wynime-quarantine-resend"),
             )
             TextItem(
-                title = { Text("捨棄隔離待傳") },
-                description = { Text("永久捨棄這 $quarantinedCount 筆未同步變更。") },
+                title = { Text(stringResource(Lang.settings_cloud_sync_discard_quarantined)) },
+                description = { Text(stringResource(Lang.settings_cloud_sync_discard_quarantined_description, quarantinedCount)) },
                 onClick = onDiscardQuarantined,
                 modifier = Modifier.testTag("wynime-quarantine-discard"),
             )

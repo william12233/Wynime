@@ -1399,6 +1399,45 @@
     <string name="settings_wynime_account_delete_prompt">請輸入 Wynime 帳號的電子郵件以確認。</string>
     <string name="settings_wynime_account_delete_email">帳號電子郵件</string>
     <string name="settings_wynime_account_delete_confirm">永久刪除</string>
+    <string name="mature_source_not_installed">未安裝來源</string>
+    <string name="mature_remove">移除</string>
+    <string name="mature_retry">重試</string>
+    <string name="mature_detail_source_not_installed">未安裝來源：這台裝置沒有安裝此作品的來源插件，安裝後即可播放。</string>
+    <string name="mature_detail_open_plugin_store_install">前往插件商店安裝</string>
+    <string name="mature_back">返回</string>
+    <string name="mature_clear_history">清除紀錄</string>
+    <string name="mature_view_all">查看全部</string>
+    <string name="mature_search_delete_history">刪除</string>
+    <string name="mature_sync_signed_out_local">未登入，收藏與歷史僅存本機</string>
+    <string name="mature_sync_account_required_cross_device">需要登入 Wynime 帳號才能跨裝置同步</string>
+    <string name="mature_sync_disabled_local">同步已關閉，收藏與歷史僅存本機</string>
+    <string name="mature_sync_not_enabled_yet">跨裝置同步尚未開啟</string>
+    <string name="mature_sync_sign_in_again">重新登入</string>
+    <string name="mature_sync_sign_in">登入</string>
+    <string name="mature_sync_enable_title">開啟跨裝置同步？</string>
+    <string name="mature_sync_enable_warning">成熟模式的收藏與觀看歷史將同步到你的 Wynime 帳號，可在其他裝置繼續觀看。這些資料不會傳到 Bangumi，搜尋紀錄與下載也不會同步。</string>
+    <string name="mature_sync_not_now_local">先不要，僅存本機</string>
+    <string name="mature_sync_enable">開啟同步</string>
+    <string name="mature_sync_conflict_title">本機資料屬於其他帳號</string>
+    <string name="mature_sync_conflict_warning">這台裝置的成熟模式收藏與歷史先前同步到另一個 Wynime 帳號。要把本機資料併入目前登入的帳號，還是保留本機、不同步？</string>
+    <string name="mature_sync_keep_local">保留本機，不同步</string>
+    <string name="mature_sync_merge_into_current">併入目前帳號</string>
+    <string name="settings_app_subject_title">條目標題</string>
+    <string name="settings_app_use_original_title">顯示原名</string>
+    <string name="settings_app_use_original_title_description">在條目列表和詳情頁優先顯示原名（通常為日文），而非中文名</string>
+    <string name="settings_storage_backup_op_backup_description">複製所有應用程式設定到剪貼簿，可以在重裝後透過下方的匯入來繼承所有應用程式設定項。\n注意：包含帳號敏感資訊，請勿分享備份內容給他人。</string>
+    <string name="settings_storage_backup_op_backup_error">無法匯出應用程式設定，請在日誌查看錯誤資訊</string>
+    <string name="settings_storage_backup_op_backup_title">複製應用程式設定到剪貼簿</string>
+    <string name="settings_storage_backup_op_restore">從剪貼簿匯入應用程式設定</string>
+    <string name="settings_storage_backup_op_restore_description">匯入設定會覆蓋目前應用程式的所有設定。</string>
+    <string name="settings_storage_backup_op_restore_error">剪貼簿中內容無效或者不是設定備份內容</string>
+    <string name="settings_storage_backup_op_restore_succees">匯入設定成功</string>
+    <string name="settings_storage_backup_op_restore_warning">這會覆蓋目前應用程式的所有設定，且無法撤銷，確認匯入嗎？</string>
+    <string name="settings_storage_backup_title">備份</string>
+    <string name="settings_update_version_expired_copied_to_clipboard">已複製到剪貼簿，請到新版本點按匯入</string>
+    <string name="settings_update_version_expired_export_settings">匯出設定</string>
+    <string name="settings_update_version_expired_import_settings_hint">如果新版本要求匯入設定，請點按：</string>
+    <string name="settings_update_version_expired_message">目前版本過舊，為了你的使用體驗，請更新到最新版本。\n右下角將會顯示最新版本，可以點按自動更新。如果無法更新，請前往官網下載：</string>
+    <string name="settings_update_version_expired_message_with_latest">目前版本過舊，為了你的使用體驗，請更新到最新版本 %1$s。\n右下角將會顯示最新版本，可以點按自動更新。如果無法更新，請前往官網下載：</string>
+    <string name="settings_update_version_expired_title">版本過期</string>
 </resources>
-
-

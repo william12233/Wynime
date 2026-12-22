@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Feedback
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -44,6 +45,8 @@ import com.wynime.app.ui.lang.settings_about_feedback
 import com.wynime.app.ui.lang.settings_about_icon_description
 import com.wynime.app.ui.lang.settings_about_source_code
 import com.wynime.app.ui.lang.settings_about_version
+import com.wynime.app.ui.lang.settings_tab_debug
+import com.wynime.app.ui.lang.settings_tab_log
 import com.wynime.app.ui.settings.rendering.ReleaseClassIcon
 import com.wynime.app.ui.settings.rendering.guessReleaseClass
 import com.wynime.utils.platform.annotations.TestOnly
@@ -66,6 +69,8 @@ fun AboutTab(
     onClickFeedback: () -> Unit,
     onClickSource: () -> Unit,
     onClickAcknowledgements: () -> Unit,
+    onClickLog: (() -> Unit)? = null,
+    onClickDebug: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxWidth()) {
@@ -116,6 +121,26 @@ fun AboutTab(
             },
             colors = listItemColors,
         )
+        if (onClickLog != null) {
+            ListItem(
+                headlineContent = { Text(stringResource(Lang.settings_tab_log)) },
+                modifier = Modifier.clickable(onClick = onClickLog, role = Role.Button),
+                leadingContent = {
+                    Icon(Icons.Outlined.Feedback, contentDescription = null)
+                },
+                colors = listItemColors,
+            )
+        }
+        if (onClickDebug != null) {
+            ListItem(
+                headlineContent = { Text(stringResource(Lang.settings_tab_debug)) },
+                modifier = Modifier.clickable(onClick = onClickDebug, role = Role.Button),
+                leadingContent = {
+                    Icon(Icons.Outlined.Science, contentDescription = null)
+                },
+                colors = listItemColors,
+            )
+        }
         ListItem(
             headlineContent = { Text(stringResource(Lang.acknowledgements)) },
             modifier = Modifier.clickable(onClick = onClickAcknowledgements),

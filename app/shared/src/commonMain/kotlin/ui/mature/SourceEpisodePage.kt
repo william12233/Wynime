@@ -18,7 +18,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,7 +30,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.Lifecycle
@@ -68,6 +66,8 @@ import com.wynime.app.platform.features.StreamType
 import com.wynime.app.platform.features.getComponentAccessors
 import com.wynime.app.ui.episode.share.MediaShareData
 import com.wynime.app.ui.foundation.AbstractViewModel
+import com.wynime.app.ui.foundation.IconButton
+import com.wynime.app.ui.foundation.WynimeSpacing
 import com.wynime.app.ui.foundation.LocalPlatform
 import com.wynime.app.ui.foundation.effects.ScreenOnEffect
 import com.wynime.app.ui.foundation.launchInBackground
@@ -578,7 +578,7 @@ internal fun SourceEpisodePage(
                 }
                 if (vm.episodesLoadFailed && vm.episodes.size <= 1) {
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = WynimeSpacing.lg, vertical = WynimeSpacing.sm),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(

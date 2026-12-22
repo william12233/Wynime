@@ -24,7 +24,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -58,6 +57,8 @@ import com.wynime.app.domain.mature.MatureSubjectDetail
 import com.wynime.app.domain.mature.SourceDownload
 import com.wynime.app.domain.mature.SourceDownloads
 import com.wynime.app.ui.foundation.AbstractViewModel
+import com.wynime.app.ui.foundation.IconButton
+import com.wynime.app.ui.foundation.WynimeSpacing
 import com.wynime.app.ui.foundation.launchInBackground
 import com.wynime.app.ui.foundation.layout.WynimeWindowInsets
 import com.wynime.app.ui.foundation.layout.currentWindowAdaptiveInfo1
@@ -67,6 +68,7 @@ import com.wynime.app.ui.foundation.widgets.BackNavigationIconButton
 import com.wynime.app.ui.foundation.theme.WynimeThemeDefaults
 import com.wynime.app.ui.lang.Lang
 import com.wynime.app.ui.lang.mature_detail_favorite
+import com.wynime.app.ui.lang.mature_main_page_home
 import com.wynime.app.ui.lang.mature_detail_favorited
 import com.wynime.app.ui.lang.mature_detail_load_failed
 import com.wynime.app.ui.lang.media_source_results_click_retry
@@ -76,6 +78,8 @@ import com.wynime.app.ui.lang.subject_details_summary
 import com.wynime.app.ui.lang.subject_details_view_all
 import com.wynime.app.ui.lang.subject_progress_continue_watching
 import com.wynime.app.ui.lang.subject_progress_start_watching
+import com.wynime.app.ui.lang.mature_detail_open_plugin_store_install
+import com.wynime.app.ui.lang.mature_detail_source_not_installed
 import com.wynime.app.ui.subject.details.components.SubjectBlurredBackground
 import com.wynime.app.ui.subject.details.components.SubjectDetailsHeaderCompact
 import com.wynime.app.ui.subject.details.components.SubjectDetailsHeaderWide
@@ -270,7 +274,7 @@ fun SourceDetailsPage(
                 navigationIcon = {
                     Row {
                         BackNavigationIconButton(onNavigateBack)
-                        IconButton(onNavigateHome) { Icon(Icons.Rounded.Home, null) }
+                        IconButton(onNavigateHome) { Icon(Icons.Rounded.Home, stringResource(Lang.mature_main_page_home)) }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
@@ -301,8 +305,8 @@ fun SourceDetailsPage(
                     }
                 }
                 val headerModifier = Modifier.padding(
-                    start = 16.dp,
-                    end = 16.dp,
+                    start = WynimeSpacing.lg,
+                    end = WynimeSpacing.lg,
                     top = padding.calculateTopPadding(),
                 )
                 if (currentWindowAdaptiveInfo1().isWidthAtLeastMedium) {
@@ -320,7 +324,7 @@ fun SourceDetailsPage(
             if (episodes.isNotEmpty()) {
                 SubjectPlaybackActions(
                     onShowEpisodeList = { showEpisodes = true },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = WynimeSpacing.lg, vertical = WynimeSpacing.sm),
                 ) {
                     Button(
                         onClick = { playEpisode(resume ?: episodes.first()) },
@@ -337,15 +341,15 @@ fun SourceDetailsPage(
             }
             when {
                 state.isLoading -> Box(
-                    Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                    Modifier.fillMaxWidth().padding(vertical = WynimeSpacing.xxl),
                     contentAlignment = Alignment.Center,
                 ) { CircularProgressIndicator() }
-                state.loadFailed -> Column(Modifier.padding(16.dp)) {
+                state.loadFailed -> Column(Modifier.padding(WynimeSpacing.lg)) {
                     Text(
                         if (isSourceInstalled) {
                             stringResource(Lang.mature_detail_load_failed)
                         } else {
-                            "未安裝來源：這台裝置沒有安裝此作品的來源插件，安裝後即可播放。"
+                            stringResource(Lang.mature_detail_source_not_installed)
                         },
                         modifier = Modifier.testTag("mature_detail_load_failed"),
                         color = MaterialTheme.colorScheme.error,
@@ -359,15 +363,15 @@ fun SourceDetailsPage(
                             onClick = onNavigateToPluginStore,
                             modifier = Modifier.testTag("mature_detail_open_plugin_store"),
                         ) {
-                            Text("前往插件商店安裝")
+                            Text(stringResource(Lang.mature_detail_open_plugin_store_install))
                         }
                     }
                 }
                 else -> {
                     if (channels.size > 1) {
                         FlowRow(
-                            Modifier.padding(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            Modifier.padding(horizontal = WynimeSpacing.lg),
+                            horizontalArrangement = Arrangement.spacedBy(WynimeSpacing.sm),
                         ) {
                             channels.forEach { channel ->
                                 FilterChip(
@@ -380,10 +384,10 @@ fun SourceDetailsPage(
                         }
                     }
                     if (episodeItems.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(WynimeSpacing.md)) {
                             SectionHeader(
                                 stringResource(Lang.subject_details_episodes),
-                                Modifier.padding(horizontal = 16.dp),
+                                Modifier.padding(horizontal = WynimeSpacing.lg),
                             ) {
                                 SectionHeaderCacheButton({ showDownloads = true }, showLabel = false)
                                 SectionHeaderActionButton({ showEpisodes = true }) {
@@ -398,20 +402,20 @@ fun SourceDetailsPage(
                                 onEpisodeClick = { episodes.getOrNull(it.episodeId)?.let(playEpisode) },
                                 onEpisodeLongClick = null,
                                 modifier = Modifier.testTag("mature_episode_list"),
-                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                contentPadding = PaddingValues(horizontal = WynimeSpacing.lg),
                             )
                         }
                     } else {
                         Text(
                             stringResource(Lang.mature_detail_no_episodes),
-                            modifier = Modifier.padding(16.dp).testTag("mature_detail_no_episodes"),
+                            modifier = Modifier.padding(WynimeSpacing.lg).testTag("mature_detail_no_episodes"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     state.detail?.description?.takeIf { it.isNotBlank() }?.let {
                         Column(
-                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            Modifier.fillMaxWidth().padding(horizontal = WynimeSpacing.lg, vertical = 20.dp),
+                            verticalArrangement = Arrangement.spacedBy(WynimeSpacing.sm),
                         ) {
                             Text(stringResource(Lang.subject_details_summary), style = MaterialTheme.typography.titleMedium)
                             SubjectSummarySection(it)

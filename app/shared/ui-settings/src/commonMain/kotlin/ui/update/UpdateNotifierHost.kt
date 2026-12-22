@@ -43,6 +43,10 @@ import com.wynime.app.ui.foundation.layout.currentWindowAdaptiveInfo1
 import com.wynime.app.ui.foundation.layout.isHeightAtLeastMedium
 import com.wynime.app.ui.foundation.layout.isWidthAtLeastMedium
 import com.wynime.utils.platform.annotations.TestOnly
+import com.wynime.app.ui.lang.Lang
+import com.wynime.app.ui.lang.settings_update_new_version
+import com.wynime.app.ui.lang.settings_update_view
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun BoxScope.UpdateNotifier(
@@ -239,16 +243,18 @@ private fun MobileSnackbar(
     onShowDetailsClick: () -> Unit,
     onDismissChanged: (Boolean) -> Unit,
 ) {
+    val newVersionText = stringResource(Lang.settings_update_new_version, version.name)
+    val viewText = stringResource(Lang.settings_update_view)
     LaunchedEffect(version.name) {
         val result = hostState.showSnackbar(
             message = buildString {
-                append("新版本 ${version.name}")
+                append(newVersionText)
 
                 version.majorChanges.firstOrNull()?.let {
                     append("：$it")
                 }
             },
-            actionLabel = "查看",
+            actionLabel = viewText,
             withDismissAction = true,
             duration = SnackbarDuration.Indefinite,
         )

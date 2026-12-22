@@ -17,7 +17,7 @@ import org.jetbrains.compose.resources.stringResource
 object WynimeHelperDestination {
     const val GITHUB_HOME = WynimeBrand.githubHome
     const val GITHUB_CONTRIBUTORS = WynimeBrand.githubContributors
-    const val ANI_WEBSITE = WynimeBrand.githubHome
+    const val WYNIME_WEBSITE = WynimeBrand.githubHome
     const val ISSUE_TRACKER = WynimeBrand.githubIssues
     const val RELEASE_PREFIX = WynimeBrand.githubReleaseTagPrefix
 
@@ -45,7 +45,7 @@ fun HelpDropdown(
         )
         DropdownMenuItem(
             text = { Text(stringResource(Lang.settings_help_website)) },
-            onClick = { browserNavigator.openBrowser(context, WynimeHelperDestination.ANI_WEBSITE) },
+            onClick = { browserNavigator.openBrowser(context, WynimeHelperDestination.WYNIME_WEBSITE) },
         )
     }
 }

@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import com.wynime.app.ui.lang.Lang
 import com.wynime.app.ui.lang.settings_cancel
 import com.wynime.app.ui.lang.settings_media_source_save_button
+import com.wynime.app.ui.lang.settings_sorter_long_press_reorder
 import org.burnoutcrew.reorderable.ReorderableItem
 import org.burnoutcrew.reorderable.detectReorder
 import org.burnoutcrew.reorderable.detectReorderAfterLongPress
@@ -137,7 +138,7 @@ fun <T> SettingsScope.SorterItem(
 
                                             Icon(
                                                 Icons.Rounded.Reorder,
-                                                "长按排序",
+                                                stringResource(Lang.settings_sorter_long_press_reorder),
                                                 Modifier.detectReorder(state),
                                             )
                                         }

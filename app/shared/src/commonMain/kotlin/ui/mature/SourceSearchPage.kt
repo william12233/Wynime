@@ -16,7 +16,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -30,13 +29,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wynime.app.domain.mature.MatureBrowseProvider
 import com.wynime.app.domain.mature.MatureLibraryRepository
 import com.wynime.app.domain.mature.MatureSubjectCard
 import com.wynime.app.ui.adaptive.AdaptiveSearchBar
 import com.wynime.app.ui.foundation.AbstractViewModel
+import com.wynime.app.ui.foundation.IconButton
+import com.wynime.app.ui.foundation.WynimeSpacing
 import com.wynime.app.ui.foundation.launchInBackground
 import com.wynime.app.ui.foundation.layout.WynimeWindowInsets
 import com.wynime.app.ui.foundation.navigation.BackHandler
@@ -48,6 +48,9 @@ import com.wynime.app.ui.lang.mature_search_empty
 import com.wynime.app.ui.lang.mature_search_load_failed
 import com.wynime.app.ui.lang.media_source_results_click_retry
 import com.wynime.app.ui.lang.mature_search_history
+import com.wynime.app.ui.lang.subject_collection_delete_action
+import com.wynime.app.ui.lang.mature_back
+import com.wynime.app.ui.lang.mature_search_delete_history
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -150,12 +153,12 @@ fun SourceSearchPage(
                         placeholder = { Text(stringResource(Lang.exploration_search)) },
                         leadingIcon = {
                             IconButton(onClick = { if (expanded) expanded = false else onNavigateBack() }) {
-                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回")
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(Lang.mature_back))
                             }
                         },
                         trailingIcon = {
                             IconButton(onClick = { expanded = false; viewModel.submit() }) {
-                                Icon(Icons.Rounded.Search, "搜尋")
+                                Icon(Icons.Rounded.Search, stringResource(Lang.exploration_search))
                             }
                         },
                         onSearch = { expanded = false; viewModel.submit(it) },
@@ -173,7 +176,7 @@ fun SourceSearchPage(
                             leadingContent = { Icon(Icons.Rounded.History, null) },
                             trailingContent = {
                                 IconButton(onClick = { viewModel.removeSearchHistory(keyword) }) {
-                                    Icon(Icons.Rounded.Close, "刪除")
+                                    Icon(Icons.Rounded.Close, stringResource(Lang.mature_search_delete_history))
                                 }
                             },
                             modifier = Modifier.clickable { expanded = false; viewModel.submit(keyword) },
@@ -229,7 +232,7 @@ fun SourceSearchPage(
                             Text(
                                 stringResource(Lang.mature_search_history),
                                 style = MaterialTheme.typography.titleSmall,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                modifier = Modifier.padding(horizontal = WynimeSpacing.lg, vertical = WynimeSpacing.md),
                             )
                         }
                         items(searchHistory, key = { it }) { keyword ->
@@ -238,7 +241,7 @@ fun SourceSearchPage(
                                 leadingContent = { Icon(Icons.Rounded.History, null) },
                                 trailingContent = {
                                     IconButton(onClick = { viewModel.removeSearchHistory(keyword) }) {
-                                        Icon(Icons.Rounded.Close, null)
+                                        Icon(Icons.Rounded.Close, stringResource(Lang.subject_collection_delete_action))
                                     }
                                 },
                                 modifier = Modifier.clickable { viewModel.submit(keyword) },

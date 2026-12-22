@@ -16,7 +16,7 @@ import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,7 +24,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.entryProvider
@@ -70,6 +69,7 @@ import com.wynime.app.ui.foundation.widgets.LocalToaster
 import com.wynime.app.ui.foundation.widgets.TopAppBarActionButton
 import com.wynime.app.ui.lang.Lang
 import com.wynime.app.ui.lang.main_network_check_failed
+import com.wynime.app.ui.lang.mature_main_page_home
 import com.wynime.app.ui.mature.SourceDetailsPage
 import com.wynime.app.ui.mature.MatureDetailViewModel
 import com.wynime.app.ui.mature.SourceLibraryPage
@@ -284,7 +284,7 @@ private fun WynimeAppContentImpl(
                         }
                     },
                 ) {
-                    val selfInfo by vm.selfInfo.collectAsState()
+                    val selfInfo by vm.selfInfo.collectAsStateWithLifecycle()
                     MainScreen(
                         page = currentPage,
                         selfInfo = selfInfo,
@@ -342,7 +342,7 @@ private fun WynimeAppContentImpl(
                             ) {
                                 Icon(
                                     Icons.Rounded.Home,
-                                    contentDescription = null,
+                                    contentDescription = stringResource(Lang.mature_main_page_home),
                                 )
                             }
                         }
@@ -426,7 +426,7 @@ private fun WynimeAppContentImpl(
             }
 
             entry<NavRoutes.Caches> { route ->
-                val selfInfo by remember { SelfInfoStateProducer() }.flow.collectAsState(null)
+                val selfInfo by remember { SelfInfoStateProducer() }.flow.collectAsStateWithLifecycle(null)
                 DownloadManagementScreen(
                     vm = viewModel { createDownloadManagementViewModel() },
                     selfInfo = selfInfo,

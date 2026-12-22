@@ -20,12 +20,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.wynime.app.domain.settings.ServiceConnectionTester
 import com.wynime.app.ui.lang.Lang
 import com.wynime.app.ui.lang.settings_framework_not_enabled
 import com.wynime.app.ui.lang.settings_framework_timeout
@@ -50,12 +48,14 @@ typealias ConnectionTester = Tester<ConnectionTestResult>
 fun ConnectionTester(
     id: String,
     testConnection: suspend () -> ConnectionTestResult,
+    scope: CoroutineScope,
 ): ConnectionTester = Tester(
     id,
     testConnection,
     onError = {
         ConnectionTestResult.FAILED
     },
+    scope = scope,
 )
 
 @Stable
@@ -63,6 +63,7 @@ open class Tester<T>(
     val id: String,
     private val onTest: suspend () -> T,
     private val onError: (Throwable) -> T,
+    private val scope: CoroutineScope,
 ) {
     var isTesting by mutableStateOf(false)
     var result: T? by mutableStateOf(null)
@@ -92,9 +93,8 @@ open class Tester<T>(
             }
             throw e
         } finally {
-
-            @OptIn(DelicateCoroutinesApi::class)
-            GlobalScope.launch(Dispatchers.Main) {
+            // test() 可能已被取消，用注入的 scope 回主執行緒清狀態。
+            scope.launch(Dispatchers.Main) {
                 isTesting = false
             }
         }

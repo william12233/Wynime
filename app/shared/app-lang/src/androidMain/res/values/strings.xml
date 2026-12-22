@@ -1390,6 +1390,27 @@
     <string name="settings_wynime_account_delete_prompt">Enter your Wynime account email to confirm.</string>
     <string name="settings_wynime_account_delete_email">Account email</string>
     <string name="settings_wynime_account_delete_confirm">Permanently delete</string>
+    <string name="mature_source_not_installed">Source not installed</string>
+    <string name="mature_remove">Remove</string>
+    <string name="mature_retry">Retry</string>
+    <string name="mature_detail_source_not_installed">Source not installed: this device does not have the source plugin for this work. Install it to play.</string>
+    <string name="mature_detail_open_plugin_store_install">Go to plugin store to install</string>
+    <string name="mature_back">Back</string>
+    <string name="mature_clear_history">Clear history</string>
+    <string name="mature_view_all">View all</string>
+    <string name="mature_search_delete_history">Delete</string>
+    <string name="mature_sync_signed_out_local">Not signed in; favorites and history are kept on this device only</string>
+    <string name="mature_sync_account_required_cross_device">Sign in to a Wynime account for cross-device sync</string>
+    <string name="mature_sync_disabled_local">Sync is off; favorites and history are kept on this device only</string>
+    <string name="mature_sync_not_enabled_yet">Cross-device sync is not enabled yet</string>
+    <string name="mature_sync_sign_in_again">Sign in again</string>
+    <string name="mature_sync_sign_in">Sign in</string>
+    <string name="mature_sync_enable_title">Enable cross-device sync?</string>
+    <string name="mature_sync_enable_warning">Mature mode favorites and watch history will sync to your Wynime account so you can keep watching on other devices. This data is not sent to Bangumi, and search history and downloads are not synced.</string>
+    <string name="mature_sync_not_now_local">Not now; keep on this device only</string>
+    <string name="mature_sync_enable">Enable sync</string>
+    <string name="mature_sync_conflict_title">Local data belongs to another account</string>
+    <string name="mature_sync_conflict_warning">This device\'s mature mode favorites and history previously synced to another Wynime account. Merge the local data into the currently signed-in account, or keep it local without syncing?</string>
+    <string name="mature_sync_keep_local">Keep local, do not sync</string>
+    <string name="mature_sync_merge_into_current">Merge into current account</string>
 </resources>
-
-

@@ -44,7 +44,7 @@ fun WynimeContactList(
         )
 
         SuggestionChip(
-            { browserNavigator.openBrowser(context, WynimeHelperDestination.ANI_WEBSITE) },
+            { browserNavigator.openBrowser(context, WynimeHelperDestination.WYNIME_WEBSITE) },
             icon = {
                 Icon(
                     Icons.Rounded.Public,

@@ -22,9 +22,62 @@ import com.wynime.app.tools.formatDateTime
 import com.wynime.app.ui.settings.framework.components.SettingsScope
 import com.wynime.app.ui.settings.framework.components.SwitchItem
 import com.wynime.app.ui.settings.framework.components.TextItem
+import com.wynime.app.ui.lang.Lang
+import com.wynime.app.ui.lang.settings_cancel
+import com.wynime.app.ui.lang.settings_cloud_sync_pending
+import com.wynime.app.ui.lang.settings_cloud_sync_synced
+import com.wynime.app.ui.lang.settings_cloud_sync_syncing
+import com.wynime.app.ui.lang.settings_mature_sync_account_conflict
+import com.wynime.app.ui.lang.settings_mature_sync_account_required
+import com.wynime.app.ui.lang.settings_mature_sync_acknowledge
+import com.wynime.app.ui.lang.settings_mature_sync_bind_after_first_sync
+import com.wynime.app.ui.lang.settings_mature_sync_bound_account
+import com.wynime.app.ui.lang.settings_mature_sync_bound_other_account
+import com.wynime.app.ui.lang.settings_mature_sync_clear_cloud
+import com.wynime.app.ui.lang.settings_mature_sync_clear_cloud_and_local
+import com.wynime.app.ui.lang.settings_mature_sync_clear_cloud_description
+import com.wynime.app.ui.lang.settings_mature_sync_clear_cloud_only
+import com.wynime.app.ui.lang.settings_mature_sync_clear_cloud_title
+import com.wynime.app.ui.lang.settings_mature_sync_clear_cloud_warning
+import com.wynime.app.ui.lang.settings_mature_sync_clear_local
+import com.wynime.app.ui.lang.settings_mature_sync_clear_local_confirm
+import com.wynime.app.ui.lang.settings_mature_sync_clear_local_description
+import com.wynime.app.ui.lang.settings_mature_sync_clear_local_title
+import com.wynime.app.ui.lang.settings_mature_sync_clear_local_warning
+import com.wynime.app.ui.lang.settings_mature_sync_cross_device
+import com.wynime.app.ui.lang.settings_mature_sync_cross_device_description
+import com.wynime.app.ui.lang.settings_mature_sync_current_account
+import com.wynime.app.ui.lang.settings_mature_sync_disabled_local
+import com.wynime.app.ui.lang.settings_mature_sync_enable
+import com.wynime.app.ui.lang.settings_mature_sync_enable_description
+import com.wynime.app.ui.lang.settings_mature_sync_error_account_required_action
+import com.wynime.app.ui.lang.settings_mature_sync_error_network
+import com.wynime.app.ui.lang.settings_mature_sync_error_network_retry
+import com.wynime.app.ui.lang.settings_mature_sync_error_operation_failed_retry
+import com.wynime.app.ui.lang.settings_mature_sync_error_rejected
+import com.wynime.app.ui.lang.settings_mature_sync_error_sync_failed
+import com.wynime.app.ui.lang.settings_mature_sync_error_unauthorized
+import com.wynime.app.ui.lang.settings_mature_sync_error_unauthorized_retry
+import com.wynime.app.ui.lang.settings_mature_sync_failed_reason
+import com.wynime.app.ui.lang.settings_mature_sync_keep_local
+import com.wynime.app.ui.lang.settings_mature_sync_keep_local_description
+import com.wynime.app.ui.lang.settings_mature_sync_merge_local
+import com.wynime.app.ui.lang.settings_mature_sync_merge_local_description
+import com.wynime.app.ui.lang.settings_mature_sync_not_enabled_yet
+import com.wynime.app.ui.lang.settings_mature_sync_not_signed_in
+import com.wynime.app.ui.lang.settings_mature_sync_now
+import com.wynime.app.ui.lang.settings_mature_sync_now_description
+import com.wynime.app.ui.lang.settings_mature_sync_now_signed_out_description
+import com.wynime.app.ui.lang.settings_mature_sync_operation_failed
+import com.wynime.app.ui.lang.settings_mature_sync_signed_out_local
+import com.wynime.app.ui.lang.settings_mature_sync_status
+import com.wynime.app.ui.lang.settings_mature_sync_synced_at
+import com.wynime.app.ui.lang.settings_mature_sync_title
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.koin.mp.KoinPlatform
+import org.jetbrains.compose.resources.stringResource
+import org.jetbrains.compose.resources.getString
 
 /**
  * 成熟模式同步設定：只在成熟模式顯示，一般模式設定不出現成熟字樣。
@@ -62,19 +115,19 @@ fun SettingsScope.MatureSyncSettingsGroup() {
     val lastSyncText = if (lastSyncAtMillis != null) formatDateTime(lastSyncAtMillis) else null
     val statusText = when (state.phase) {
         MatureSyncPhase.SYNCED ->
-            if (lastSyncText != null) "已同步 · $lastSyncText" else "已同步"
-        MatureSyncPhase.SYNCING -> "同步中…"
-        MatureSyncPhase.PENDING -> "待傳 ${state.pendingCount} 筆"
-        MatureSyncPhase.FAILED -> "同步失敗：${matureSyncErrorText(state.lastError)}"
-        MatureSyncPhase.SIGNED_OUT -> "未登入，僅存本機"
-        MatureSyncPhase.ACCOUNT_REQUIRED -> "需要登入 Wynime 帳號才能同步"
-        MatureSyncPhase.DISABLED -> "同步已關閉，僅存本機"
-        MatureSyncPhase.ACCOUNT_CONFLICT -> "本機資料屬於其他帳號，同步已暫停"
-        MatureSyncPhase.NEEDS_FIRST_SYNC_NOTICE -> "尚未開啟跨裝置同步"
+            if (lastSyncText != null) stringResource(Lang.settings_mature_sync_synced_at, lastSyncText) else stringResource(Lang.settings_cloud_sync_synced)
+        MatureSyncPhase.SYNCING -> stringResource(Lang.settings_cloud_sync_syncing)
+        MatureSyncPhase.PENDING -> stringResource(Lang.settings_cloud_sync_pending, state.pendingCount)
+        MatureSyncPhase.FAILED -> stringResource(Lang.settings_mature_sync_failed_reason, matureSyncErrorText(state.lastError))
+        MatureSyncPhase.SIGNED_OUT -> stringResource(Lang.settings_mature_sync_signed_out_local)
+        MatureSyncPhase.ACCOUNT_REQUIRED -> stringResource(Lang.settings_mature_sync_account_required)
+        MatureSyncPhase.DISABLED -> stringResource(Lang.settings_mature_sync_disabled_local)
+        MatureSyncPhase.ACCOUNT_CONFLICT -> stringResource(Lang.settings_mature_sync_account_conflict)
+        MatureSyncPhase.NEEDS_FIRST_SYNC_NOTICE -> stringResource(Lang.settings_mature_sync_not_enabled_yet)
     }
 
     Group(
-        title = { Text("成熟模式同步") },
+        title = { Text(stringResource(Lang.settings_mature_sync_title)) },
         modifier = Modifier.testTag("mature-sync-settings-group"),
     ) {
         SwitchItem(
@@ -82,22 +135,22 @@ fun SettingsScope.MatureSyncSettingsGroup() {
             onCheckedChange = { enabled ->
                 runAction { syncer.setSyncEnabled(enabled) }
             },
-            title = { Text("跨裝置同步") },
+            title = { Text(stringResource(Lang.settings_mature_sync_cross_device)) },
             description = {
-                Text("收藏與觀看歷史同步到你的 Wynime 帳號，不會傳到 Bangumi。搜尋紀錄與下載不同步。")
+                Text(stringResource(Lang.settings_mature_sync_cross_device_description))
             },
             modifier = Modifier.testTag("mature-sync-enabled-switch"),
         )
         TextItem(
-            title = { Text("同步狀態") },
+            title = { Text(stringResource(Lang.settings_mature_sync_status)) },
             description = { Text(statusText) },
             modifier = Modifier.testTag("mature-sync-status"),
         )
         if (state.phase == MatureSyncPhase.NEEDS_FIRST_SYNC_NOTICE) {
             TextItem(
-                title = { Text("開啟跨裝置同步") },
+                title = { Text(stringResource(Lang.settings_mature_sync_enable)) },
                 description = {
-                    Text("收藏與歷史將同步到你的 Wynime 帳號，不會傳到 Bangumi。")
+                    Text(stringResource(Lang.settings_mature_sync_enable_description))
                 },
                 onClick = { runAction { syncer.confirmFirstSyncNotice(true) } },
                 modifier = Modifier.testTag("mature-sync-confirm-notice"),
@@ -105,26 +158,26 @@ fun SettingsScope.MatureSyncSettingsGroup() {
         }
         if (state.phase == MatureSyncPhase.ACCOUNT_CONFLICT) {
             TextItem(
-                title = { Text("把本機資料併入目前帳號") },
-                description = { Text("本機收藏與歷史將上傳到目前登入的帳號並合併。") },
+                title = { Text(stringResource(Lang.settings_mature_sync_merge_local)) },
+                description = { Text(stringResource(Lang.settings_mature_sync_merge_local_description)) },
                 onClick = { runAction { syncer.resolveAccountConflict(true) } },
                 modifier = Modifier.testTag("mature-sync-conflict-merge"),
             )
             TextItem(
-                title = { Text("保留本機，不同步") },
-                description = { Text("本機資料保留，同步保持關閉。") },
+                title = { Text(stringResource(Lang.settings_mature_sync_keep_local)) },
+                description = { Text(stringResource(Lang.settings_mature_sync_keep_local_description)) },
                 onClick = { runAction { syncer.resolveAccountConflict(false) } },
                 modifier = Modifier.testTag("mature-sync-conflict-keep-local"),
             )
         }
         TextItem(
-            title = { Text("立即同步") },
+            title = { Text(stringResource(Lang.settings_mature_sync_now)) },
             description = {
                 Text(
                     if (state.signedInAccountId == null) {
-                        "登入 Wynime 帳號後可跨裝置同步。"
+                        stringResource(Lang.settings_mature_sync_now_signed_out_description)
                     } else {
-                        "立即推送待傳變更並拉取其他裝置的收藏與歷史。"
+                        stringResource(Lang.settings_mature_sync_now_description)
                     },
                 )
             },
@@ -136,24 +189,27 @@ fun SettingsScope.MatureSyncSettingsGroup() {
             modifier = Modifier.testTag("mature-sync-now"),
         )
         TextItem(
-            title = { Text("綁定帳號") },
+            title = { Text(stringResource(Lang.settings_mature_sync_bound_account)) },
             description = {
                 Text(
                     when {
-                        state.signedInAccountId == null -> "未登入"
+                        state.signedInAccountId == null -> stringResource(Lang.settings_mature_sync_not_signed_in)
                         state.ownerAccountId == null ->
-                            "尚未綁定，首次同步後綁定 ${state.signedInEmail ?: "目前帳號"}"
+                            stringResource(
+                                Lang.settings_mature_sync_bind_after_first_sync,
+                                state.signedInEmail ?: stringResource(Lang.settings_mature_sync_current_account),
+                            )
                         state.ownerAccountId == state.signedInAccountId ->
-                            state.signedInEmail ?: "目前帳號"
-                        else -> "本機資料綁定其他帳號"
+                            state.signedInEmail ?: stringResource(Lang.settings_mature_sync_current_account)
+                        else -> stringResource(Lang.settings_mature_sync_bound_other_account)
                     },
                 )
             },
             modifier = Modifier.testTag("mature-sync-owner"),
         )
         TextItem(
-            title = { Text("清除雲端成熟資料") },
-            description = { Text("刪除 Wynime 帳號雲端的成熟收藏與歷史。") },
+            title = { Text(stringResource(Lang.settings_mature_sync_clear_cloud)) },
+            description = { Text(stringResource(Lang.settings_mature_sync_clear_cloud_description)) },
             onClick = if (state.signedInAccountId == null || busy) {
                 null
             } else {
@@ -162,8 +218,8 @@ fun SettingsScope.MatureSyncSettingsGroup() {
             modifier = Modifier.testTag("mature-sync-clear-cloud"),
         )
         TextItem(
-            title = { Text("清除本機成熟資料") },
-            description = { Text("只清除這台裝置的成熟收藏、歷史與搜尋紀錄，雲端保留。") },
+            title = { Text(stringResource(Lang.settings_mature_sync_clear_local)) },
+            description = { Text(stringResource(Lang.settings_mature_sync_clear_local_description)) },
             onClick = if (busy) null else { { showClearLocal = true } },
             modifier = Modifier.testTag("mature-sync-clear-local"),
         )
@@ -172,13 +228,11 @@ fun SettingsScope.MatureSyncSettingsGroup() {
     if (showClearCloud) {
         AlertDialog(
             onDismissRequest = { showClearCloud = false },
-            title = { Text("清除雲端成熟資料？") },
+            title = { Text(stringResource(Lang.settings_mature_sync_clear_cloud_title)) },
             text = {
                 Column {
                     Text(
-                        "只清雲端：本機資料保留並關閉同步，不會被自動推回雲端；" +
-                            "其他裝置下次同步時本機成熟資料也會被清除。\n\n" +
-                            "雲端與本機一起清：這台與雲端的成熟收藏、歷史全部刪除。",
+                        stringResource(Lang.settings_mature_sync_clear_cloud_warning),
                     )
                     TextButton(
                         onClick = {
@@ -187,12 +241,12 @@ fun SettingsScope.MatureSyncSettingsGroup() {
                         },
                         modifier = Modifier.testTag("mature-sync-clear-cloud-only"),
                     ) {
-                        Text("只清雲端，保留本機並關閉同步")
+                        Text(stringResource(Lang.settings_mature_sync_clear_cloud_only))
                     }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showClearCloud = false }) { Text("取消") }
+                TextButton(onClick = { showClearCloud = false }) { Text(stringResource(Lang.settings_cancel)) }
             },
             confirmButton = {
                 TextButton(
@@ -202,7 +256,7 @@ fun SettingsScope.MatureSyncSettingsGroup() {
                     },
                     modifier = Modifier.testTag("mature-sync-clear-cloud-and-local"),
                 ) {
-                    Text("雲端與本機一起清")
+                    Text(stringResource(Lang.settings_mature_sync_clear_cloud_and_local))
                 }
             },
         )
@@ -210,16 +264,14 @@ fun SettingsScope.MatureSyncSettingsGroup() {
     if (showClearLocal) {
         AlertDialog(
             onDismissRequest = { showClearLocal = false },
-            title = { Text("清除本機成熟資料？") },
+            title = { Text(stringResource(Lang.settings_mature_sync_clear_local_title)) },
             text = {
                 Text(
-                    "只清除這台裝置的成熟收藏、歷史與搜尋紀錄，雲端資料保留。" +
-                        "同步開啟時，其他裝置之後的新變更仍會同步進來；" +
-                        "要全部刪除請用「清除雲端成熟資料」。",
+                    stringResource(Lang.settings_mature_sync_clear_local_warning),
                 )
             },
             dismissButton = {
-                TextButton(onClick = { showClearLocal = false }) { Text("取消") }
+                TextButton(onClick = { showClearLocal = false }) { Text(stringResource(Lang.settings_cancel)) }
             },
             confirmButton = {
                 TextButton(
@@ -229,7 +281,7 @@ fun SettingsScope.MatureSyncSettingsGroup() {
                     },
                     modifier = Modifier.testTag("mature-sync-clear-local-confirm"),
                 ) {
-                    Text("清除本機")
+                    Text(stringResource(Lang.settings_mature_sync_clear_local_confirm))
                 }
             },
         )
@@ -237,28 +289,29 @@ fun SettingsScope.MatureSyncSettingsGroup() {
     errorMessage?.let { message ->
         AlertDialog(
             onDismissRequest = { errorMessage = null },
-            title = { Text("操作失敗") },
+            title = { Text(stringResource(Lang.settings_mature_sync_operation_failed)) },
             text = { Text(message) },
             confirmButton = {
-                TextButton(onClick = { errorMessage = null }) { Text("知道了") }
+                TextButton(onClick = { errorMessage = null }) { Text(stringResource(Lang.settings_mature_sync_acknowledge)) }
             },
         )
     }
 }
 
+@Composable
 private fun matureSyncErrorText(error: MatureSyncError?): String = when (error) {
-    MatureSyncError.UNAUTHORIZED -> "登入已失效，請重新登入"
-    MatureSyncError.ACCOUNT_REQUIRED -> "需要登入 Wynime 帳號才能同步"
-    MatureSyncError.REJECTED -> "部分變更未被伺服器接受，已保留待傳"
-    MatureSyncError.NETWORK -> "網路連線失敗"
-    MatureSyncError.UNKNOWN, null -> "同步失敗"
+    MatureSyncError.UNAUTHORIZED -> stringResource(Lang.settings_mature_sync_error_unauthorized)
+    MatureSyncError.ACCOUNT_REQUIRED -> stringResource(Lang.settings_mature_sync_account_required)
+    MatureSyncError.REJECTED -> stringResource(Lang.settings_mature_sync_error_rejected)
+    MatureSyncError.NETWORK -> stringResource(Lang.settings_mature_sync_error_network)
+    MatureSyncError.UNKNOWN, null -> stringResource(Lang.settings_mature_sync_error_sync_failed)
 }
 
-private fun matureSyncSettingsErrorText(e: Exception): String =
+private suspend fun matureSyncSettingsErrorText(e: Exception): String =
     // MatureSyncException 的 message 是錯誤分類名稱，不含標題或封面資訊。
     when (e.message) {
-        MatureSyncError.UNAUTHORIZED.name -> "登入已失效，請重新登入後再試。"
-        MatureSyncError.ACCOUNT_REQUIRED.name -> "需要登入 Wynime 帳號才能執行此操作。"
-        MatureSyncError.NETWORK.name -> "網路連線失敗，請稍後再試。"
-        else -> "操作失敗，請稍後再試。"
+        MatureSyncError.UNAUTHORIZED.name -> getString(Lang.settings_mature_sync_error_unauthorized_retry)
+        MatureSyncError.ACCOUNT_REQUIRED.name -> getString(Lang.settings_mature_sync_error_account_required_action)
+        MatureSyncError.NETWORK.name -> getString(Lang.settings_mature_sync_error_network_retry)
+        else -> getString(Lang.settings_mature_sync_error_operation_failed_retry)
     }

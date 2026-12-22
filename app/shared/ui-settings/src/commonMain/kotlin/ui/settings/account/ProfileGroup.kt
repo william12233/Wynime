@@ -46,6 +46,75 @@ import com.wynime.app.ui.lang.settings_wynime_account_delete
 import com.wynime.app.ui.lang.settings_wynime_account_delete_warning
 import com.wynime.app.ui.lang.settings_account_tracking_sync_description
 import com.wynime.app.ui.lang.settings_account_tracking_sync_title
+import com.wynime.app.ui.lang.settings_account_tracking_sync_network_error
+import com.wynime.app.ui.lang.settings_cancel
+import com.wynime.app.ui.lang.settings_wynime_account_bangumi_account
+import com.wynime.app.ui.lang.settings_wynime_account_bangumi_link
+import com.wynime.app.ui.lang.settings_wynime_account_bangumi_link_description
+import com.wynime.app.ui.lang.settings_wynime_account_bangumi_linked
+import com.wynime.app.ui.lang.settings_wynime_account_bangumi_linked_description
+import com.wynime.app.ui.lang.settings_wynime_account_bangumi_login
+import com.wynime.app.ui.lang.settings_wynime_account_bangumi_login_description
+import com.wynime.app.ui.lang.settings_wynime_account_bangumi_logout
+import com.wynime.app.ui.lang.settings_wynime_account_bangumi_logout_description
+import com.wynime.app.ui.lang.settings_wynime_account_bangumi_reauthorize
+import com.wynime.app.ui.lang.settings_wynime_account_bangumi_reauthorize_description
+import com.wynime.app.ui.lang.settings_wynime_account_bangumi_unlink
+import com.wynime.app.ui.lang.settings_wynime_account_bangumi_unlink_description
+import com.wynime.app.ui.lang.settings_wynime_account_cancel_authorization
+import com.wynime.app.ui.lang.settings_wynime_account_cancel_authorization_description
+import com.wynime.app.ui.lang.settings_wynime_account_device_current
+import com.wynime.app.ui.lang.settings_wynime_account_device_last_used
+import com.wynime.app.ui.lang.settings_wynime_account_error_cancelled
+import com.wynime.app.ui.lang.settings_wynime_account_error_denied
+import com.wynime.app.ui.lang.settings_wynime_account_error_operation_failed
+import com.wynime.app.ui.lang.settings_wynime_account_error_server
+import com.wynime.app.ui.lang.settings_wynime_account_error_server_not_configured
+import com.wynime.app.ui.lang.settings_wynime_account_error_tap_retry
+import com.wynime.app.ui.lang.settings_wynime_account_error_timeout
+import com.wynime.app.ui.lang.settings_wynime_account_google_login
+import com.wynime.app.ui.lang.settings_wynime_account_google_login_description
+import com.wynime.app.ui.lang.settings_wynime_account_google_not_configured
+import com.wynime.app.ui.lang.settings_wynime_account_legacy_description
+import com.wynime.app.ui.lang.settings_wynime_account_legacy_detected
+import com.wynime.app.ui.lang.settings_wynime_account_legacy_link_description
+import com.wynime.app.ui.lang.settings_wynime_account_logout
+import com.wynime.app.ui.lang.settings_wynime_account_logout_clear_local
+import com.wynime.app.ui.lang.settings_wynime_account_logout_description
+import com.wynime.app.ui.lang.settings_wynime_account_logout_title
+import com.wynime.app.ui.lang.settings_wynime_account_logout_warning
+import com.wynime.app.ui.lang.settings_wynime_account_pending_removals
+import com.wynime.app.ui.lang.settings_wynime_account_pending_removals_summary
+import com.wynime.app.ui.lang.settings_wynime_account_removal_job_authorize_first
+import com.wynime.app.ui.lang.settings_wynime_account_removal_job_failed
+import com.wynime.app.ui.lang.settings_wynime_account_removal_job_retry
+import com.wynime.app.ui.lang.settings_wynime_account_removal_job_waiting
+import com.wynime.app.ui.lang.settings_wynime_account_revoke_device_title
+import com.wynime.app.ui.lang.settings_wynime_account_revoke_device_warning
+import com.wynime.app.ui.lang.settings_wynime_account_revoke_login
+import com.wynime.app.ui.lang.settings_wynime_account_sync_collections_description
+import com.wynime.app.ui.lang.settings_wynime_account_sync_collections_now
+import com.wynime.app.ui.lang.settings_wynime_account_sync_details
+import com.wynime.app.ui.lang.settings_wynime_account_sync_details_description
+import com.wynime.app.ui.lang.settings_wynime_account_title
+import com.wynime.app.ui.lang.settings_wynime_account_unknown_device
+import com.wynime.app.ui.lang.settings_wynime_account_unlink
+import com.wynime.app.ui.lang.settings_wynime_account_unlink_bangumi_title
+import com.wynime.app.ui.lang.settings_wynime_account_unlink_bangumi_warning
+import com.wynime.app.ui.lang.settings_wynime_account_waiting_authorization
+import com.wynime.app.ui.lang.settings_wynime_account_waiting_authorization_description
+import com.wynime.app.ui.lang.settings_wynime_account_web_login_agree
+import com.wynime.app.ui.lang.settings_wynime_account_web_login_decline
+import com.wynime.app.ui.lang.settings_wynime_account_web_login_finish
+import com.wynime.app.ui.lang.settings_wynime_account_web_login_hint
+import com.wynime.app.ui.lang.settings_wynime_account_web_login_title
+import com.wynime.app.ui.lang.settings_wynime_account_web_login_warning
+import com.wynime.app.ui.lang.settings_wynime_account_web_session_active
+import com.wynime.app.ui.lang.settings_wynime_account_web_session_active_description
+import com.wynime.app.ui.lang.settings_wynime_account_web_session_invalid
+import com.wynime.app.ui.lang.settings_wynime_account_web_session_none
+import com.wynime.app.ui.lang.settings_wynime_account_web_session_none_description
+import com.wynime.app.ui.lang.settings_wynime_account_web_session_unsupported
 import com.wynime.app.ui.settings.framework.components.SettingsScope
 import com.wynime.app.ui.settings.framework.components.TextItem
 import org.jetbrains.compose.resources.stringResource
@@ -85,67 +154,60 @@ fun SettingsScope.ProfileGroup(
     if (confirmLogout) {
         AlertDialog(
             onDismissRequest = { confirmLogout = false },
-            title = { Text("登出 Wynime 帳號？") },
+            title = { Text(stringResource(Lang.settings_wynime_account_logout_title)) },
             text = {
                 Text(
-                    "將清除此裝置的 Wynime session、legacy Bangumi session、本機收藏狀態、" +
-                        "播放歷史、搜尋紀錄與未同步的變更。雲端資料保留，重新登入同一帳號可同步回來。",
+                    stringResource(Lang.settings_wynime_account_logout_warning),
                 )
             },
             dismissButton = {
-                TextButton(onClick = { confirmLogout = false }) { Text("取消") }
+                TextButton(onClick = { confirmLogout = false }) { Text(stringResource(Lang.settings_cancel)) }
             },
             confirmButton = {
                 TextButton(onClick = {
                     confirmLogout = false
                     scope.launch { accountVm.logout() }
-                }) { Text("登出並清除本機資料") }
+                }) { Text(stringResource(Lang.settings_wynime_account_logout_clear_local)) }
             },
         )
     }
     if (confirmUnlink) {
         AlertDialog(
             onDismissRequest = { confirmUnlink = false },
-            title = { Text("解除綁定 Bangumi？") },
+            title = { Text(stringResource(Lang.settings_wynime_account_unlink_bangumi_title)) },
             text = {
                 Text(
-                    "Wynime 帳號的收藏與進度保留；尚未同步到 Bangumi 的變更將被隔離，" +
-                        "不會推向之後改綁的 Bangumi 帳號，可在同步詳情確認後重送或捨棄。" +
-                        "伺服器保存的 Bangumi 網頁授權也會失效。",
+                    stringResource(Lang.settings_wynime_account_unlink_bangumi_warning),
                 )
             },
             dismissButton = {
-                TextButton(onClick = { confirmUnlink = false }) { Text("取消") }
+                TextButton(onClick = { confirmUnlink = false }) { Text(stringResource(Lang.settings_cancel)) }
             },
             confirmButton = {
                 TextButton(onClick = {
                     confirmUnlink = false
                     scope.launch { accountVm.unlinkBangumi() }
-                }) { Text("解除綁定") }
+                }) { Text(stringResource(Lang.settings_wynime_account_unlink)) }
             },
         )
     }
     if (webSessionConsent) {
         AlertDialog(
             onDismissRequest = { webSessionConsent = false },
-            title = { Text("授權 Bangumi 網頁登入？") },
+            title = { Text(stringResource(Lang.settings_wynime_account_web_login_title)) },
             text = {
                 Text(
-                    "用途：Bangumi 公開 API 無法刪除收藏。授權後，Wynime 伺服器會加密保存" +
-                        "你的 Bangumi 網頁登入 cookie（chii_*），在你取消收藏時代替你到 bgm.tv 真正刪除。\n\n" +
-                        "風險：持有此 cookie 的人可冒用你的 Bangumi 網頁登入。伺服器以加密方式保存、" +
-                        "不提供讀回，你可隨時在本頁撤銷並銷毀；解除綁定或刪除帳號也會清除。" +
-                        "不授權也可以用，只是取消收藏不會同步刪除 Bangumi 端。",
+                    stringResource(Lang.settings_wynime_account_web_login_warning),
                 )
             },
             dismissButton = {
-                TextButton(onClick = { webSessionConsent = false }) { Text("不授權") }
+                TextButton(onClick = { webSessionConsent = false }) { Text(stringResource(Lang.settings_wynime_account_web_login_decline)) }
             },
             confirmButton = {
                 TextButton(onClick = {
                     webSessionConsent = false
                     scope.launch { accountVm.startBangumiWebLogin() }
-                }) { Text("同意並登入") }
+                }) { Text(stringResource(Lang.settings_wynime_account_web_login_agree)) }
             },
         )
     }
@@ -156,15 +218,15 @@ fun SettingsScope.ProfileGroup(
         ) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth()) {
-                    TextButton(onClick = { accountVm.cancelBangumiWebLogin() }) { Text("取消") }
+                    TextButton(onClick = { accountVm.cancelBangumiWebLogin() }) { Text(stringResource(Lang.settings_cancel)) }
                     Text(
-                        "登入 Bangumi 後按「完成授權」",
+                        stringResource(Lang.settings_wynime_account_web_login_hint),
                         modifier = Modifier.weight(1f).padding(top = 12.dp),
                     )
                     Button(
                         onClick = { scope.launch { accountVm.finishBangumiWebLogin() } },
                         enabled = !accountBusy,
-                    ) { Text("完成授權") }
+                    ) { Text(stringResource(Lang.settings_wynime_account_web_login_finish)) }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     browser.View(Modifier.fillMaxSize())
@@ -175,22 +237,24 @@ fun SettingsScope.ProfileGroup(
     revokeTarget?.let { device ->
         AlertDialog(
             onDismissRequest = { revokeTarget = null },
-            title = { Text("撤銷此裝置的登入？") },
+            title = { Text(stringResource(Lang.settings_wynime_account_revoke_device_title)) },
             text = {
                 Text(
-                    "裝置：${device.deviceName ?: "未知裝置"}\n" +
-                        "最後使用：${formatDateTime(device.lastUsedAtMillis)}\n\n" +
-                        "撤銷後，該裝置需要重新登入 Wynime 帳號。",
+                    stringResource(
+                            Lang.settings_wynime_account_revoke_device_warning,
+                            device.deviceName ?: stringResource(Lang.settings_wynime_account_unknown_device),
+                            formatDateTime(device.lastUsedAtMillis),
+                        ),
                 )
             },
             dismissButton = {
-                TextButton(onClick = { revokeTarget = null }) { Text("取消") }
+                TextButton(onClick = { revokeTarget = null }) { Text(stringResource(Lang.settings_cancel)) }
             },
             confirmButton = {
                 TextButton(onClick = {
                     revokeTarget = null
                     scope.launch { accountVm.revokeDevice(device.deviceId) }
-                }) { Text("撤銷登入") }
+                }) { Text(stringResource(Lang.settings_wynime_account_revoke_login)) }
             },
         )
     }
@@ -222,18 +286,18 @@ fun SettingsScope.ProfileGroup(
             Modifier.padding(vertical = if (currentWindowAdaptiveInfo1().windowSizeClass.isHeightAtLeastExpanded) 36.dp else 24.dp),
         )
 
-        Group({ Text("Wynime 帳號") }) {
+        Group({ Text(stringResource(Lang.settings_wynime_account_title)) }) {
             if (waiting) {
                 TextItem(
-                    title = { Text("等待瀏覽器授權") },
+                    title = { Text(stringResource(Lang.settings_wynime_account_waiting_authorization)) },
                     description = {
-                        Text("請在瀏覽器完成授權，完成後會自動回到 Wynime，不需要複製或貼上網址。")
+                        Text(stringResource(Lang.settings_wynime_account_waiting_authorization_description))
                     },
                     modifier = Modifier.testTag("wynime-waiting-authorization"),
                 )
                 TextItem(
-                    title = { Text("取消授權") },
-                    description = { Text("取消這次授權，可重新嘗試。") },
+                    title = { Text(stringResource(Lang.settings_wynime_account_cancel_authorization)) },
+                    description = { Text(stringResource(Lang.settings_wynime_account_cancel_authorization_description)) },
                     onClick = { accountVm.cancelAuthorization() },
                     modifier = Modifier.testTag("wynime-cancel-authorization"),
                 )
@@ -243,20 +307,20 @@ fun SettingsScope.ProfileGroup(
                     title = {
                         Text(
                             when (error.kind) {
-                                AccountErrorKind.Network -> "網路錯誤"
-                                AccountErrorKind.Denied -> "授權被拒絕"
-                                AccountErrorKind.Timeout -> "授權逾時"
-                                AccountErrorKind.ServerNotConfigured -> "伺服器未設定"
-                                AccountErrorKind.Cancelled -> "已取消"
-                                AccountErrorKind.Server -> "伺服器錯誤"
-                                AccountErrorKind.Unknown -> "操作失敗"
+                                AccountErrorKind.Network -> stringResource(Lang.settings_account_tracking_sync_network_error)
+                                AccountErrorKind.Denied -> stringResource(Lang.settings_wynime_account_error_denied)
+                                AccountErrorKind.Timeout -> stringResource(Lang.settings_wynime_account_error_timeout)
+                                AccountErrorKind.ServerNotConfigured -> stringResource(Lang.settings_wynime_account_error_server_not_configured)
+                                AccountErrorKind.Cancelled -> stringResource(Lang.settings_wynime_account_error_cancelled)
+                                AccountErrorKind.Server -> stringResource(Lang.settings_wynime_account_error_server)
+                                AccountErrorKind.Unknown -> stringResource(Lang.settings_wynime_account_error_operation_failed)
                             },
                         )
                     },
                     description = {
                         Text(
                             if (error.retryable) {
-                                error.message + "點按重試。"
+                                error.message + stringResource(Lang.settings_wynime_account_error_tap_retry)
                             } else {
                                 error.message
                             },
@@ -272,14 +336,13 @@ fun SettingsScope.ProfileGroup(
             }
             if (hasLegacySession && account?.bangumiLinked != true) {
                 TextItem(
-                    title = { Text("偵測到舊版 Bangumi 登入") },
+                    title = { Text(stringResource(Lang.settings_wynime_account_legacy_detected)) },
                     description = {
                         Text(
                             if (account == null) {
-                                "舊版登入方式將逐步停用。請先使用 Google 登入 Wynime 帳號，" +
-                                    "再綁定同一個 Bangumi 帳號，收藏與進度會接續同步。"
+                                stringResource(Lang.settings_wynime_account_legacy_description)
                             } else {
-                                "請綁定同一個 Bangumi 帳號，舊版登入的收藏與進度會接續同步到 Wynime 帳號。"
+                                stringResource(Lang.settings_wynime_account_legacy_link_description)
                             },
                         )
                     },
@@ -288,13 +351,13 @@ fun SettingsScope.ProfileGroup(
             }
             if (account == null) {
                 TextItem(
-                    title = { Text("使用 Google 登入") },
+                    title = { Text(stringResource(Lang.settings_wynime_account_google_login)) },
                     description = {
                         Text(
                             if (accountVm.googleConfigured) {
-                                "登入後可在不同裝置同步收藏、歷史與播放進度。"
+                                stringResource(Lang.settings_wynime_account_google_login_description)
                             } else {
-                                "Google 登入尚未設定完成。"
+                                stringResource(Lang.settings_wynime_account_google_not_configured)
                             },
                         )
                     },
@@ -313,18 +376,18 @@ fun SettingsScope.ProfileGroup(
                 )
             } else {
                 TextItem(
-                    title = { Text(account?.displayName ?: "Wynime 帳號") },
+                    title = { Text(account?.displayName ?: stringResource(Lang.settings_wynime_account_title)) },
                     description = { Text(account?.email ?: "") },
                     modifier = Modifier.testTag("wynime-account"),
                 )
                 TextItem(
-                    title = { Text(if (account?.bangumiLinked == true) "已綁定 Bangumi" else "綁定 Bangumi") },
+                    title = { Text(if (account?.bangumiLinked == true) stringResource(Lang.settings_wynime_account_bangumi_linked) else stringResource(Lang.settings_wynime_account_bangumi_link)) },
                     description = {
                         Text(
                             if (account?.bangumiLinked == true) {
-                                "已連結到目前的 Wynime 帳號。"
+                                stringResource(Lang.settings_wynime_account_bangumi_linked_description)
                             } else {
-                                "選擇性綁定，可匯入 Bangumi 收藏。"
+                                stringResource(Lang.settings_wynime_account_bangumi_link_description)
                             },
                         )
                     },
@@ -336,13 +399,13 @@ fun SettingsScope.ProfileGroup(
                 for (device in devices) {
                     val lastUsed = formatDateTime(device.lastUsedAtMillis)
                     TextItem(
-                        title = { Text(device.deviceName ?: "未知裝置") },
+                        title = { Text(device.deviceName ?: stringResource(Lang.settings_wynime_account_unknown_device)) },
                         description = {
                             Text(
                                 if (device.current) {
-                                    "目前裝置 · 最後使用 $lastUsed"
+                                    stringResource(Lang.settings_wynime_account_device_current, lastUsed)
                                 } else {
-                                    "最後使用 $lastUsed · 點按撤銷此裝置的登入"
+                                    stringResource(Lang.settings_wynime_account_device_last_used, lastUsed)
                                 },
                             )
                         },
@@ -353,8 +416,8 @@ fun SettingsScope.ProfileGroup(
                     )
                 }
                 TextItem(
-                    title = { Text("登出 Wynime 帳號") },
-                    description = { Text("清除此裝置的 session 與本機帳號資料；雲端資料保留。") },
+                    title = { Text(stringResource(Lang.settings_wynime_account_logout)) },
+                    description = { Text(stringResource(Lang.settings_wynime_account_logout_description)) },
                     onClick = { confirmLogout = true },
                     modifier = Modifier.testTag("wynime-logout"),
                 )
@@ -373,14 +436,14 @@ fun SettingsScope.ProfileGroup(
             if (account?.bangumiLinked == true) {
                 Group({ Text("Bangumi") }) {
                     TextItem(
-                        title = { Text("立即同步收藏") },
-                        description = { Text(syncMessage ?: "透過 Wynime 同步收藏，並重試未完成的變更。") },
+                        title = { Text(stringResource(Lang.settings_wynime_account_sync_collections_now)) },
+                        description = { Text(syncMessage ?: stringResource(Lang.settings_wynime_account_sync_collections_description)) },
                         onClick = if (accountBusy) null else { { scope.launch { accountVm.syncCollections() } } },
                         modifier = Modifier.testTag("bangumi-tracking-sync-entry"),
                     )
                     TextItem(
-                        title = { Text("同步詳情") },
-                        description = { Text("同步狀態、上次同步時間、待傳與隔離佇列。") },
+                        title = { Text(stringResource(Lang.settings_wynime_account_sync_details)) },
+                        description = { Text(stringResource(Lang.settings_wynime_account_sync_details_description)) },
                         onClick = onNavigateToBangumiSync,
                         modifier = Modifier.testTag("wynime-sync-details-entry"),
                     )
@@ -388,20 +451,20 @@ fun SettingsScope.ProfileGroup(
                         title = {
                             Text(
                                 when (webSessionStatus?.status) {
-                                    "active" -> "Bangumi 網頁授權：已授權"
-                                    "invalid" -> "Bangumi 網頁授權：已失效，請重新登入"
-                                    else -> "Bangumi 網頁授權：未授權"
+                                    "active" -> stringResource(Lang.settings_wynime_account_web_session_active)
+                                    "invalid" -> stringResource(Lang.settings_wynime_account_web_session_invalid)
+                                    else -> stringResource(Lang.settings_wynime_account_web_session_none)
                                 },
                             )
                         },
                         description = {
                             Text(
                                 if (!accountVm.webLoginSupported) {
-                                    "此平台不支援 app 內網頁登入，取消收藏不會自動真刪 Bangumi 端。"
+                                    stringResource(Lang.settings_wynime_account_web_session_unsupported)
                                 } else if (webSessionStatus?.authorized == true) {
-                                    "取消收藏會自動在 Bangumi 真刪。點按可撤銷並銷毀授權。"
+                                    stringResource(Lang.settings_wynime_account_web_session_active_description)
                                 } else {
-                                    "授權後取消收藏會自動在 Bangumi 真刪，不需跳瀏覽器手刪。"
+                                    stringResource(Lang.settings_wynime_account_web_session_none_description)
                                 },
                             )
                         },
@@ -422,12 +485,15 @@ fun SettingsScope.ProfileGroup(
                         }
                         if (pendingJobs.isNotEmpty()) {
                             TextItem(
-                                title = { Text("待刪收藏 ${pendingJobs.size} 筆") },
+                                title = { Text(stringResource(Lang.settings_wynime_account_pending_removals, pendingJobs.size)) },
                                 description = {
                                     Text(
-                                        "等待中 ${pendingJobs.count { it.status == "queued" || it.status == "running" }} · " +
-                                            "需重新授權 ${pendingJobs.count { it.status == "awaiting_auth" }} · " +
-                                            "失敗 ${pendingJobs.count { it.status == "failed" }}",
+                                        stringResource(
+                                            Lang.settings_wynime_account_pending_removals_summary,
+                                            pendingJobs.count { it.status == "queued" || it.status == "running" },
+                                            pendingJobs.count { it.status == "awaiting_auth" },
+                                            pendingJobs.count { it.status == "failed" },
+                                        ),
                                     )
                                 },
                                 onClick = { scope.launch { accountVm.refreshWebSessionAndJobs() } },
@@ -435,14 +501,20 @@ fun SettingsScope.ProfileGroup(
                             )
                             for (job in pendingJobs.filter { it.status == "failed" || it.status == "awaiting_auth" }) {
                                 TextItem(
-                                    title = { Text("條目 ${job.subjectId} 刪除${if (job.status == "failed") "失敗" else "等待授權"}") },
+                                    title = { Text(
+                                        if (job.status == "failed") {
+                                            stringResource(Lang.settings_wynime_account_removal_job_failed, job.subjectId)
+                                        } else {
+                                            stringResource(Lang.settings_wynime_account_removal_job_waiting, job.subjectId)
+                                        },
+                                    ) },
                                     description = {
                                         Text(
                                             job.lastError
                                                 ?: if (job.status == "awaiting_auth") {
-                                                    "請先完成 Bangumi 網頁授權，待刪會自動繼續。"
+                                                    stringResource(Lang.settings_wynime_account_removal_job_authorize_first)
                                                 } else {
-                                                    "點按重試刪除。"
+                                                    stringResource(Lang.settings_wynime_account_removal_job_retry)
                                                 },
                                         )
                                     },
@@ -461,16 +533,16 @@ fun SettingsScope.ProfileGroup(
                         }
                     }
                     TextItem(
-                        title = { Text("重新授權 Bangumi") },
-                        description = { Text("僅在授權失效時使用。Wynime 帳號會保持登入。") },
+                        title = { Text(stringResource(Lang.settings_wynime_account_bangumi_reauthorize)) },
+                        description = { Text(stringResource(Lang.settings_wynime_account_bangumi_reauthorize_description)) },
                         onClick = if (accountBusy) null else { {
                             scope.launch { accountVm.linkBangumi { url -> browserNavigator.openBrowser(context, url) } }
                         } },
                         modifier = Modifier.testTag("wynime-bangumi-reauthorize"),
                     )
                     TextItem(
-                        title = { Text("解除綁定 Bangumi") },
-                        description = { Text("保留 Wynime 帳號的收藏與進度。") },
+                        title = { Text(stringResource(Lang.settings_wynime_account_bangumi_unlink)) },
+                        description = { Text(stringResource(Lang.settings_wynime_account_bangumi_unlink_description)) },
                         onClick = if (accountBusy) null else { { confirmUnlink = true } },
                         modifier = Modifier.testTag("wynime-bangumi-unlink"),
                     )
@@ -478,12 +550,12 @@ fun SettingsScope.ProfileGroup(
             }
         } else Group({ Text("Bangumi") }) {
             TextItem(
-                title = { Text(if (isLoggedIn) "Bangumi 帳號" else "登入 Bangumi") },
+                title = { Text(if (isLoggedIn) stringResource(Lang.settings_wynime_account_bangumi_account) else stringResource(Lang.settings_wynime_account_bangumi_login)) },
                 description = {
                     Text(
                         state.selfInfo.loadError?.let { selfInfoLoadErrorText(it) }
                             ?: selfInfo?.bangumiUsername
-                            ?: "使用 Bangumi 帳號登入以同步收藏與播放進度。",
+                            ?: stringResource(Lang.settings_wynime_account_bangumi_login_description),
                     )
                 },
                 icon = { Image(Icons.Default.BangumiNext, contentDescription = "Bangumi") },
@@ -498,8 +570,8 @@ fun SettingsScope.ProfileGroup(
             )
             if (isLoggedIn) {
                 TextItem(
-                    title = { Text("登出") },
-                    description = { Text("清除此裝置的 Bangumi session。") },
+                    title = { Text(stringResource(Lang.settings_wynime_account_bangumi_logout)) },
+                    description = { Text(stringResource(Lang.settings_wynime_account_bangumi_logout_description)) },
                     onClick = {
                         asyncHandler.launch { vm.logout() }
                     },

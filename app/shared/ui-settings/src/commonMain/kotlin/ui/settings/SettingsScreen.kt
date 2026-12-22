@@ -23,7 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
@@ -136,7 +136,6 @@ import com.wynime.app.ui.lang.settings_tab_player
 import com.wynime.app.ui.lang.settings_tab_proxy
 import com.wynime.app.ui.lang.settings_tab_settings_backup
 import com.wynime.app.ui.lang.settings_tab_storage
-import com.wynime.app.ui.lang.settings_tab_theme
 import com.wynime.app.ui.lang.settings_tab_update
 import com.wynime.app.ui.lang.settings_account_tracking_sync_title
 import com.wynime.app.ui.settings.account.ProfileGroup
@@ -188,7 +187,7 @@ fun SettingsScreen(
     )
     val layoutParameters = ListDetailLayoutParameters.calculate(navigator.scaffoldDirective)
     var lastSelectedTab by rememberSaveable(initialTab) {
-        mutableStateOf(initialTab)
+        mutableStateOf(initialTab?.canonicalTab())
     }
     LaunchedEffect(Unit) {
         if (lastSelectedTab == null && !layoutParameters.preferSinglePane) {
@@ -202,7 +201,7 @@ fun SettingsScreen(
     fun navigateToTab(tab: SettingsTab) {
         coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
             navigator.navigateTo(ListDetailPaneScaffoldRole.Detail)
-            lastSelectedTab = tab
+            lastSelectedTab = tab.canonicalTab()
         }
     }
 
@@ -245,7 +244,6 @@ fun SettingsScreen(
 
             Title(stringResource(Lang.settings_category_app_ui))
             Item(SettingsTab.APPEARANCE)
-            Item(SettingsTab.THEME)
 
             Title(stringResource(Lang.settings_category_data_playback))
             Item(SettingsTab.PLAYER)
@@ -256,15 +254,11 @@ fun SettingsScreen(
             Item(SettingsTab.PROXY)
 
             Item(SettingsTab.STORAGE)
+            Item(SettingsTab.SETTINGS_BACKUP)
 
             Title(stringResource(Lang.settings_category_others))
             Item(SettingsTab.UPDATE)
-            Item(SettingsTab.LOG)
             Item(SettingsTab.ABOUT)
-            if (vm.isInDebugMode) {
-                Item(SettingsTab.DEBUG)
-            }
-            Item(SettingsTab.SETTINGS_BACKUP)
         },
         tabContent = { currentTab ->
             val tabModifier = Modifier
@@ -289,6 +283,12 @@ fun SettingsScreen(
                         onClickSource = { browserNavigator.openBrowser(context, WynimeHelperDestination.GITHUB_HOME) },
                         onClickAcknowledgements = {
                             navigateTo(DetailPaneRoutes.Acknowledgements)
+                        },
+                        onClickLog = { navigateToTab(SettingsTab.LOG) },
+                        onClickDebug = if (vm.isInDebugMode) {
+                            { navigateToTab(SettingsTab.DEBUG) }
+                        } else {
+                            null
                         },
                         modifier = tabModifier,
                     )
@@ -316,8 +316,10 @@ fun SettingsScreen(
                                 onNavigateToOAuth = onNavigateToOAuth,
                             )
 
-                            SettingsTab.APPEARANCE -> AppearanceGroup(vm.uiSettings)
-                            SettingsTab.THEME -> ThemeGroup(vm.themeSettings)
+                            SettingsTab.APPEARANCE, SettingsTab.THEME -> {
+                                AppearanceGroup(vm.uiSettings)
+                                ThemeGroup(vm.themeSettings)
+                            }
                             SettingsTab.UPDATE -> SoftwareUpdateGroup(vm.softwareUpdateGroupState)
                             SettingsTab.PLAYER -> {
                                 PlayerGroup(
@@ -407,7 +409,7 @@ internal fun SettingsPageLayout(
         TopAppBarDefaults.enterAlwaysScrollBehavior()
     }
 
-    val listPaneScrollState = rememberScrollState()
+    val listPaneScrollState = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
     val topAppBarSize = if (LocalPlatform.current.hasScrollingBug()) {
         TopAppBarSize.SMALL
     } else {
@@ -472,7 +474,7 @@ internal fun SettingsPageLayout(
                                 NavigationDrawerItem(
                                     icon = { Icon(getIcon(item), contentDescription = null) },
                                     label = { Text(getName(item)) },
-                                    selected = item == currentTab() && highlightSelectedItemState.value,
+                                    selected = item.selectionTab() == currentTab()?.selectionTab() && highlightSelectedItemState.value,
                                     onClick = {
                                         onSelectedTab(item)
                                     },
@@ -560,10 +562,12 @@ internal fun SettingsPageLayout(
                             }
                         }
                     }
+                    val detailScrollState =
+                        rememberSaveable(navigationTab, saver = ScrollState.Saver) { ScrollState(0) }
                     Column(
                         Modifier
                             .ifThen(scrollable) {
-                                verticalScroll(rememberScrollState())
+                                verticalScroll(detailScrollState)
                             }
                             .padding(horizontal = SettingsScope.itemExtraHorizontalPadding)
                             .fillMaxWidth()
@@ -921,6 +925,17 @@ abstract class SettingsDrawerScope internal constructor() : ColumnScope {
     }
 }
 
+// THEME 內容併入 APPEARANCE 頁；舊版還原出的 THEME 導向同一頁，enum 值保留不刪。
+private fun SettingsTab.canonicalTab(): SettingsTab =
+    if (this == SettingsTab.THEME) SettingsTab.APPEARANCE else this
+
+// LOG / DEBUG 入口在關於頁內，停留在該頁時高亮關於。
+private fun SettingsTab.selectionTab(): SettingsTab = when (this) {
+    SettingsTab.THEME -> SettingsTab.APPEARANCE
+    SettingsTab.LOG, SettingsTab.DEBUG -> SettingsTab.ABOUT
+    else -> this
+}
+
 @Stable
 private fun getIcon(tab: SettingsTab): ImageVector {
     return when (tab) {
@@ -947,7 +962,7 @@ private fun getName(tab: SettingsTab): String {
     return when (tab) {
         SettingsTab.PROFILE -> stringResource(Lang.settings_tab_account)
         SettingsTab.APPEARANCE -> stringResource(Lang.settings_tab_appearance)
-        SettingsTab.THEME -> stringResource(Lang.settings_tab_theme)
+        SettingsTab.THEME -> stringResource(Lang.settings_tab_appearance)
         SettingsTab.PLAYER -> stringResource(Lang.settings_tab_player)
         SettingsTab.MEDIA_SOURCE -> stringResource(Lang.settings_tab_media_source)
         SettingsTab.MEDIA_SELECTOR -> stringResource(Lang.settings_tab_media_selector)

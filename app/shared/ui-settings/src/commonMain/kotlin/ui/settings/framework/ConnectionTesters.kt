@@ -27,7 +27,7 @@ fun ConnectionTester(
     testConnection: suspend () -> ConnectionTestResult,
     backgroundScope: CoroutineScope,
 ) = propertyDelegateProvider {
-    SingleTester(ConnectionTester(it.name, testConnection), backgroundScope)
+    SingleTester(ConnectionTester(it.name, testConnection, backgroundScope), backgroundScope)
 }
 
 interface ConnectionTesterRunner<T : Tester<*>> {

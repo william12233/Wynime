@@ -11,6 +11,16 @@ import com.wynime.app.ui.settings.framework.SettingsState
 import com.wynime.app.ui.settings.framework.components.DropdownItem
 import com.wynime.app.ui.settings.framework.components.SettingsScope
 import com.wynime.utils.platform.isDesktop
+import com.wynime.app.ui.lang.Lang
+import com.wynime.app.ui.lang.settings_video_resolver_auto_select
+import com.wynime.app.ui.lang.settings_video_resolver_browser_count
+import com.wynime.app.ui.lang.settings_video_resolver_browser_count_description
+import com.wynime.app.ui.lang.settings_video_resolver_browser_count_value
+import com.wynime.app.ui.lang.settings_video_resolver_browser_engine
+import com.wynime.app.ui.lang.settings_video_resolver_browser_engine_description
+import com.wynime.app.ui.lang.settings_video_resolver_edge_browser
+import com.wynime.app.ui.lang.settings_video_resolver_title
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun SettingsScope.VideoResolverGroup(
@@ -26,15 +36,15 @@ internal fun SettingsScope.VideoResolverGroup(
 
     Group(
         title = {
-            Text("视频解析")
+            Text(stringResource(Lang.settings_video_resolver_title))
         },
         modifier = modifier,
     ) {
         val itemText: @Composable (WebViewDriver) -> Unit = {
             when (it) {
                 WebViewDriver.CHROME -> Text("Chrome")
-                WebViewDriver.EDGE -> Text("Edge浏览器")
-                WebViewDriver.AUTO -> Text("自动选择")
+                WebViewDriver.EDGE -> Text(stringResource(Lang.settings_video_resolver_edge_browser))
+                WebViewDriver.AUTO -> Text(stringResource(Lang.settings_video_resolver_auto_select))
             }
         }
         DropdownItem(
@@ -49,13 +59,13 @@ internal fun SettingsScope.VideoResolverGroup(
                     ),
                 )
             },
-            title = { Text("浏览器引擎") },
-            description = { Text("播放部分视频源时需要使用无头浏览器引擎，请在电脑上安装 Chrome 或 Edge 浏览器，Safari 不支持") },
+            title = { Text(stringResource(Lang.settings_video_resolver_browser_engine)) },
+            description = { Text(stringResource(Lang.settings_video_resolver_browser_engine_description)) },
         )
         DropdownItem(
             selected = { config.effectiveDataSourceBrowserConcurrency },
             values = { VideoResolverSettings.DataSourceBrowserConcurrencyOptions },
-            itemText = { Text("$it 个") },
+            itemText = { Text(stringResource(Lang.settings_video_resolver_browser_count_value, it)) },
             onSelect = {
                 videoResolverSettingsState.update(
                     config.copy(
@@ -63,8 +73,8 @@ internal fun SettingsScope.VideoResolverGroup(
                     ),
                 )
             },
-            title = { Text("数据源查询浏览器数") },
-            description = { Text("限制数据源查询阶段可同时使用的浏览器数量，例如验证码处理") },
+            title = { Text(stringResource(Lang.settings_video_resolver_browser_count)) },
+            description = { Text(stringResource(Lang.settings_video_resolver_browser_count_description)) },
         )
     }
 }

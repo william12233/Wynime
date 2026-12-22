@@ -27,6 +27,16 @@ import com.wynime.app.domain.sourceplugin.signerFingerprintChanged
 import com.wynime.app.domain.sourceplugin.withoutMatureEntries
 import com.wynime.app.mode.AppMode
 import com.wynime.source.plugin.api.SourceHttpClient
+import com.wynime.app.ui.lang.Lang
+import com.wynime.app.ui.lang.settings_plugin_store_index_signature_mismatch
+import com.wynime.app.ui.lang.settings_plugin_store_index_signed
+import com.wynime.app.ui.lang.settings_plugin_store_index_snapshot_fallback
+import com.wynime.app.ui.lang.settings_plugin_store_index_unsigned
+import com.wynime.app.ui.lang.settings_plugin_store_no_package_for_platform
+import com.wynime.app.ui.lang.settings_plugin_store_third_party_fetch_failed
+import com.wynime.app.ui.lang.settings_plugin_store_third_party_http_client_required
+import com.wynime.app.ui.lang.settings_plugin_store_third_party_https_required
+import org.jetbrains.compose.resources.getString
 
 /** 商店條目與其來源索引；官方與第三方條目以來源區分信任。 */
 data class StoreAvailableEntry(
@@ -110,10 +120,10 @@ class SourcePluginStoreState(
                         ?.signerFingerprint
                     _trustNotice.value = when (val trust = result.trust) {
                         is IndexTrustResult.Verified ->
-                            "官方索引已簽章（${trust.keyId} · 指紋 ${trust.signerFingerprint}）"
+                            getString(Lang.settings_plugin_store_index_signed, trust.keyId, trust.signerFingerprint)
                         is IndexTrustResult.UnsignedDegraded ->
-                            "官方索引未簽章：${trust.reason}，安裝前請確認來源與雜湊"
-                        is IndexTrustResult.Rejected -> "官方索引簽章不符：${trust.reason}"
+                            getString(Lang.settings_plugin_store_index_unsigned, trust.reason)
+                        is IndexTrustResult.Rejected -> getString(Lang.settings_plugin_store_index_signature_mismatch, trust.reason)
                     }
                     entries += result.index.plugins
                         .filter { it.mature == matureMode }
@@ -135,8 +145,11 @@ class SourcePluginStoreState(
                     if (matureMode) {
                         // 成熟索引抓取失敗：釘版快照 fallback，並明示。
                         entries += officialEntry(PreviewCatalog.entry, signerFingerprint = null)
-                        _trustNotice.value = "索引抓取失敗，顯示釘版快照（黃果 v" +
-                            "${PreviewCatalog.entry.version}）：${e.message ?: e::class.simpleName}"
+                        _trustNotice.value = getString(
+                            Lang.settings_plugin_store_index_snapshot_fallback,
+                            PreviewCatalog.entry.version,
+                            e.message ?: e::class.simpleName ?: "Unknown error",
+                        )
                     } else {
                         throw e
                     }
@@ -159,8 +172,11 @@ class SourcePluginStoreState(
                         }
                         .onFailure { e ->
                             if (e is CancellationException) throw e
-                            _error.value = "第三方索引 $customUrl 抓取失敗：" +
-                                (e.message ?: e::class.simpleName)
+                            _error.value = getString(
+                                Lang.settings_plugin_store_third_party_fetch_failed,
+                                customUrl,
+                                e.message ?: e::class.simpleName ?: "Unknown error",
+                            )
                         }
                 }
                 _available.value = latestEntries(entries)
@@ -198,7 +214,7 @@ class SourcePluginStoreState(
         if (parsed == null || parsed.protocol.name != "https" || parsed.host.isBlank() ||
             !normalized.endsWith("/index.json")
         ) {
-            _error.value = "第三方索引必須是 https 的 index.json URL"
+            _error.value = getString(Lang.settings_plugin_store_third_party_https_required)
             return@launch
         }
         repositoryCache.updateData { current ->
@@ -251,7 +267,8 @@ class SourcePluginStoreState(
                 .firstOrNull { it.installed.id == available.entry.id }?.installed
             _pendingInstall.value = PendingPluginInstall(
                 available = available,
-                artifactSha256Prefix = artifact?.sha256?.take(12) ?: "（無此平台套件）",
+                artifactSha256Prefix = artifact?.sha256?.take(12)
+                    ?: getString(Lang.settings_plugin_store_no_package_for_platform),
                 signerChanged = current != null && signerFingerprintChanged(
                     current.signerFingerprint,
                     available.signerFingerprint,
@@ -276,12 +293,12 @@ class SourcePluginStoreState(
         _pendingInstall.value = null
     }
 
-    private fun clientFor(available: StoreAvailableEntry): SourcePluginRepositoryClient =
+    private suspend fun clientFor(available: StoreAvailableEntry): SourcePluginRepositoryClient =
         if (available.isOfficial) {
             repositoryClient
         } else {
             customClient(available.sourceIndexUrl)
-                ?: error("第三方索引需要 HTTP client 才能安裝")
+                ?: error(getString(Lang.settings_plugin_store_third_party_http_client_required))
         }
 
     fun setEnabled(pluginId: String, enabled: Boolean): Job = runPluginOperation(pluginId) {

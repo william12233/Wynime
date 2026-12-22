@@ -55,6 +55,10 @@ class BangumiTrackingSyncApiImpl(
                         subjectId = collection.subjectId,
                         type = collection.type.toUnifiedCollectionType(),
                         updatedAt = collection.updatedAt.toEpochMilliseconds(),
+                        rate = collection.rate,
+                        comment = collection.comment,
+                        tags = collection.tags,
+                        isPrivate = collection.`private`,
                     )
                 },
                 total = page.total,
@@ -74,6 +78,10 @@ class BangumiTrackingSyncApiImpl(
                     subjectId = collection.subjectId,
                     type = collection.type.toUnifiedCollectionType(),
                     updatedAt = collection.updatedAt.toEpochMilliseconds(),
+                    rate = collection.rate,
+                    comment = collection.comment,
+                    tags = collection.tags,
+                    isPrivate = collection.`private`,
                 )
             }
         } catch (e: ClientRequestException) {

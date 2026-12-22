@@ -45,6 +45,7 @@ import com.wynime.app.data.repository.subject.BangumiCollectionSyncCoordinator
 import com.wynime.app.data.repository.subject.BangumiCollectionSyncEnqueuer
 import com.wynime.app.data.repository.subject.BangumiCollectionSyncer
 import com.wynime.app.data.repository.subject.BangumiTrackingMetadataRepository
+import com.wynime.app.data.repository.subject.BangumiTrackingSyncRepository
 import com.wynime.app.data.repository.repositoryModules
 import com.wynime.app.data.repository.subject.SetSubjectCollectionTypeOrDeleteUseCase
 import com.wynime.app.data.repository.subject.SetSubjectCollectionTypeOrDeleteUseCaseImpl
@@ -315,6 +316,8 @@ private fun KoinApplication.otherModules(
             scope = coroutineScope,
             signedInFlow = get<TokenRepository>().syncIdentity.map { !it.isNullOrBlank() },
             networkAvailableFlow = get<NetworkAvailabilityMonitor>().isAvailableFlow,
+            // Bangumi 網頁改動定期回拉（內部節流 5 分鐘）共用同一排程。
+            initialParticipants = listOf(get<BangumiTrackingSyncRepository>()),
         )
     }
     single<BangumiCollectionSyncEnqueuer> { get<BangumiCollectionSyncer>() }

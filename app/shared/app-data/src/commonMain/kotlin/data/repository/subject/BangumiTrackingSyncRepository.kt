@@ -11,6 +11,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
@@ -30,6 +32,9 @@ import com.wynime.app.data.repository.RepositoryException.Companion.wrapOrThrowC
 import com.wynime.app.data.repository.user.AccessTokenSession
 import com.wynime.app.data.repository.user.TokenRepository
 import com.wynime.app.data.network.SubjectService
+import com.wynime.app.data.repository.sync.CloudSyncParticipantStatus
+import com.wynime.app.data.repository.sync.CloudSyncPhase
+import com.wynime.app.data.repository.sync.PeriodicSyncParticipant
 import com.wynime.datasources.api.topic.UnifiedCollectionType
 import com.wynime.utils.platform.currentTimeMillis
 import com.wynime.utils.logging.debug
@@ -355,7 +360,11 @@ class BangumiTrackingSyncRepository(
     private val serviceScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     private val syncCoordinator: BangumiSyncCoordinator = BangumiSyncCoordinator(),
     private val collectionSyncCoordinator: BangumiCollectionSyncCoordinator? = null,
-) : BangumiTrackingSyncEnqueuer {
+    private val collectionSyncEnqueuer: BangumiCollectionSyncEnqueuer? = null,
+) : BangumiTrackingSyncEnqueuer, PeriodicSyncParticipant {
+    private val _syncStatus = MutableStateFlow(CloudSyncParticipantStatus())
+    override val syncStatus: StateFlow<CloudSyncParticipantStatus> = _syncStatus.asStateFlow()
+    private var lastWebPullAtMillis: Long = 0L
     private val syncLock = Mutex()
     private var runningSync: Deferred<BangumiTrackingSyncResult>? = null
     private val pendingJobs = mutableMapOf<Int, Job>()
@@ -382,6 +391,145 @@ class BangumiTrackingSyncRepository(
                 }
             }
         }
+    }
+
+    /**
+     * 共用前景排程觸發點：定期把 Bangumi 網頁端改動（狀態/評分/刪除）拉回 app。
+     * 全量分頁成本高，節流為最少間隔 [WEB_PULL_MIN_INTERVAL_MILLIS]。
+     */
+    override fun requestSync() {
+        val now = currentTimeMillis()
+        if (now - lastWebPullAtMillis < WEB_PULL_MIN_INTERVAL_MILLIS) return
+        lastWebPullAtMillis = now
+        serviceScope.launch {
+            try {
+                pullBangumiWebChanges()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                logger.warn(e) { "Bangumi web pull failed; will retry on a later cycle" }
+                _syncStatus.value = _syncStatus.value.copy(
+                    phase = CloudSyncPhase.FAILED,
+                    lastError = e.message,
+                )
+            }
+        }
+    }
+
+    /**
+     * 只套用「遠端較新」的網頁改動並回寫 cloud 佇列，讓其他裝置也收到；
+     * 本機有 pending 或本機較新者不覆寫，交由既有 LWW/全量對帳裁決。
+     * 回傳套用筆數。
+     */
+    suspend fun pullBangumiWebChanges(): Int {
+        val user = currentBangumiUser() ?: return 0
+        val accountKey = metadataRepository.adoptAccount(user)
+        val fetched = fetchAllCollections(user.username)
+        ensureActiveAccount(accountKey)
+        val remote = fetched.items.associateBy { it.subjectId }
+        val local = subjectCollectionDao.listAll().associateBy { it.subjectId }
+        val metadata = metadataRepository.metadataFor(accountKey).associateBy { it.subjectId }
+        var applied = 0
+        for ((subjectId, remoteSubject) in remote) {
+            val localEntity = local[subjectId] ?: continue
+            val meta = metadata[subjectId]
+            if (meta?.pendingOperation != null || meta?.pendingType != null ||
+                meta?.localDeletedAt != null
+            ) continue
+            if (remoteSubject.updatedAt <= localEntity.lastUpdated) continue
+            if (meta?.remoteUpdatedAt != null && remoteSubject.updatedAt <= meta.remoteUpdatedAt) continue
+            val typeChanged = localEntity.collectionType != remoteSubject.type
+            val ratingChanged = localEntity.selfRatingInfo.score != remoteSubject.rate ||
+                localEntity.selfRatingInfo.comment != remoteSubject.comment ||
+                localEntity.selfRatingInfo.tags != remoteSubject.tags ||
+                localEntity.selfRatingInfo.isPrivate != remoteSubject.isPrivate
+            if (!typeChanged && !ratingChanged) continue
+            if (typeChanged) {
+                subjectCollectionDao.updateType(
+                    subjectId = subjectId,
+                    collectionType = remoteSubject.type,
+                    lastUpdated = remoteSubject.updatedAt,
+                    lastFetched = currentTimeMillis(),
+                )
+            }
+            if (ratingChanged) {
+                subjectCollectionDao.updateRating(
+                    subjectId = subjectId,
+                    score = remoteSubject.rate,
+                    comment = remoteSubject.comment,
+                    tags = remoteSubject.tags,
+                    private = remoteSubject.isPrivate,
+                    lastUpdated = remoteSubject.updatedAt,
+                    lastFetched = currentTimeMillis(),
+                )
+            }
+            val changedFields = buildList {
+                if (typeChanged) add("collectionType")
+                if (ratingChanged) addAll(listOf("rate", "comment", "tags", "private"))
+            }
+            collectionSyncEnqueuer?.enqueueSubject(
+                BangumiSubjectCollectionChange(
+                    subjectId = subjectId,
+                    modifiedAt = remoteSubject.updatedAt,
+                    changedFields = changedFields,
+                    collectionType = remoteSubject.type.name,
+                    rate = remoteSubject.rate,
+                    comment = remoteSubject.comment,
+                    tags = remoteSubject.tags,
+                    `private` = remoteSubject.isPrivate,
+                ),
+            )
+            metadataRepository.markRemoteObserved(
+                subjectId = subjectId,
+                remoteUpdatedAt = remoteSubject.updatedAt,
+                remoteType = remoteSubject.type,
+                clearPending = false,
+                expectedAccountKey = accountKey,
+                expected = meta.toExpectation(),
+            )
+            applied++
+        }
+        // 網頁刪除：曾觀察到遠端收藏、現在遠端不存在，且本機未在本機/他裝置改過。
+        for ((subjectId, meta) in metadata) {
+            if (subjectId in remote) continue
+            if (meta.lastSyncedType == null || meta.pendingOperation != null ||
+                meta.pendingType != null || meta.localDeletedAt != null
+            ) continue
+            val localEntity = local[subjectId] ?: continue
+            if (localEntity.collectionType == UnifiedCollectionType.NOT_COLLECTED) continue
+            val baselineAt = maxOf(meta.lastSyncedAt, meta.remoteUpdatedAt ?: 0L)
+            if (localEntity.lastUpdated > baselineAt) continue
+            val deletedAt = currentTimeMillis()
+            subjectCollectionDao.updateType(
+                subjectId = subjectId,
+                collectionType = UnifiedCollectionType.NOT_COLLECTED,
+                lastUpdated = deletedAt,
+                lastFetched = deletedAt,
+            )
+            collectionSyncEnqueuer?.enqueueSubject(
+                BangumiSubjectCollectionChange(
+                    subjectId = subjectId,
+                    modifiedAt = deletedAt,
+                    changedFields = listOf("collectionType"),
+                    collectionType = UnifiedCollectionType.NOT_COLLECTED.name,
+                ),
+            )
+            metadataRepository.markRemoteObserved(
+                subjectId = subjectId,
+                remoteUpdatedAt = null,
+                remoteType = null,
+                syncedAt = deletedAt,
+                clearPending = false,
+                expectedAccountKey = accountKey,
+                expected = meta.toExpectation(),
+            )
+            applied++
+        }
+        _syncStatus.value = CloudSyncParticipantStatus(
+            phase = CloudSyncPhase.SYNCED,
+            lastSuccessAtMillis = currentTimeMillis(),
+        )
+        return applied
     }
 
     suspend fun testConnection(): BangumiTrackingConnectionResult {
@@ -1170,3 +1318,5 @@ class BangumiTrackingSyncRepository(
         private val logger = logger<BangumiTrackingSyncRepository>()
     }
 }
+
+private const val WEB_PULL_MIN_INTERVAL_MILLIS: Long = 5 * 60_000L

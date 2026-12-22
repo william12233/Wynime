@@ -66,8 +66,9 @@ data class BangumiCollectionPendingChange(
     val comment: String? = null,
     val tags: List<String>? = null,
     val `private`: Boolean? = null,
-    val episodeStatus: Int? = null,
-    val volumeStatus: Int? = null,
+    // 變更產生時的目标帳號；同步時與目前帳號/綁定世代不符者進 quarantine，不推錯帳號。
+    val targetAccountKey: String? = null,
+    val targetBangumiLinkEpoch: Long? = null,
 )
 
 @Serializable
@@ -110,8 +111,6 @@ data class BangumiSubjectCollectionChange(
     val comment: String? = null,
     val tags: List<String>? = null,
     val `private`: Boolean? = null,
-    val episodeStatus: Int? = null,
-    val volumeStatus: Int? = null,
 )
 
 interface BangumiCollectionSyncEnqueuer {
@@ -121,6 +120,14 @@ interface BangumiCollectionSyncEnqueuer {
 interface BangumiCollectionSyncCoordinator {
     suspend fun prepareForCurrentAccount()
     suspend fun syncNow(reconcile: Boolean = true): BangumiCollectionSyncResult
+
+    /** 換帳號/改綁時被隔離的待傳筆數；UI 可見，可重送或捨棄。 */
+    val quarantinedCount: StateFlow<Int> get() = MutableStateFlow(0)
+
+    /** 把隔離佇列改標目前帳號後重送（使用者確認這些變更屬於目前帳號）。 */
+    suspend fun resendQuarantined() {}
+
+    suspend fun discardQuarantined() {}
 }
 
 class BangumiCollectionSyncer(
@@ -149,6 +156,8 @@ class BangumiCollectionSyncer(
     private val requestGate = LeadingTrailingSyncGate(scope, cooldown = 5.seconds) {
         syncOnRequest(pendingOnly = !foreground.value)
     }
+    private val _quarantinedCount = MutableStateFlow(0)
+    override val quarantinedCount: StateFlow<Int> = _quarantinedCount.asStateFlow()
     private val _syncStatus = MutableStateFlow(CloudSyncParticipantStatus())
     override val syncStatus: StateFlow<CloudSyncParticipantStatus> = _syncStatus.asStateFlow()
     private var consecutiveFailures = 0
@@ -171,6 +180,7 @@ class BangumiCollectionSyncer(
         }
         scope.launch(CoroutineName("BangumiCollectionSyncer.pendingCount")) {
             pendingStore.data.collect { state ->
+                _quarantinedCount.value = state.quarantinedChanges.size
                 _syncStatus.value = _syncStatus.value.copy(
                     pendingCount = state.changes.size,
                     phase = when {
@@ -198,6 +208,7 @@ class BangumiCollectionSyncer(
     override suspend fun enqueueSubject(change: BangumiSubjectCollectionChange) {
         require(change.subjectId > 0) { "subjectId must be positive" }
         require(change.changedFields.isNotEmpty()) { "changedFields must not be empty" }
+        val stamp = currentTargetStamp()
         syncMutex.withLock {
             addChange(
                 BangumiCollectionPendingChange(
@@ -214,8 +225,8 @@ class BangumiCollectionSyncer(
                     comment = change.comment,
                     tags = change.tags,
                     `private` = change.`private`,
-                    episodeStatus = change.episodeStatus,
-                    volumeStatus = change.volumeStatus,
+                    targetAccountKey = stamp.first,
+                    targetBangumiLinkEpoch = stamp.second,
                 ),
             )
         }
@@ -223,6 +234,7 @@ class BangumiCollectionSyncer(
 
     override suspend fun enqueue(changes: Collection<EpisodeCollectionPendingChange>) {
         if (changes.isEmpty()) return
+        val stamp = currentTargetStamp()
         syncMutex.withLock {
             val pending = changes.map { change ->
                 BangumiCollectionPendingChange(
@@ -234,6 +246,8 @@ class BangumiCollectionSyncer(
                     fieldModifiedAt = mapOf("collectionType" to change.modifiedAt),
                     changedFields = listOf("collectionType"),
                     collectionType = change.collectionType.name,
+                    targetAccountKey = stamp.first,
+                    targetBangumiLinkEpoch = stamp.second,
                 )
             }
             mergePendingChanges(pending)
@@ -282,6 +296,59 @@ class BangumiCollectionSyncer(
         }
     }
 
+    private suspend fun currentTargetStamp(): Pair<String?, Long?> {
+        val account = tokenRepository.accountSave.first()
+        return if (account != null) {
+            "account:" + account.accountId to account.bangumiLinkEpoch
+        } else {
+            pendingStore.data.first().accountKey to null
+        }
+    }
+
+    override suspend fun resendQuarantined() {
+        val stamp = currentTargetStamp()
+        syncMutex.withLock {
+            var resend: List<BangumiCollectionPendingChange> = emptyList()
+            pendingStore.updateData { state ->
+                resend = state.quarantinedChanges.map {
+                    it.copy(
+                        targetAccountKey = stamp.first ?: state.accountKey,
+                        targetBangumiLinkEpoch = stamp.second,
+                    )
+                }
+                state.copy(quarantinedChanges = emptyList())
+            }
+            if (resend.isNotEmpty()) mergePendingChanges(resend)
+        }
+    }
+
+    override suspend fun discardQuarantined() {
+        syncMutex.withLock {
+            pendingStore.updateData { it.copy(quarantinedChanges = emptyList()) }
+        }
+    }
+
+    /** 目標帳號/綁定世代與目前不符的待傳變更移入 quarantine，不推向錯誤帳號。 */
+    private suspend fun quarantineMismatchedTargets(accountKey: String) {
+        val epoch = tokenRepository.accountSave.first()?.bangumiLinkEpoch
+        pendingStore.updateData { state ->
+            val (mismatched, kept) = state.changes.partition { change ->
+                (change.targetAccountKey != null && change.targetAccountKey != accountKey) ||
+                    (change.targetBangumiLinkEpoch != null && epoch != null &&
+                        change.targetBangumiLinkEpoch != epoch)
+            }
+            if (mismatched.isEmpty()) {
+                state
+            } else {
+                state.copy(
+                    changes = kept,
+                    quarantinedChanges = (state.quarantinedChanges + mismatched)
+                        .takeLast(MAX_QUARANTINED_CHANGES),
+                )
+            }
+        }
+    }
+
     private suspend fun migrateLegacyEpisodeChanges() {
         val legacyStore = legacyEpisodePendingStore ?: return
         val legacy = legacyStore.data.first()
@@ -319,6 +386,20 @@ class BangumiCollectionSyncer(
                 .toMutableMap()
             val clocks = state.fieldModifiedAt.toMutableMap()
             changes.forEach { change ->
+                // rate-only 變更不得復活已刪收藏：已知 tombstone 時間不早於此變更時直接丟棄。
+                val tombstoneAt = if (change.kind == BangumiCollectionPendingKind.subject) {
+                    val clock = clocks[fieldClockKey(change.kind, change.subjectId, null, "collectionType")]
+                    val pendingDelete = latest[change.kind to (change.subjectId to null)]
+                        ?.takeIf { it.collectionType == "NOT_COLLECTED" }
+                        ?.let { it.fieldModifiedAt["collectionType"] ?: it.modifiedAt }
+                    maxOf(clock ?: Long.MIN_VALUE, pendingDelete ?: Long.MIN_VALUE)
+                        .takeIf { it != Long.MIN_VALUE }
+                } else {
+                    null
+                }
+                if (isRateOnlyAgainstTombstone(change.changedFields, change.modifiedAt, tombstoneAt)) {
+                    return@forEach
+                }
                 val key = change.kind to (change.subjectId to change.episodeId)
                 val previous = latest[key]
                 if (previous == null || change.hasNewerFieldThan(previous)) {
@@ -404,6 +485,7 @@ class BangumiCollectionSyncer(
         val accountKey = accountKey(token)
         check(tokenRepository.currentSyncToken() == token) { "Cloud session changed during collection sync" }
         scopeState(accountKey, resetLocalState = true)
+        quarantineMismatchedTargets(accountKey)
         var bootstrapped = pendingStore.data.first().bootstrapCompleted
         var response = sendAndApply(token, fullSnapshot = bootstrap && !bootstrapped, reconcile = false)
         var appliedRecordCount = response.records.size
@@ -590,7 +672,9 @@ class BangumiCollectionSyncer(
     }
 
     private suspend fun localSnapshotChanges(): List<BangumiCollectionPendingChange> {
-        val fallbackModifiedAt = currentTimeMillis()
+        // 種子沒有可信的修改時間時用 0：cloud 無 record 時仍會建立，
+        // 但不以 now 壓過其他裝置的真實變更。
+        val fallbackModifiedAt = 0L
         val subjectChanges = subjectCollectionDao.listAll()
             .asSequence()
             .filter { it.collectionType != UnifiedCollectionType.NOT_COLLECTED }
@@ -614,7 +698,7 @@ class BangumiCollectionSyncer(
             .asSequence()
             .filter { it.selfCollectionType != UnifiedCollectionType.NOT_COLLECTED }
             .map { entity ->
-                val modifiedAt = fallbackModifiedAt
+                val modifiedAt = 0L
                 BangumiCollectionPendingChange(
                     mutationId = newMutationId(),
                     kind = BangumiCollectionPendingKind.episode,
@@ -675,13 +759,16 @@ class BangumiCollectionSyncer(
         if (mayApply("collectionType") && "collectionType" in record.fieldModifiedAt) {
             next = next.copy(collectionType = record.collectionType.toCollectionType())
         }
+        // 已刪 record 的評分欄位不套用，避免 rate-only mutation 復活收藏。
+        val tombstoned = record.deleted ||
+            record.collectionType == UnifiedCollectionType.NOT_COLLECTED.name
         val currentRating = entity.selfRatingInfo
         next = next.copy(
             selfRatingInfo = currentRating.copy(
-                score = if (mayApply("rate")) record.rate ?: 0 else currentRating.score,
-                comment = if (mayApply("comment")) record.comment else currentRating.comment,
-                tags = if (mayApply("tags")) record.tags.orEmpty() else currentRating.tags,
-                isPrivate = if (mayApply("private")) record.`private` ?: false else currentRating.isPrivate,
+                score = if (!tombstoned && mayApply("rate")) record.rate ?: 0 else currentRating.score,
+                comment = if (!tombstoned && mayApply("comment")) record.comment else currentRating.comment,
+                tags = if (!tombstoned && mayApply("tags")) record.tags.orEmpty() else currentRating.tags,
+                isPrivate = if (!tombstoned && mayApply("private")) record.`private` ?: false else currentRating.isPrivate,
             ),
             lastUpdated = maxOf(entity.lastUpdated, record.fieldModifiedAt.values.maxOrNull() ?: entity.lastUpdated),
         )
@@ -732,8 +819,6 @@ class BangumiCollectionSyncer(
         comment = comment,
         tags = tags,
         `private` = this.`private`,
-        episodeStatus = episodeStatus,
-        volumeStatus = volumeStatus,
     )
 
     private fun String?.toCollectionType(): UnifiedCollectionType = runCatching {
@@ -773,8 +858,6 @@ private fun BangumiCollectionPendingChange.merge(
         comment = mergedValue("comment", comment, newer.comment),
         tags = mergedValue("tags", tags, newer.tags),
         `private` = mergedValue("private", `private`, newer.`private`),
-        episodeStatus = mergedValue("episodeStatus", episodeStatus, newer.episodeStatus),
-        volumeStatus = mergedValue("volumeStatus", volumeStatus, newer.volumeStatus),
     )
 }
 
@@ -818,3 +901,13 @@ private const val HEALTH_CACHE_MILLIS = 60_000L
 private const val RECONCILE_BATCH_DELAY_MILLIS = 1_000L
 private const val MAX_QUARANTINED_CHANGES = 500
 private val SNAPSHOT_SUBJECT_FIELDS = listOf("collectionType", "rate", "comment", "tags", "private")
+
+
+/** changedFields 不含 collectionType 且 tombstone 時間不早於變更時間時，視為復活嘗試。 */
+internal fun isRateOnlyAgainstTombstone(
+    changedFields: List<String>,
+    modifiedAt: Long,
+    tombstoneAt: Long?,
+): Boolean = tombstoneAt != null &&
+    "collectionType" !in changedFields &&
+    tombstoneAt >= modifiedAt

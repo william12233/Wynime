@@ -131,6 +131,9 @@ data class TokenSave internal constructor(
         val refreshExpiresAtMillis: Long,
         val deviceId: String,
         val bangumiLinked: Boolean = false,
+        // 綁定/解除綁定每次遞增；待傳變更以此標記目標 Bangumi 帳號世代，
+        // 改綁後舊世代的佇列不推向新帳號，改進 quarantine 待使用者確認。
+        val bangumiLinkEpoch: Long = 0,
     )
 
     @Serializable

@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -606,30 +607,25 @@ class SubjectCollectionRepositoryImpl(
                 if (tags != null) add("tags")
                 if (isPrivate != null) add("private")
             }
-            val legacyPatch = suspend {
+            if (collectionSyncEnqueuer == null) {
+                // Legacy 直連：partial update 先與本機現值合併，未變更欄位送現值，
+                // 不以 score=0/tags=空/private=false 覆寫 Bangumi 端資料。
+                val current = subjectCollectionDao.findById(subjectId).firstOrNull()?.selfRatingInfo
+                val merged = mergeRatingPartialUpdate(current, score, comment, tags, isPrivate)
                 subjectService.patchSubjectCollection(
                     subjectId,
                     UpdateSubjectCollectionRequestDto(
                         selfRating = SelfRatingInfoDto(
-                            score = score ?: 0,
-                            comment = comment,
-                            tags = tags.orEmpty(),
-                            isPrivate = isPrivate ?: false,
+                            score = merged.score,
+                            comment = merged.comment,
+                            tags = merged.tags,
+                            isPrivate = merged.isPrivate,
                         ),
                     ),
                 )
             }
-            if (collectionSyncEnqueuer == null) {
-                legacyPatch()
-            } else {
-                try {
-                    legacyPatch()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Throwable) {
-                    logger.warn(e) { "Legacy Bangumi rating update failed; Cloud queue retained" }
-                }
-            }
+            // Cloud 模式只走同步佇列（欄位級 changedFields），不直連 Bangumi，
+            // 避免直連 partial update 與佇列分歧或清空 tags。
 
             subjectCollectionDao.updateRating(
                 subjectId = subjectId,
@@ -1678,3 +1674,21 @@ fun UnifiedCollectionType.toWynimeSubjectCollectionType(): CollectionTypeDto? {
         UnifiedCollectionType.NOT_COLLECTED -> null
     }
 }
+
+
+/**
+ * 評分 partial update 合併：null 代表未變更，保留現值。
+ * 直連 Bangumi 時送合併結果，未變更的 tags/score/private 不被預設值清空。
+ */
+internal fun mergeRatingPartialUpdate(
+    current: SelfRatingInfo?,
+    score: Int?,
+    comment: String?,
+    tags: List<String>?,
+    isPrivate: Boolean?,
+): SelfRatingInfo = SelfRatingInfo(
+    score = score ?: current?.score ?: 0,
+    comment = comment ?: current?.comment,
+    tags = tags ?: current?.tags.orEmpty(),
+    isPrivate = isPrivate ?: current?.isPrivate ?: false,
+)

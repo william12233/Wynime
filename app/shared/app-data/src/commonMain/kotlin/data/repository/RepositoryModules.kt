@@ -129,6 +129,7 @@ fun KoinApplication.repositoryModules(
             settingsStore = get(),
             syncCoordinator = get(),
             collectionSyncCoordinator = get<BangumiCollectionSyncCoordinator>(),
+            collectionSyncEnqueuer = get<BangumiCollectionSyncEnqueuer>(),
         )
     }
 

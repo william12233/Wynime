@@ -183,14 +183,18 @@ class AccountSessionManager(
     suspend fun completeBangumiLink(ticket: String): Boolean? {
         val token = validAccessToken() ?: return null
         val status = cloudClient.completeBangumiLink(token, ticket)
-        tokenRepository.updateAccountSave { it.copy(bangumiLinked = status.bangumiLinked) }
+        tokenRepository.updateAccountSave {
+            it.copy(bangumiLinked = status.bangumiLinked, bangumiLinkEpoch = it.bangumiLinkEpoch + 1)
+        }
         return status.bangumiLinked
     }
 
     suspend fun unlinkBangumi(): Boolean? {
         val token = validAccessToken() ?: return null
         val status = cloudClient.unlinkBangumi(token)
-        tokenRepository.updateAccountSave { it.copy(bangumiLinked = status.bangumiLinked) }
+        tokenRepository.updateAccountSave {
+            it.copy(bangumiLinked = status.bangumiLinked, bangumiLinkEpoch = it.bangumiLinkEpoch + 1)
+        }
         return status.bangumiLinked
     }
 

@@ -18,6 +18,10 @@ data class BangumiTrackingRemoteSnapshot(
     val subjectId: Int,
     val type: UnifiedCollectionType,
     val updatedAt: Long,
+    val rate: Int = 0,
+    val comment: String? = null,
+    val tags: List<String> = emptyList(),
+    val isPrivate: Boolean = false,
 )
 
 data class BangumiTrackingTombstoneSnapshot(

@@ -13,8 +13,8 @@ data object SseFeatureHandler : ScopedHttpClientFeatureHandler<Boolean>(SseFeatu
         // Long-lived stream: the general client's 60s request / 30s socket
         // timeout would kill an idle-but-healthy SSE connection.
         config.install(HttpTimeout) {
-            requestTimeoutMillis = HttpTimeout.INFINITE_TIMEOUT_MS
-            socketTimeoutMillis = HttpTimeout.INFINITE_TIMEOUT_MS
+            requestTimeoutMillis = Long.MAX_VALUE
+            socketTimeoutMillis = Long.MAX_VALUE
         }
     }
 }

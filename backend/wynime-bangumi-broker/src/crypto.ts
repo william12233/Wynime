@@ -114,7 +114,7 @@ export async function decryptEnvelopeJson<T>(
 async function decryptWith<T>(
   payload: string,
   secret: string,
-  additionalData: Uint8Array | undefined,
+  additionalData: Uint8Array<ArrayBuffer> | undefined,
 ): Promise<T> {
   const bytes = decodeBase64Url(payload);
   if (bytes.length <= 12) throw new Error("invalid encrypted payload");
@@ -127,7 +127,7 @@ async function decryptWith<T>(
   return JSON.parse(new TextDecoder().decode(plaintext)) as T;
 }
 
-function aadBytes(version: number, aad?: string): Uint8Array {
+function aadBytes(version: number, aad?: string): Uint8Array<ArrayBuffer> {
   return textEncoder.encode(aad ? "v" + version + ":" + aad : "v" + version);
 }
 

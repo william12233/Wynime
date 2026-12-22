@@ -170,7 +170,7 @@ export class CollectionStore {
         await storage.put(META_KEY, meta);
       }
 
-      await this.pruneExpiredLogs(storage, now);
+      if (request.changes.length > 0) await this.pruneExpiredLogs(storage, now);
       const records = await this.readRecords(storage, request, initialMeta.cursor, updatedRecords, authoritativeKeys);
       const pendingChanges = request.mode === "reconcile" && meta.pendingCount > 0
         ? await this.readPendingBatch(storage, meta)

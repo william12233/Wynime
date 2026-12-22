@@ -259,6 +259,7 @@ class MatureSyncer(
                 if (alsoClearLocal) {
                     data.copy(
                         favorites = emptyList(),
+                        watchedEpisodes = emptyMap(),
                         history = emptyList(),
                         searchHistory = emptyList(),
                         pendingOps = emptyList(),
@@ -291,6 +292,7 @@ class MatureSyncer(
             store.updateData { data ->
                 data.copy(
                     favorites = emptyList(),
+                    watchedEpisodes = emptyMap(),
                     history = emptyList(),
                     searchHistory = emptyList(),
                     pendingOps = emptyList(),
@@ -383,6 +385,7 @@ class MatureSyncer(
                 store.updateData { current ->
                     current.copy(
                         favorites = emptyList(),
+                        watchedEpisodes = emptyMap(),
                         history = emptyList(),
                         pendingOps = emptyList(),
                         syncCursor = 0,
@@ -447,6 +450,7 @@ class MatureSyncer(
                         val payload = record.payload
                         favorites = favorites.filter { it.ref != ref } + MatureFavorite(
                             ref = ref,
+                            category = existing?.takeUnless { it.deleted }?.category ?: MatureFavoriteCategory.WISH,
                             title = payload?.title ?: existing?.title ?: "",
                             coverUrl = payload?.coverUrl ?: existing?.coverUrl,
                             coverTransform = payload?.coverTransform?.toDomain()

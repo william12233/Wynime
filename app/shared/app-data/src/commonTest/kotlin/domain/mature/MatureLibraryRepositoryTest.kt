@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import com.wynime.app.domain.sourceplugin.SourcePluginIndexEntry
 import com.wynime.app.mode.AppMode
 import com.wynime.source.plugin.api.SourcePluginPlatform
@@ -178,5 +179,49 @@ class MatureLibraryRepositoryTest {
         assertFalse(isCacheVisibleInMode(mature = true, mode = AppMode.General))
         assertTrue(isCacheVisibleInMode(mature = true, mode = AppMode.Mature))
         assertFalse(isCacheVisibleInMode(mature = false, mode = AppMode.Mature))
+    }
+
+    @Test
+    fun watchedThresholdIncludesEightyPercent() {
+        assertFalse(reachedWatchedThreshold(79, 100))
+        assertTrue(reachedWatchedThreshold(80, 100))
+        assertTrue(reachedWatchedThreshold(81, 100))
+        assertFalse(reachedWatchedThreshold(80, 101))
+        assertFalse(reachedWatchedThreshold(1, 0))
+    }
+
+    @Test
+    fun localCategoriesAndEpisodeMarksSurviveRestart() = runTest {
+        val legacy = Json.decodeFromString<MatureLibraryData>(
+            """{"favorites":[{"ref":{"pluginId":"plugin-a","subjectId":"subject-1"},"title":"作品一","addedAt":1,"updatedAt":1}]}""",
+        )
+        val store = InMemoryDataStore(legacy)
+        val repo = repository(store, now = { 2L })
+        assertEquals(MatureFavoriteCategory.WISH, repo.favorites.first().single().category)
+        repo.addFavorite(card, MatureFavoriteCategory.DOING)
+        assertEquals(MatureFavoriteCategory.DOING, repo.favorites.first().single().category)
+        repo.addFavorite(card, MatureFavoriteCategory.DONE)
+        repo.setWatched(card.ref, "1", true)
+        repo.setWatched(card.ref, "2", true)
+        repo.setWatched(card.ref, "1", false)
+        assertTrue(store.data.first().pendingOps.isEmpty())
+        val saved = Json.encodeToString(MatureLibraryData.serializer(), store.data.first())
+        val restored = repository(InMemoryDataStore(Json.decodeFromString<MatureLibraryData>(saved)), now = { 3L })
+        assertEquals(MatureFavoriteCategory.DONE, restored.favorites.first().single().category)
+        assertEquals(setOf("2"), restored.watched(card.ref).first())
+        assertTrue(restored.watched(card.ref.copy(pluginId = "plugin-b")).first().isEmpty())
+        restored.removeFavorite(card.ref)
+        assertTrue(restored.favorites.first().isEmpty())
+        assertEquals(setOf("2"), restored.watched(card.ref).first())
+    }
+
+    @Test
+    fun emptyOrStaleChannelFallsBackToPlayableEpisodes() {
+        val empty = MatureChannel("old", "", emptyList())
+        val playable = MatureChannel("new", "", listOf(MatureEpisode("current", "1"), MatureEpisode("next", "2")))
+        val detail = MatureSubjectDetail(card, listOf(empty, playable))
+        assertEquals(playable, detail.playbackChannel("old", "current"))
+        assertEquals(playable, detail.playbackChannel("", "unknown"))
+        assertEquals(null, detail.copy(channels = listOf(empty)).playbackChannel("old", "current"))
     }
 }

@@ -62,6 +62,12 @@ data class MatureCategory(
     val title: String,
 )
 
+@Serializable
+enum class MatureFavoriteCategory { WISH, DOING, DONE }
+
+fun reachedWatchedThreshold(positionMs: Long, durationMs: Long): Boolean =
+    durationMs > 0 && positionMs >= durationMs - durationMs / 5
+
 /**
  * 收藏紀錄。[deleted] 為同步墓碑：刪除先寫墓碑再同步，
  * 避免其他裝置的舊資料把已刪除收藏帶回來。
@@ -75,6 +81,7 @@ data class MatureFavorite(
     val addedAt: Long,
     val updatedAt: Long,
     val deleted: Boolean = false,
+    val category: MatureFavoriteCategory = MatureFavoriteCategory.WISH,
 ) {
     fun toCard(): MatureSubjectCard = MatureSubjectCard(
         ref = ref,
@@ -167,6 +174,7 @@ data class MatureLibraryData(
     val syncEnabled: Boolean = true,
     /** 首次同步明示（同步到 Wynime 帳號、不傳 Bangumi）是否已向使用者顯示並確認。 */
     val firstSyncNoticeShown: Boolean = false,
+    val watchedEpisodes: Map<String, Set<String>> = emptyMap(),
 ) {
     companion object {
         val Empty = MatureLibraryData()
@@ -236,6 +244,15 @@ data class MatureSubjectDetail(
     val description: String? = null,
     val tags: List<String> = emptyList(),
 )
+
+/** 播放與選集共用同一條線路，避免把備用線路的集數交給空線路解析。 */
+fun MatureSubjectDetail.playbackChannel(channelId: String, episodeId: String): MatureChannel? {
+    val requested = channels.firstOrNull { it.id == channelId && it.episodes.isNotEmpty() }
+    return requested?.takeIf { ch -> ch.episodes.any { it.id == episodeId } }
+        ?: channels.firstOrNull { ch -> ch.episodes.any { it.id == episodeId } }
+        ?: requested
+        ?: channels.firstOrNull { it.episodes.isNotEmpty() }
+}
 
 enum class MatureMediaFormat {
     HLS,

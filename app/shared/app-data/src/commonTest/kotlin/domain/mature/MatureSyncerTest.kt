@@ -156,7 +156,12 @@ class MatureSyncerTest {
     @Test
     fun `offline pending ops persist and upload after restart`() = runTest {
         val pending = favorite().toPendingOp("mutation-1")
-        val store = InMemoryDataStore(boundData(pendingOps = listOf(pending)))
+        val store = InMemoryDataStore(
+            boundData(
+                favorites = listOf(favorite().copy(category = MatureFavoriteCategory.DOING)),
+                pendingOps = listOf(pending),
+            ),
+        )
         val cloud = FakeMatureCloud()
         cloud.failNext = RuntimeException("offline")
         val accountFlow = MutableStateFlow<MatureAccountIdentity?>(null)
@@ -177,6 +182,7 @@ class MatureSyncerTest {
         runCurrent()
         assertTrue(store.data.first().pendingOps.isEmpty())
         assertEquals(1, cloud.records.size)
+        assertEquals(MatureFavoriteCategory.DOING, store.data.first().favorites.single().category)
         assertEquals(MatureSyncPhase.SYNCED, restarted.state.value.phase)
         assertTrue(store.data.first().syncCursor > 0)
     }
@@ -365,7 +371,7 @@ class MatureSyncerTest {
                 history = listOf(
                     MatureHistoryEntry(ref = ref, title = "作品一", updatedAt = 100),
                 ),
-            ),
+            ).copy(watchedEpisodes = mapOf(ref.syncKey to setOf("1"))),
         )
         val cloud = FakeMatureCloud()
         val syncer = syncer(store, cloud, MutableStateFlow(accountA), backgroundScope)
@@ -379,6 +385,7 @@ class MatureSyncerTest {
         val data = store.data.first()
         assertTrue(data.favorites.isEmpty())
         assertTrue(data.history.isEmpty())
+        assertTrue(data.watchedEpisodes.isEmpty())
         assertTrue(data.pendingOps.isEmpty())
         assertEquals(0, data.syncCursor)
     }

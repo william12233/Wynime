@@ -23,6 +23,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -45,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.wynime.app.domain.mature.MatureFavoriteCategory
 import com.wynime.app.domain.mature.MatureBrowseProvider
 import com.wynime.app.domain.mature.MatureDetailCache
 import com.wynime.app.domain.mature.MatureChannel
@@ -69,7 +72,7 @@ import com.wynime.app.ui.foundation.theme.WynimeThemeDefaults
 import com.wynime.app.ui.lang.Lang
 import com.wynime.app.ui.lang.mature_detail_favorite
 import com.wynime.app.ui.lang.mature_main_page_home
-import com.wynime.app.ui.lang.mature_detail_favorited
+import com.wynime.app.ui.lang.mature_remove_favorite
 import com.wynime.app.ui.lang.mature_detail_load_failed
 import com.wynime.app.ui.lang.media_source_results_click_retry
 import com.wynime.app.ui.lang.mature_detail_no_episodes
@@ -126,8 +129,12 @@ class MatureDetailViewModel(
         .stateInBackground(true)
     val downloads = KoinPlatform.getKoin().get<SourceDownloads>()
     val history = libraryRepository.history
-    private val _isFavorite = MutableStateFlow(false)
-    val isFavorite: StateFlow<Boolean> = _isFavorite.asStateFlow()
+    val favorites = libraryRepository.favorites
+    val watched = libraryRepository.watched(card.ref)
+
+    fun setWatched(id: String, value: Boolean) {
+        launchInBackground { libraryRepository.setWatched(card.ref, id, value) }
+    }
 
     private val _uiState = MutableStateFlow(
         MatureDetailCache.get(card.ref)?.let { cached ->
@@ -139,11 +146,6 @@ class MatureDetailViewModel(
     init {
         // 進詳情拉取雲端收藏/歷史，收藏狀態與續播進度以最新為準。
         syncer.requestSync()
-        launchInBackground {
-            libraryRepository.favorites.collect { favorites ->
-                _isFavorite.value = favorites.any { it.ref == card.ref }
-            }
-        }
         load()
     }
 
@@ -171,15 +173,10 @@ class MatureDetailViewModel(
         }
     }
 
-    fun toggleFavorite() {
+    fun setFavorite(category: MatureFavoriteCategory?) {
         launchInBackground {
-            if (_isFavorite.value) {
-                libraryRepository.removeFavorite(card.ref)
-                _isFavorite.value = false
-            } else {
-                libraryRepository.addFavorite(_uiState.value.detail?.card ?: card)
-                _isFavorite.value = true
-            }
+            if (category == null) libraryRepository.removeFavorite(card.ref)
+            else libraryRepository.addFavorite(_uiState.value.detail?.card ?: card, category)
         }
     }
 }
@@ -199,11 +196,13 @@ fun SourceDetailsPage(
     val card = viewModel.card
     val history by viewModel.history.collectAsStateWithLifecycle(emptyList())
     val last = history.firstOrNull { it.ref == card.ref }
-    val isFavorite by viewModel.isFavorite.collectAsStateWithLifecycle()
+    val favorites by viewModel.favorites.collectAsStateWithLifecycle(emptyList())
+    val category = favorites.firstOrNull { it.ref == card.ref }?.category
+    val watched by viewModel.watched.collectAsStateWithLifecycle(emptySet())
     val isSourceInstalled by viewModel.isSourceInstalled.collectAsStateWithLifecycle()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val subject = state.detail?.card ?: card
-    val channels = state.detail?.channels.orEmpty()
+    val channels = state.detail?.channels.orEmpty().filter { it.episodes.isNotEmpty() }
     var selectedChannelId by rememberSaveable(card.ref.syncKey) { mutableStateOf<String?>(null) }
     var showDownloads by rememberSaveable(card.ref.syncKey) { mutableStateOf(false) }
     var showEpisodes by rememberSaveable(card.ref.syncKey) { mutableStateOf(false) }
@@ -215,7 +214,10 @@ fun SourceDetailsPage(
     val resumeProgress = last?.takeIf { resume != null && it.durationMs > 0 }?.let {
         (it.positionMs.toFloat() / it.durationMs.toFloat()).coerceIn(0f, 1f)
     }
-    val episodeItems = remember(episodes, resume, resumeProgress) {
+    val toggleWatched: (EpisodeListItem) -> Unit = { item ->
+        episodes.getOrNull(item.episodeId)?.let { viewModel.setWatched(it.id, it.id !in watched) }
+    }
+    val episodeItems = remember(episodes, resume, resumeProgress, watched) {
         episodes.mapIndexed { index, episode ->
             EpisodeListItem(
                 episodeId = index,
@@ -223,7 +225,7 @@ fun SourceDetailsPage(
                 ep = null,
                 name = episode.name,
                 nameCn = "",
-                collectionType = UnifiedCollectionType.NOT_COLLECTED,
+                collectionType = if (episode.id in watched) UnifiedCollectionType.DONE else UnifiedCollectionType.NOT_COLLECTED,
                 isBroadcast = true,
                 playProgress = resumeProgress.takeIf { episode.id == resume?.id },
             )
@@ -260,7 +262,7 @@ fun SourceDetailsPage(
                 showEpisodes = false
                 episodes.getOrNull(item.episodeId)?.let(playEpisode)
             },
-            onCollectionUpdate = null,
+            onCollectionUpdate = toggleWatched,
         )
     }
     val background = WynimeThemeDefaults.pageContentBackgroundColor
@@ -296,12 +298,30 @@ fun SourceDetailsPage(
                 }
                 val info: @Composable () -> Unit = { subject.episodeText?.let { Text(it) } }
                 val favorite: @Composable () -> Unit = {
-                    OutlinedButton(
-                        onClick = viewModel::toggleFavorite,
-                        modifier = Modifier.testTag("mature_detail_favorite_button"),
-                    ) {
-                        Icon(if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null)
-                        Text(stringResource(if (isFavorite) Lang.mature_detail_favorited else Lang.mature_detail_favorite))
+                    var open by remember { mutableStateOf(false) }
+                    Box {
+                        OutlinedButton(
+                            onClick = { open = true },
+                            modifier = Modifier.testTag("mature_detail_favorite_button"),
+                        ) {
+                            Icon(if (category != null) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null)
+                            Text(category?.label() ?: stringResource(Lang.mature_detail_favorite))
+                        }
+                        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                            MatureFavoriteCategory.entries.forEach { choice ->
+                                DropdownMenuItem(
+                                    text = { Text(choice.label()) },
+                                    onClick = { open = false; viewModel.setFavorite(choice) },
+                                    enabled = category != choice,
+                                )
+                            }
+                            if (category != null) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(Lang.mature_remove_favorite)) },
+                                    onClick = { open = false; viewModel.setFavorite(null) },
+                                )
+                            }
+                        }
                     }
                 }
                 val headerModifier = Modifier.padding(
@@ -400,7 +420,7 @@ fun SourceDetailsPage(
                                     episodes[it.episodeId].id == resume?.id
                                 }?.episodeId,
                                 onEpisodeClick = { episodes.getOrNull(it.episodeId)?.let(playEpisode) },
-                                onEpisodeLongClick = null,
+                                onEpisodeLongClick = toggleWatched,
                                 modifier = Modifier.testTag("mature_episode_list"),
                                 contentPadding = PaddingValues(horizontal = WynimeSpacing.lg),
                             )

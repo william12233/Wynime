@@ -26,6 +26,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Tab
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -42,6 +44,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.wynime.app.domain.mature.MatureFavoriteCategory
 import com.wynime.app.domain.mature.MatureHomeSection
 import com.wynime.app.domain.mature.MatureSubjectCard
 import com.wynime.app.domain.mature.MatureSyncPhase
@@ -75,6 +78,9 @@ import com.wynime.app.ui.lang.mature_open_plugin_store
 import com.wynime.app.ui.lang.settings
 import com.wynime.app.ui.lang.mature_back
 import com.wynime.app.ui.lang.mature_clear_history
+import com.wynime.app.ui.lang.subject_collection_wish
+import com.wynime.app.ui.lang.subject_collection_doing
+import com.wynime.app.ui.lang.subject_collection_done
 import com.wynime.app.ui.lang.mature_main_page_favorites
 import com.wynime.app.ui.lang.mature_view_all
 import com.wynime.app.ui.main.MainNavigationFrame
@@ -398,22 +404,48 @@ private fun MatureSectionRow(
 }
 
 @Composable
+internal fun MatureFavoriteCategory.label(): String = stringResource(
+    when (this) {
+        MatureFavoriteCategory.WISH -> Lang.subject_collection_wish
+        MatureFavoriteCategory.DOING -> Lang.subject_collection_doing
+        MatureFavoriteCategory.DONE -> Lang.subject_collection_done
+    },
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 private fun MatureFavoritesPage(
     state: MatureMainUiState,
     onClickSubject: (MatureSubjectCard) -> Unit,
 ) {
-    if (state.favorites.isEmpty()) {
-        MatureEmptyState(
-            title = stringResource(Lang.mature_favorites_empty),
-            description = stringResource(Lang.mature_favorites_empty_description),
-            modifier = Modifier.testTag("mature_favorites_empty"),
-        )
-        return
+    var selected by rememberSaveable { mutableStateOf(MatureFavoriteCategory.WISH) }
+    val subjects = state.favorites.filter {
+        (state.favoriteCategories[it.ref] ?: MatureFavoriteCategory.WISH) == selected
     }
-    MatureSubjectGrid(
-        subjects = state.favorites,
-        onClickSubject = onClickSubject,
-        modifier = Modifier.fillMaxSize().testTag("mature_favorites_grid"),
-        installedPluginIds = state.installedPluginIds,
-    )
+    Column(Modifier.fillMaxSize()) {
+        PrimaryTabRow(selectedTabIndex = selected.ordinal) {
+            MatureFavoriteCategory.entries.forEach { category ->
+                Tab(
+                    selected = selected == category,
+                    onClick = { selected = category },
+                    text = { Text(category.label()) },
+                    modifier = Modifier.testTag("mature_favorites_${category.name}"),
+                )
+            }
+        }
+        if (subjects.isEmpty()) {
+            MatureEmptyState(
+                title = stringResource(Lang.mature_favorites_empty),
+                description = stringResource(Lang.mature_favorites_empty_description),
+                modifier = Modifier.testTag("mature_favorites_empty"),
+            )
+        } else {
+            MatureSubjectGrid(
+                subjects = subjects,
+                onClickSubject = onClickSubject,
+                modifier = Modifier.fillMaxSize().testTag("mature_favorites_grid"),
+                installedPluginIds = state.installedPluginIds,
+            )
+        }
+    }
 }

@@ -1,5 +1,6 @@
 package com.wynime.app.ui.mature
 
+import com.wynime.app.domain.mature.MatureFavoriteCategory
 import com.wynime.app.domain.mature.MatureBrowseProvider
 import com.wynime.app.domain.mature.MatureHomeSection
 import com.wynime.app.domain.mature.MatureLibraryRepository
@@ -25,6 +26,7 @@ data class MatureMainUiState(
     val hasSource: Boolean = false,
     val homeSections: List<MatureHomeSection> = emptyList(),
     val favorites: List<MatureSubjectCard> = emptyList(),
+    val favoriteCategories: Map<MatureSubjectRef, MatureFavoriteCategory> = emptyMap(),
     val continueWatching: List<MatureSubjectCard> = emptyList(),
     val loadFailed: Boolean = false,
     val syncState: MatureSyncState = MatureSyncState(),
@@ -61,6 +63,7 @@ class MatureMainViewModel(
             isLoading = browse.isLoading,
             hasSource = browse.hasSource,
             homeSections = browse.homeSections,
+            favoriteCategories = favorites.associate { it.ref to it.category },
             favorites = favorites.map { fav -> history.firstOrNull { it.ref == fav.ref }?.toCard() ?: fav.toCard() },
             continueWatching = history.map { it.toCard() },
             loadFailed = browse.loadFailed,

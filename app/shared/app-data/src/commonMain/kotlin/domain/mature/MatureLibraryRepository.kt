@@ -17,7 +17,9 @@ interface MatureLibraryRepository {
     val searchHistory: Flow<List<String>>
 
     suspend fun isFavorite(ref: MatureSubjectRef): Boolean
-    suspend fun addFavorite(card: MatureSubjectCard)
+    suspend fun addFavorite(card: MatureSubjectCard, category: MatureFavoriteCategory = MatureFavoriteCategory.WISH)
+    fun watched(ref: MatureSubjectRef): Flow<Set<String>>
+    suspend fun setWatched(ref: MatureSubjectRef, episodeId: String, watched: Boolean)
     suspend fun removeFavorite(ref: MatureSubjectRef)
     suspend fun recordHistory(entry: MatureHistoryEntry)
     suspend fun removeHistory(ref: MatureSubjectRef)
@@ -57,16 +59,40 @@ class DataStoreMatureLibraryRepository(
     override suspend fun isFavorite(ref: MatureSubjectRef): Boolean =
         store.data.first().favorites.any { it.ref == ref && !it.deleted }
 
-    override suspend fun addFavorite(card: MatureSubjectCard) {
+    override fun watched(ref: MatureSubjectRef): Flow<Set<String>> =
+        store.data.map { it.watchedEpisodes[ref.syncKey].orEmpty() }
+
+    override suspend fun setWatched(ref: MatureSubjectRef, episodeId: String, watched: Boolean) {
+        store.updateData { data ->
+            val bySubject = data.watchedEpisodes
+            val episodes = bySubject[ref.syncKey].orEmpty()
+            val updated = if (watched) episodes + episodeId else episodes - episodeId
+            data.copy(
+                watchedEpisodes = if (updated.isEmpty()) bySubject - ref.syncKey
+                else bySubject + (ref.syncKey to updated),
+            )
+        }
+    }
+
+    override suspend fun addFavorite(card: MatureSubjectCard, category: MatureFavoriteCategory) {
         val timestamp = now()
+        var added = false
         store.updateData { data ->
             val existing = data.favorites.firstOrNull { it.ref == card.ref }
+            if (existing != null && !existing.deleted) {
+                // 分類只存在本機，不覆寫雲端收藏時間。
+                return@updateData data.copy(
+                    favorites = data.favorites.map { if (it.ref == card.ref) it.copy(category = category) else it },
+                )
+            }
+            added = true
             val favorite = MatureFavorite(
                 ref = card.ref,
+                category = category,
                 title = card.title,
                 coverUrl = card.coverUrl,
                 coverTransform = card.coverTransform,
-                addedAt = existing?.takeIf { !it.deleted }?.addedAt ?: timestamp,
+                addedAt = timestamp,
                 updatedAt = timestamp,
                 deleted = false,
             )
@@ -77,7 +103,7 @@ class DataStoreMatureLibraryRepository(
                 ),
             )
         }
-        onLocalChange()
+        if (added) onLocalChange()
     }
 
     override suspend fun removeFavorite(ref: MatureSubjectRef) {

@@ -150,19 +150,23 @@ class PlaybackHistorySyncer(
 
             val cloudSessionToken = syncToken()?.takeIf(String::isNotBlank)
                 ?: return@withLock false
+            val accountKey = playbackAccountKey(tokenRepository.syncIdentity.first())
+            if (accountKey != null) repository.adoptUnscopedRows(accountKey)
+            // subjectId 為 null 的 Delete 永遠送不出去（本機專屬 record），直接清掉不卡佇列。
+            val unsendable = repository.pendingOpsFlow.first()
+                .filter { it is PlaybackHistoryPendingOp.Delete && it.subjectId == null }
+            if (unsendable.isNotEmpty()) repository.deletePendingOps(unsendable.map { it.id })
             val pendingOps = repository.pendingOpsFlow.first()
+                .filter { isVisibleForAccount(it.accountKey, accountKey) }
             val changes = pendingOps.latestPerIdentity().mapNotNull { it.toCloudChange() }
             if (changes.isEmpty() && (pendingOnly || appliedBatches.value != generation)) return@withLock false
 
-            val storedCursor = repository.lastSyncAtMillisFlow.first()
+            val storedCursor = repository.cursorForAccount(accountKey)
             var cursor = storedCursor.takeUnless { it >= LEGACY_TIMESTAMP_THRESHOLD } ?: 0L
             val deviceId = settingsRepository.deviceIdentitySettings.flow.first().deviceId
             for (batch in changes.chunked(MAX_CHANGES_PER_REQUEST).ifEmpty { listOf(emptyList()) }) {
                 if (tokenRepository.currentSyncToken() != cloudSessionToken) return@withLock false
                 val identities = batch.mapTo(HashSet()) { it.subjectId to it.episodeId }
-                val sentPendingOpIds = pendingOps.filter {
-                    (it.subjectId to it.episodeId) in identities && it.toCloudChange() != null
-                }.map { it.id }
                 val response = withContext(ioDispatcher) {
                     cloudClient.syncPlayback(
                         sessionToken = cloudSessionToken,
@@ -171,13 +175,28 @@ class PlaybackHistorySyncer(
                 }
                 if (tokenRepository.currentSyncToken() != cloudSessionToken) return@withLock false
 
+                val rejected = rejectedPlaybackIdentities(
+                    sent = batch.map { it.subjectId to it.episodeId },
+                    accepted = response.accepted.map { it.subjectId to it.episodeId },
+                    serverChanges = response.serverChanges.map { it.subjectId to it.episodeId },
+                )
+                val resolvedIdentities = identities - rejected.toSet()
                 repository.applySyncResult(
-                    sentPendingOpIds = sentPendingOpIds,
+                    sentPendingOpIds = pendingOps.filter {
+                        (it.subjectId to it.episodeId) in resolvedIdentities &&
+                            it.toCloudChange() != null
+                    }.map { it.id },
                     records = response.serverChanges.map { it.toEpisodeHistory() },
                     nextSyncAtMillis = response.cursor,
                 )
                 cursor = response.cursor
                 appliedBatches.value += 1
+                if (rejected.isNotEmpty()) {
+                    // 未被接受的 pending 保留並以失敗呈現，不靜默遺失。
+                    throw IllegalStateException(
+                        "播放同步有 ${rejected.size} 筆未被伺服器接受，已保留待傳",
+                    )
+                }
             }
             true
         }
@@ -321,4 +340,15 @@ internal fun List<PlaybackHistoryPendingOp>.latestPerEpisode(): List<PlaybackHis
             )
         }
         .sortedBy(PlaybackHistoryPendingOp::id)
+}
+
+
+/** 送出但既未 accepted、也未回 serverChange 的身分，視為被伺服器拒絕。 */
+internal fun rejectedPlaybackIdentities(
+    sent: List<Pair<Int, Int>>,
+    accepted: List<Pair<Int, Int>>,
+    serverChanges: List<Pair<Int, Int>>,
+): List<Pair<Int, Int>> {
+    val resolved = accepted.toSet() + serverChanges.toSet()
+    return sent.filterNot { it in resolved }
 }

@@ -24,6 +24,7 @@ import com.wynime.app.data.repository.person.PersonDetailsRepository
 import com.wynime.app.data.repository.player.EpisodePlayHistoryRepository
 import com.wynime.app.data.repository.player.EpisodePlayHistoryRepositoryImpl
 import com.wynime.app.data.repository.player.PlaybackHistorySyncer
+import com.wynime.app.data.repository.player.playbackAccountKey
 import com.wynime.app.data.repository.subject.DefaultSubjectRelationsRepository
 import com.wynime.app.data.repository.subject.FollowedSubjectsRepository
 import com.wynime.app.data.repository.subject.SubjectCollectionRepository
@@ -235,6 +236,7 @@ fun KoinApplication.repositoryModules(
             dataStore = getContext().dataStores.episodeHistoryStore,
             playbackHistoryDao = database.playbackHistoryDao(),
             onDirtyChanged = { get<PlaybackHistorySyncer>().requestSync() },
+            accountKeyFlow = get<TokenRepository>().syncIdentity.map { playbackAccountKey(it) },
         )
     }
 

@@ -112,6 +112,8 @@ import com.wynime.app.domain.sourceplugin.createSourcePluginLoader
 import com.wynime.app.domain.sourceplugin.currentSourcePluginPlatform
 import com.wynime.app.domain.session.WynimeCloudSyncLifecycle
 import com.wynime.app.domain.session.AccountSessionManager
+import com.wynime.app.domain.session.LocalAccountDataCleaner
+import com.wynime.app.data.repository.player.EpisodePlayHistoryRepository
 import com.wynime.app.domain.session.SessionManager
 import com.wynime.app.domain.session.SessionStateProvider
 import com.wynime.app.domain.session.auth.WynimeCloudSessionRefresher
@@ -170,6 +172,18 @@ private fun KoinApplication.otherModules(
         AccountSessionManager(
             tokenRepository = get(),
             cloudClient = get(),
+            onClearLocalAccountData = { accountId ->
+                get<LocalAccountDataCleaner>().clearForAccount(accountId)
+            },
+        )
+    }
+    single {
+        LocalAccountDataCleaner(
+            tokenRepository = get(),
+            collections = get(),
+            playback = get<EpisodePlayHistoryRepository>(),
+            trackingMetadataDao = database.bangumiTrackingMetadataDao(),
+            searchHistoryDao = database.searchHistory(),
         )
     }
     single<HttpClientProvider> {

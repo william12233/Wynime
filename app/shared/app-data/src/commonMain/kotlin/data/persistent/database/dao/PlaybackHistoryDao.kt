@@ -37,6 +37,7 @@ data class PlaybackHistoryRecordEntity(
     val updatedAtMillis: Long = 0,
     val deletedAtMillis: Long? = null,
     @ColumnInfo(defaultValue = "0") val serverRevision: Long = 0,
+    val accountKey: String? = null,
 )
 
 @Entity(
@@ -60,6 +61,7 @@ data class PlaybackHistoryPendingOpEntity(
     val updatedAtMillis: Long? = null,
     val deletedAtMillis: Long? = null,
     @ColumnInfo(defaultValue = "0") val baseRevision: Long = 0,
+    val accountKey: String? = null,
 )
 
 @Dao
@@ -103,6 +105,18 @@ interface PlaybackHistoryDao {
     @Query("DELETE FROM playback_history_pending_op WHERE id IN (:ids)")
     suspend fun deletePendingOpsByIds(ids: Collection<Long>)
 
+    @Query("DELETE FROM playback_history_record WHERE accountKey = :accountKey")
+    suspend fun deleteRecordsByAccountKey(accountKey: String)
+
+    @Query("DELETE FROM playback_history_pending_op WHERE accountKey = :accountKey")
+    suspend fun deletePendingOpsByAccountKey(accountKey: String)
+
+    @Query("UPDATE playback_history_record SET accountKey = :accountKey WHERE accountKey IS NULL")
+    suspend fun adoptUnscopedRecords(accountKey: String)
+
+    @Query("UPDATE playback_history_pending_op SET accountKey = :accountKey WHERE accountKey IS NULL")
+    suspend fun adoptUnscopedPendingOps(accountKey: String)
+
     @Transaction
     suspend fun upsertRecordsAndReplacePendingOps(
         records: List<PlaybackHistoryRecordEntity>,
@@ -141,6 +155,7 @@ fun PlaybackHistoryRecordEntity.toEpisodeHistory(): EpisodeHistory {
         deletedAtMillis = deletedAtMillis,
         serverRevision = serverRevision,
         isDirty = false,
+        accountKey = accountKey,
     )
 }
 
@@ -157,6 +172,7 @@ fun EpisodeHistory.toEntity(): PlaybackHistoryRecordEntity {
         updatedAtMillis = updatedAtMillis,
         deletedAtMillis = deletedAtMillis,
         serverRevision = serverRevision,
+        accountKey = accountKey,
     )
 }
 
@@ -174,6 +190,7 @@ fun PlaybackHistoryPendingOpEntity.toPendingOp(): PlaybackHistoryPendingOp {
             positionMillis = requireNotNull(positionMillis) { "positionMillis is required for upsert playback history op" },
             durationMillis = requireNotNull(durationMillis) { "durationMillis is required for upsert playback history op" },
             updatedAtMillis = requireNotNull(updatedAtMillis) { "updatedAtMillis is required for upsert playback history op" },
+            accountKey = accountKey,
         )
 
         PlaybackHistoryPendingOpEntityType.Delete -> PlaybackHistoryPendingOp.Delete(
@@ -184,6 +201,7 @@ fun PlaybackHistoryPendingOpEntity.toPendingOp(): PlaybackHistoryPendingOp {
             deletedAtMillis = requireNotNull(deletedAtMillis) {
                 "deletedAtMillis is required for delete playback history op"
             },
+            accountKey = accountKey,
         )
 
         else -> error("Unknown playback history pending op type: $opType")
@@ -203,6 +221,7 @@ fun PlaybackHistoryPendingOp.Upsert.toEntity(): PlaybackHistoryPendingOpEntity {
         durationMillis = durationMillis,
         updatedAtMillis = updatedAtMillis,
         baseRevision = baseRevision,
+        accountKey = accountKey,
     )
 }
 
@@ -213,6 +232,7 @@ fun PlaybackHistoryPendingOp.Delete.toEntity(): PlaybackHistoryPendingOpEntity {
         subjectId = subjectId,
         deletedAtMillis = deletedAtMillis,
         baseRevision = baseRevision,
+        accountKey = accountKey,
     )
 }
 
@@ -290,6 +310,26 @@ fun createMemoryPlaybackHistoryDao(): PlaybackHistoryDao {
         override suspend fun deletePendingOpsByIds(ids: Collection<Long>) {
             val idSet = ids.toSet()
             pendingOpsStore.value = pendingOpsStore.value.filterNot { it.id in idSet }
+        }
+
+        override suspend fun deleteRecordsByAccountKey(accountKey: String) {
+            recordsStore.value = recordsStore.value.filterNot { it.accountKey == accountKey }
+        }
+
+        override suspend fun deletePendingOpsByAccountKey(accountKey: String) {
+            pendingOpsStore.value = pendingOpsStore.value.filterNot { it.accountKey == accountKey }
+        }
+
+        override suspend fun adoptUnscopedRecords(accountKey: String) {
+            recordsStore.value = recordsStore.value.map {
+                if (it.accountKey == null) it.copy(accountKey = accountKey) else it
+            }
+        }
+
+        override suspend fun adoptUnscopedPendingOps(accountKey: String) {
+            pendingOpsStore.value = pendingOpsStore.value.map {
+                if (it.accountKey == null) it.copy(accountKey = accountKey) else it
+            }
         }
 
         private fun List<PlaybackHistoryRecordEntity>.upsertByEpisodeId(

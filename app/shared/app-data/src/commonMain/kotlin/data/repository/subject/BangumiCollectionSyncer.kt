@@ -349,6 +349,14 @@ class BangumiCollectionSyncer(
         }
     }
 
+    /** 登出清除：同步佇列/cursor/quarantine 與本機收藏狀態全清。 */
+    suspend fun clearLocalAccountData() {
+        syncMutex.withLock {
+            pendingStore.updateData { BangumiCollectionSyncState() }
+            clearLocalCollectionState()
+        }
+    }
+
     private suspend fun migrateLegacyEpisodeChanges() {
         val legacyStore = legacyEpisodePendingStore ?: return
         val legacy = legacyStore.data.first()

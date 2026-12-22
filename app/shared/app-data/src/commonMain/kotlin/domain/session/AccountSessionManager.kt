@@ -26,6 +26,7 @@ class AccountSessionManager(
     private val tokenRepository: TokenRepository,
     private val cloudClient: WynimeCloudClient,
     private val clock: Clock = Clock.System,
+    private val onClearLocalAccountData: suspend (accountId: String?) -> Unit = {},
 ) {
     val account: Flow<TokenSave.AccountSave?> = tokenRepository.accountSave
 
@@ -147,6 +148,8 @@ class AccountSessionManager(
             tokenRepository.setAccountSave(null)
             current
         }
+        // 本機帳號資料與 legacy session 一併清除（雲端資料保留，重新登入可同步回）。
+        onClearLocalAccountData(save?.accountId)
         if (save != null) {
             runCatching { cloudClient.logoutAccountSession(save.refreshToken) }
         }
@@ -170,9 +173,11 @@ class AccountSessionManager(
     }
 
     suspend fun deleteAccount(emailConfirmation: String) {
+        val accountId = tokenRepository.accountSave.first()?.accountId
         val token = validAccessToken() ?: return
         cloudClient.deleteAccount(token, emailConfirmation)
         tokenRepository.setAccountSave(null)
+        onClearLocalAccountData(accountId)
     }
 
     suspend fun startBangumiLink(state: String, redirectUri: String? = null): String? {

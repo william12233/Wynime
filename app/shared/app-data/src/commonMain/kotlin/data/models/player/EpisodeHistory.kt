@@ -16,6 +16,7 @@ data class EpisodeHistory(
     val deletedAtMillis: Long? = null,
     val serverRevision: Long = 0,
     val isDirty: Boolean = true,
+    val accountKey: String? = null,
 ) {
     val isDeleted: Boolean get() = deletedAtMillis != null
 

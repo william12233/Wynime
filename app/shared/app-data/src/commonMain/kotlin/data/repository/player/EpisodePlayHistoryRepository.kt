@@ -2,6 +2,9 @@ package com.wynime.app.data.repository.player
 
 import androidx.datastore.core.DataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -22,6 +25,9 @@ data class EpisodeHistories(
 
     val histories: List<EpisodeHistory> = emptyList(),
     val lastSyncAtMillis: Long = 0,
+    // 播放同步 cursor 依帳號分開保存，換帳號不共用 cursor 跳過變更。
+    val cursorByAccountKey: Map<String, Long> = emptyMap(),
+    val activeAccountKey: String? = null,
 ) {
     companion object {
         val Empty = EpisodeHistories()
@@ -34,6 +40,7 @@ sealed class PlaybackHistoryPendingOp {
     abstract val subjectId: Int?
     abstract val baseRevision: Long
     abstract val versionMillis: Long
+    abstract val accountKey: String?
 
     data class Upsert(
         override val id: Long,
@@ -47,6 +54,7 @@ sealed class PlaybackHistoryPendingOp {
         val durationMillis: Long,
         val updatedAtMillis: Long,
         override val baseRevision: Long = 0,
+        override val accountKey: String? = null,
     ) : PlaybackHistoryPendingOp() {
         override val versionMillis: Long get() = updatedAtMillis
     }
@@ -57,6 +65,7 @@ sealed class PlaybackHistoryPendingOp {
         val deletedAtMillis: Long,
         override val subjectId: Int? = null,
         override val baseRevision: Long = 0,
+        override val accountKey: String? = null,
     ) : PlaybackHistoryPendingOp() {
         override val versionMillis: Long get() = deletedAtMillis
     }
@@ -96,37 +105,109 @@ interface EpisodePlayHistoryRepository {
     suspend fun deletePendingOps(ids: Collection<Long>)
 
     suspend fun getPositionMillisByEpisodeId(episodeId: Int): Long?
+
+    /** 目前帳號的同步 cursor；未登入/舊資料回傳共用值。 */
+    suspend fun cursorForAccount(accountKey: String?): Long = lastSyncAtMillisFlow.first()
+
+    /** 首次以某帳號同步時，把未標帳號的舊 record/pending 收養到該帳號。 */
+    suspend fun adoptUnscopedRows(accountKey: String) {}
+
+    /** 登出時清除該帳號的本機播放 record/pending/cursor。 */
+    suspend fun clearAccountData(accountKey: String) {}
 }
+
+/** syncIdentity（account:<id>:<linked> 或 legacy token）轉播放歷史 accountKey，不存 token 本身。 */
+internal fun playbackAccountKey(syncIdentity: String?): String? = when {
+    syncIdentity.isNullOrBlank() -> null
+    syncIdentity.startsWith("account:") -> syncIdentity.substringBeforeLast(':')
+    else -> "legacy:" + syncIdentity.hashCode().toUInt().toString(16)
+}
+
+/** record/pending 是否屬於目前帳號（未標記者視為待收養，僅在無其他帳號標記時顯示）。 */
+internal fun isVisibleForAccount(rowAccountKey: String?, currentAccountKey: String?): Boolean =
+    rowAccountKey == null || rowAccountKey == currentAccountKey
+
 
 class EpisodePlayHistoryRepositoryImpl(
     private val dataStore: DataStore<EpisodeHistories>,
     private val playbackHistoryDao: PlaybackHistoryDao,
     private val nowMillis: () -> Long = { currentTimeMillis() },
     private val onDirtyChanged: () -> Unit = {},
+    private val accountKeyFlow: Flow<String?> = flowOf(null),
+    private val accountKeyProvider: suspend () -> String? = { accountKeyFlow.first() },
 ) : Repository(), EpisodePlayHistoryRepository {
     private val legacyMigrationMutex = Mutex()
     private var legacyMigrationChecked = false
 
-    override val allHistoriesFlow: Flow<List<EpisodeHistory>> = playbackHistoryDao.allRecordsFlow().map { records ->
-        records.map { it.toEpisodeHistory() }
-    }
-    override val flow: Flow<List<EpisodeHistory>> = playbackHistoryDao.activeRecordsFlow().map { records ->
-        records.map { it.toEpisodeHistory() }
-    }
+    override val allHistoriesFlow: Flow<List<EpisodeHistory>> =
+        combine(playbackHistoryDao.allRecordsFlow(), accountKeyFlow.distinctUntilChanged()) { records, key ->
+            records.filter { isVisibleForAccount(it.accountKey, key) }.map { it.toEpisodeHistory() }
+        }
+    override val flow: Flow<List<EpisodeHistory>> =
+        combine(playbackHistoryDao.activeRecordsFlow(), accountKeyFlow.distinctUntilChanged()) { records, key ->
+            records.filter { isVisibleForAccount(it.accountKey, key) }.map { it.toEpisodeHistory() }
+        }
     override fun flowByEpisodeIds(episodeIds: Collection<Int>): Flow<List<EpisodeHistory>> {
         if (episodeIds.isEmpty()) return flowOf(emptyList())
-        return playbackHistoryDao.activeRecordsFlowByEpisodeIds(episodeIds).map { records ->
-            records.map { it.toEpisodeHistory() }
+        return combine(
+            playbackHistoryDao.activeRecordsFlowByEpisodeIds(episodeIds),
+            accountKeyFlow.distinctUntilChanged(),
+        ) { records, key ->
+            records.filter { isVisibleForAccount(it.accountKey, key) }.map { it.toEpisodeHistory() }
         }
     }
-    override val pendingOpsFlow: Flow<List<PlaybackHistoryPendingOp>> = playbackHistoryDao.pendingOpsFlow().map { ops ->
-        ops.map { it.toPendingOp() }
+    override val pendingOpsFlow: Flow<List<PlaybackHistoryPendingOp>> =
+        combine(playbackHistoryDao.pendingOpsFlow(), accountKeyFlow.distinctUntilChanged()) { ops, key ->
+            ops.filter { isVisibleForAccount(it.accountKey, key) }.map { it.toPendingOp() }
+        }
+    override val lastSyncAtMillisFlow: Flow<Long> =
+        combine(dataStore.data, accountKeyFlow.distinctUntilChanged()) { store, key ->
+            if (key == null) store.lastSyncAtMillis else store.cursorByAccountKey[key] ?: 0L
+        }
+
+    override suspend fun cursorForAccount(accountKey: String?): Long {
+        val store = dataStore.data.first()
+        return if (accountKey == null) store.lastSyncAtMillis
+        else store.cursorByAccountKey[accountKey] ?: 0L
     }
-    override val lastSyncAtMillisFlow: Flow<Long> = dataStore.data.map { it.lastSyncAtMillis }
+
+    override suspend fun adoptUnscopedRows(accountKey: String) {
+        ensureLegacyDataStoreMigrated()
+        playbackHistoryDao.adoptUnscopedRecords(accountKey)
+        playbackHistoryDao.adoptUnscopedPendingOps(accountKey)
+        dataStore.updateData { store ->
+            // 舊共用 cursor 收養到首個帳號；之後各帳號 cursor 獨立。
+            if (accountKey in store.cursorByAccountKey) {
+                store.copy(activeAccountKey = accountKey)
+            } else {
+                store.copy(
+                    activeAccountKey = accountKey,
+                    cursorByAccountKey = store.cursorByAccountKey +
+                        (accountKey to store.lastSyncAtMillis),
+                )
+            }
+        }
+    }
+
+    override suspend fun clearAccountData(accountKey: String) {
+        ensureLegacyDataStoreMigrated()
+        playbackHistoryDao.deleteRecordsByAccountKey(accountKey)
+        playbackHistoryDao.deletePendingOpsByAccountKey(accountKey)
+        dataStore.updateData { store ->
+            store.copy(
+                cursorByAccountKey = store.cursorByAccountKey - accountKey,
+                activeAccountKey = store.activeAccountKey?.takeUnless { it == accountKey },
+                lastSyncAtMillis = if (store.activeAccountKey == accountKey) 0L else store.lastSyncAtMillis,
+            )
+        }
+    }
 
     override suspend fun clear() {
         ensureLegacyDataStoreMigrated()
-        val activeHistories = playbackHistoryDao.getActiveRecords().map { it.toEpisodeHistory() }
+        val currentKey = accountKeyProvider()
+        val activeHistories = playbackHistoryDao.getActiveRecords()
+            .filter { isVisibleForAccount(it.accountKey, currentKey) }
+            .map { it.toEpisodeHistory() }
         if (activeHistories.isEmpty()) return
 
         val now = nowMillis()
@@ -134,13 +215,14 @@ class EpisodePlayHistoryRepositoryImpl(
             activeHistories.map { history ->
                 history.copy(deletedAtMillis = now, isDirty = false).toEntity()
             },
-            activeHistories.map { history ->
+            activeHistories.filter { it.subjectId != null }.map { history ->
                 PlaybackHistoryPendingOp.Delete(
                     id = 0,
                     episodeId = history.episodeId,
                     subjectId = history.subjectId,
                     baseRevision = history.serverRevision,
                     deletedAtMillis = now,
+                    accountKey = history.accountKey ?: currentKey,
                 ).toEntity()
             },
         )
@@ -157,7 +239,9 @@ class EpisodePlayHistoryRepositoryImpl(
 
         val now = nowMillis()
         val idSet = episodeIds.toSet()
+        val currentKey = accountKeyProvider()
         val histories = idSet.mapNotNull { playbackHistoryDao.getRecordByEpisodeId(it) }
+            .filter { isVisibleForAccount(it.accountKey, currentKey) }
             .map { it.toEpisodeHistory() }
             .filterNot(EpisodeHistory::isDeleted)
         if (histories.isEmpty()) return
@@ -167,13 +251,14 @@ class EpisodePlayHistoryRepositoryImpl(
             histories.map { history ->
                 history.copy(deletedAtMillis = now, isDirty = false).toEntity()
             },
-            histories.map { history ->
+            histories.filter { it.subjectId != null }.map { history ->
                 PlaybackHistoryPendingOp.Delete(
                     id = 0,
                     episodeId = history.episodeId,
                     subjectId = history.subjectId,
                     baseRevision = history.serverRevision,
                     deletedAtMillis = now,
+                    accountKey = history.accountKey ?: currentKey,
                 ).toEntity()
             },
         )
@@ -192,7 +277,10 @@ class EpisodePlayHistoryRepositoryImpl(
     ) {
         ensureLegacyDataStoreMigrated()
         val now = nowMillis()
+        val currentKey = accountKeyProvider()
+        // 他帳號的同集 record 不繼承 metadata/revision，避免串帳號。
         val existing = playbackHistoryDao.getRecordByEpisodeId(episodeId)?.toEpisodeHistory()
+            ?.takeIf { isVisibleForAccount(it.accountKey, currentKey) }
         val episodeHistory = EpisodeHistory(
             episodeId = episodeId,
             positionMillis = positionMillis,
@@ -206,6 +294,7 @@ class EpisodePlayHistoryRepositoryImpl(
             deletedAtMillis = null,
             serverRevision = existing?.serverRevision ?: 0,
             isDirty = false,
+            accountKey = currentKey ?: existing?.accountKey,
         )
         if (existing != null && episodeHistory.copy(updatedAtMillis = existing.updatedAtMillis) == existing) return
         logger.info { "save or update play progress $episodeHistory" }
@@ -231,12 +320,16 @@ class EpisodePlayHistoryRepositoryImpl(
             playbackHistoryDao.deletePendingOpsByIds(sentPendingOpIds)
         }
 
-        val pendingEpisodeIds = playbackHistoryDao.getPendingOps().mapTo(mutableSetOf()) { it.episodeId }
+        val currentKey = accountKeyProvider()
+        val pendingEpisodeIds = playbackHistoryDao.getPendingOps()
+            .filter { isVisibleForAccount(it.accountKey, currentKey) }
+            .mapTo(mutableSetOf()) { it.episodeId }
         playbackHistoryDao.upsertRecords(
             records
                 .filter { it.episodeId !in pendingEpisodeIds }
                 .map { remote ->
                     val local = playbackHistoryDao.getRecordByEpisodeId(remote.episodeId)?.toEpisodeHistory()
+                        ?.takeIf { isVisibleForAccount(it.accountKey, currentKey) }
                     remote.copy(
                         subjectId = remote.subjectId ?: local?.subjectId,
                         episodeSort = remote.episodeSort ?: local?.episodeSort,
@@ -245,11 +338,20 @@ class EpisodePlayHistoryRepositoryImpl(
                         episodeName = remote.episodeName ?: local?.episodeName,
                         durationMillis = remote.durationMillis ?: local?.durationMillis,
                         isDirty = false,
+                        accountKey = currentKey ?: local?.accountKey,
                     ).toEntity()
                 },
         )
         dataStore.updateData { current ->
-            current.copy(lastSyncAtMillis = nextSyncAtMillis)
+            current.copy(
+                lastSyncAtMillis = nextSyncAtMillis,
+                activeAccountKey = currentKey ?: current.activeAccountKey,
+                cursorByAccountKey = if (currentKey == null) {
+                    current.cursorByAccountKey
+                } else {
+                    current.cursorByAccountKey + (currentKey to nextSyncAtMillis)
+                },
+            )
         }
     }
 
@@ -261,7 +363,9 @@ class EpisodePlayHistoryRepositoryImpl(
 
     override suspend fun getPositionMillisByEpisodeId(episodeId: Int): Long? {
         ensureLegacyDataStoreMigrated()
+        val currentKey = accountKeyProvider()
         return playbackHistoryDao.getRecordByEpisodeId(episodeId)
+            ?.takeIf { isVisibleForAccount(it.accountKey, currentKey) }
             ?.toEpisodeHistory()
             ?.takeUnless(EpisodeHistory::isDeleted)
             ?.positionMillis
@@ -285,6 +389,7 @@ class EpisodePlayHistoryRepositoryImpl(
             durationMillis = durationMillis,
             updatedAtMillis = updatedAtMillis,
             baseRevision = serverRevision,
+            accountKey = accountKey,
         )
     }
 

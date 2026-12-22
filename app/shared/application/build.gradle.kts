@@ -2,7 +2,6 @@ plugins {
     id("wynime.kmp-compose")
     alias(libs.plugins.kotlin.plugin.serialization)
 
-    alias(libs.plugins.sentry.kotlin.multiplatform)
 }
 
 kotlin {

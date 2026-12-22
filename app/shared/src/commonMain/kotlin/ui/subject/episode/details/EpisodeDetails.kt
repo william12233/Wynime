@@ -136,10 +136,6 @@ import com.wynime.app.ui.user.SelfInfoUiState
 import com.wynime.app.ui.user.TestSelfInfoUiState
 import com.wynime.datasources.api.source.MediaFetchRequest
 import com.wynime.datasources.api.topic.UnifiedCollectionType
-import com.wynime.utils.analytics.Analytics
-import com.wynime.utils.analytics.AnalyticsEvent.Companion.SubjectEnter
-import com.wynime.utils.analytics.AnalyticsEvent.Companion.SubjectRecommendationClick
-import com.wynime.utils.analytics.recordEvent
 import com.wynime.utils.platform.annotations.TestOnly
 import org.jetbrains.compose.resources.stringResource
 
@@ -438,15 +434,6 @@ fun EpisodeDetails(
                         {
                             val uri = recommendation.uri
                             val targetSubjectId = recommendation.subjectId?.toInt()
-                            Analytics.recordEvent(SubjectRecommendationClick) {
-                                targetSubjectId?.let { put("subject_id", it) }
-                                uri?.let { put("target_uri", it) }
-                            }
-                            Analytics.recordEvent(SubjectEnter) {
-                                put("source", "episode_recommendation")
-                                targetSubjectId?.let { put("subject_id", it) }
-                                uri?.let { put("target_uri", it) }
-                            }
                             if (uri != null) {
                                 browserNavigator.openBrowser(context, uri)
                             } else if (targetSubjectId != null) {

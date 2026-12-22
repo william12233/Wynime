@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.KSerializer
-import com.wynime.app.data.models.preference.AnalyticsSettings
+import com.wynime.app.data.models.preference.DeviceIdentitySettings
 import com.wynime.app.data.models.preference.DebugSettings
 import com.wynime.app.data.models.preference.MediaCacheSettings
 import com.wynime.app.data.models.preference.MediaPreference
@@ -49,7 +49,7 @@ interface SettingsRepository {
 
     val oneshotActionConfig: Settings<OneshotActionConfig>
 
-    val analyticsSettings: Settings<AnalyticsSettings>
+    val deviceIdentitySettings: Settings<DeviceIdentitySettings>
     val debugSettings: Settings<DebugSettings>
 }
 
@@ -185,10 +185,11 @@ class PreferencesRepositoryImpl(
         default = { OneshotActionConfig.Default },
     )
 
-    override val analyticsSettings: Settings<AnalyticsSettings> = SerializablePreference(
+    override val deviceIdentitySettings: Settings<DeviceIdentitySettings> = SerializablePreference(
+        // Legacy key kept so existing installs retain their deviceId.
         "analyticsSettings",
-        AnalyticsSettings.serializer(),
-        default = { AnalyticsSettings.default() },
+        DeviceIdentitySettings.serializer(),
+        default = { DeviceIdentitySettings.default() },
     )
 
     override val debugSettings: Settings<DebugSettings> = SerializablePreference(

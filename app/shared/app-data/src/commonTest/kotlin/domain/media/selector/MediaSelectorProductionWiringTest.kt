@@ -152,7 +152,7 @@ class MediaSelectorProductionWiringTest {
                 override val playerKernelConfig get() = error("not used")
                 override val videoResolverSettings get() = error("not used")
                 override val oneshotActionConfig get() = error("not used")
-                override val analyticsSettings get() = error("not used")
+                override val deviceIdentitySettings get() = error("not used")
                 override val debugSettings get() = error("not used")
             }
 

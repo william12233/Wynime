@@ -102,7 +102,6 @@ import com.wynime.app.domain.mediasource.instance.GetMediaSourceInstancesUseCase
 import com.wynime.app.domain.mediasource.web.captcha.WebSessionManager
 import com.wynime.app.domain.player.CacheProgressProvider
 import com.wynime.app.domain.player.VideoLoadingState
-import com.wynime.app.domain.player.extension.AnalyticsExtension
 import com.wynime.app.domain.player.extension.AutoSelectExtension
 import com.wynime.app.domain.player.extension.MarkAsWatchedExtension
 import com.wynime.app.domain.player.extension.ObserveWebMediaSourcePreferenceExtension
@@ -320,7 +319,6 @@ open class EpisodeViewModel(
     protected val fetchPlayState = EpisodeFetchSelectPlayState(
         subjectId, initialEpisodeId, player, backgroundScope,
         extensions = listOf(
-            AnalyticsExtension,
             PlaybackSpeedExtension.Factory(playbackSpeedFlow),
             RememberPlayProgressExtension,
             MarkAsWatchedExtension,
@@ -334,11 +332,6 @@ open class EpisodeViewModel(
         ),
         koin,
         sharingStarted = SharingStarted.WhileSubscribed(5_000),
-        analyticsContext = object : EpisodeFetchSelectPlayState.AnalyticsContext {
-            override suspend fun isFullscreen(): Boolean? {
-                return withContext(Dispatchers.Main) { this@EpisodeViewModel.isFullscreen }
-            }
-        },
         mediaFetchInitiallyEnabled = false,
     )
 

@@ -300,7 +300,7 @@ private fun KoinApplication.otherModules(
             subjectCollectionDao = database.subjectCollection(),
             episodeCollectionDao = database.episodeCollection(),
             deviceIdProvider = {
-                get<SettingsRepository>().analyticsSettings.flow.first().deviceId
+                get<SettingsRepository>().deviceIdentitySettings.flow.first().deviceId
             },
             scope = coroutineScope,
             sessionStateProvider = get(),

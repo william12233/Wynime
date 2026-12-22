@@ -14,8 +14,6 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import com.wynime.utils.analytics.Analytics
-import com.wynime.utils.analytics.AnalyticsEvent.Companion.EpisodeEnter
 
 interface WynimeNavigator {
 
@@ -70,10 +68,6 @@ interface WynimeNavigator {
         val route = NavRoutes.EpisodeDetail(subjectId, episodeId, cacheId)
         popBackStack(route, inclusive = true)
         navigate(route)
-        Analytics.recordEvent(
-            EpisodeEnter,
-            mapOf("subject_id" to subjectId, "episode_id" to episodeId),
-        )
     }
 
     fun navigateMain(

@@ -34,8 +34,6 @@ jobs:
     - windows-2022
     permissions:
       actions: write
-    outputs:
-      sentry_configured: ${{ steps.step-2.outputs.sentry_configured }}
     steps:
     - id: step-0
       uses: actions/checkout@v4
@@ -45,24 +43,9 @@ jobs:
       continue-on-error: true
       run: rm local.properties
     - id: step-2
-      env:
-        SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
       run: |
         Add-Content -LiteralPath local.properties -Value 'wynime.android.abis=x86_64'
         Add-Content -LiteralPath local.properties -Value 'kotlin.native.ignoreDisabledTargets=true'
-        if ($env:SENTRY_DSN) {
-          Add-Content -LiteralPath local.properties -Value "wynime.sentry.dsn=$env:SENTRY_DSN"
-          'sentry_configured=true' >> $env:GITHUB_OUTPUT
-        }
-    - id: step-3
-      continue-on-error: true
-      run: "if ($env:FIREBASE_GA_APP_ID -and $env:FIREBASE_GA_API_SECRET) {\n  Add-Content -LiteralPath local.properties -Value\
-        \ \"wynime.enable.firebase=true\"\n  Add-Content -LiteralPath local.properties -Value \"firebase.ga.app.id=$env:FIREBASE_GA_APP_ID\"\
-        \n  Add-Content -LiteralPath local.properties -Value \"firebase.ga.api.secret=$env:FIREBASE_GA_API_SECRET\"\n}\n"
-      if: ${{ (github.repository == 'william12233/Wynime') && (!(github.event_name == 'pull_request')) }}
-      env:
-        FIREBASE_GA_APP_ID: ${{ secrets.FIREBASE_GA_APP_ID }}
-        FIREBASE_GA_API_SECRET: ${{ secrets.FIREBASE_GA_API_SECRET }}
     - name: Prepare WiX toolset
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -270,20 +253,10 @@ jobs:
       continue-on-error: true
       run: 'echo "wynime.android.abis=arm64-v8a" >> local.properties
 
-        echo "wynime.sentry.dsn=${{ secrets.SENTRY_DSN }}" >> local.properties
 
         echo "kotlin.native.ignoreDisabledTargets=true" >> local.properties
 
         '
-    - id: step-3
-      continue-on-error: true
-      run: "if ($env:FIREBASE_GA_APP_ID -and $env:FIREBASE_GA_API_SECRET) {\n  Add-Content -LiteralPath local.properties -Value\
-        \ \"wynime.enable.firebase=true\"\n  Add-Content -LiteralPath local.properties -Value \"firebase.ga.app.id=$env:FIREBASE_GA_APP_ID\"\
-        \n  Add-Content -LiteralPath local.properties -Value \"firebase.ga.api.secret=$env:FIREBASE_GA_API_SECRET\"\n}\n"
-      if: ${{ (github.repository == 'william12233/Wynime') && (!(github.event_name == 'pull_request')) }}
-      env:
-        FIREBASE_GA_APP_ID: ${{ secrets.FIREBASE_GA_APP_ID }}
-        FIREBASE_GA_API_SECRET: ${{ secrets.FIREBASE_GA_API_SECRET }}
     - name: Prepare WiX toolset
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -513,18 +486,8 @@ jobs:
       continue-on-error: true
       run: 'echo "wynime.android.abis=all" >> local.properties
 
-        echo "wynime.sentry.dsn=${{ secrets.SENTRY_DSN }}" >> local.properties
 
         '
-    - id: step-5
-      continue-on-error: true
-      run: "if [ -n \"$FIREBASE_GA_APP_ID\" ] && [ -n \"$FIREBASE_GA_API_SECRET\" ]; then\n  printf '%s\\n' 'wynime.enable.firebase=true'\
-        \ >> local.properties\n  printf '%s\\n' \"firebase.ga.app.id=$FIREBASE_GA_APP_ID\" >> local.properties\n  printf '%s\\\
-        n' \"firebase.ga.api.secret=$FIREBASE_GA_API_SECRET\" >> local.properties\nfi\n"
-      if: ${{ (github.repository == 'william12233/Wynime') && (!(github.event_name == 'pull_request')) }}
-      env:
-        FIREBASE_GA_APP_ID: ${{ secrets.FIREBASE_GA_APP_ID }}
-        FIREBASE_GA_API_SECRET: ${{ secrets.FIREBASE_GA_API_SECRET }}
     - id: step-6
       name: Get JBR (Windows)
       env:
@@ -1091,13 +1054,6 @@ jobs:
         name: wynime-windows-portable
         path: ${{ github.workspace }}/ci-helper/verify
       if: ${{ steps.step-3.outcome == 'failure' }}
-    - id: step-5
-      name: Check that sentryDsn is valid
-      timeout-minutes: 5
-      shell: powershell
-      run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${{ github.workspace }}/ci-helper/verify/run-wynime-test-windows-x64.ps1"
-        "${{ github.workspace }}\ci-helper\verify" "sentry-dsn"
-      if: ${{ needs.build_github-windows-2022.outputs.sentry_configured == 'true' }}
     - name: Check that bundled SQLite can be loaded
       timeout-minutes: 5
       shell: powershell
@@ -1145,13 +1101,6 @@ jobs:
         name: wynime-windows-portable
         path: ${{ github.workspace }}/ci-helper/verify
       if: ${{ steps.step-3.outcome == 'failure' }}
-    - id: step-5
-      name: Check that sentryDsn is valid
-      timeout-minutes: 5
-      shell: powershell
-      run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${{ github.workspace }}/ci-helper/verify/run-wynime-test-windows-x64.ps1"
-        "${{ github.workspace }}\ci-helper\verify" "sentry-dsn"
-      if: ${{ needs.build_github-windows-2022.outputs.sentry_configured == 'true' }}
     - name: Open the Windows app from its distribution
       timeout-minutes: 3
       shell: powershell

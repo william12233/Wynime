@@ -6,7 +6,6 @@ import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import com.wynime.app.domain.media.cache.storage.MediaCacheSave
 import com.wynime.app.platform.Context
@@ -44,16 +43,6 @@ class PlatformDataStoreManagerDesktop(
         )
     }
 
-    val firebaseDataStore by lazy {
-        DataStoreFactory.create(
-            serializer = MapSerializer(
-                String.serializer(),
-                String.serializer(),
-            ).asDataStoreSerializer({ emptyMap() }),
-            produceFile = { context.dataStoreDir.resolve("firebaseDataStore") },
-            corruptionHandler = ReplaceFileCorruptionHandler { emptyMap() },
-        )
-    }
 
     override fun resolveDataStoreFile(name: String): SystemPath = context.dataStoreDir.resolve(name).toKtPath().inSystem
 }

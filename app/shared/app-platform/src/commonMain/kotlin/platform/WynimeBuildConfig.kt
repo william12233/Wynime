@@ -8,8 +8,6 @@ interface WynimeBuildConfig {
 
     val versionName: String
     val isDebug: Boolean
-    val sentryDsn: String
-
     val distroChannel: String
 
     val gitBranch: String
@@ -20,11 +18,6 @@ interface WynimeBuildConfig {
 
     val gitCommitTime: String
         get() = ""
-
-    val sentryEnabled: Boolean
-        get() = true
-    val analyticsEnabled: Boolean
-        get() = true
 
     val isDefaultDistro: Boolean
         get() = distroChannel == DISTRO_PLATFORM_DEFAULT

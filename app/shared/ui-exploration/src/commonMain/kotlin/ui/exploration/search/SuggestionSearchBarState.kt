@@ -40,9 +40,6 @@ import com.wynime.app.ui.adaptive.AdaptiveSearchBar
 import com.wynime.app.ui.foundation.interaction.onEnterKeyEvent
 import com.wynime.app.ui.foundation.layout.WynimeWindowInsets
 import com.wynime.app.ui.foundation.navigation.BackHandler
-import com.wynime.utils.analytics.Analytics
-import com.wynime.utils.analytics.AnalyticsEvent.Companion.SearchStart
-import com.wynime.utils.analytics.recordEvent
 
 @Stable
 class SuggestionSearchBarState(
@@ -100,13 +97,6 @@ class SuggestionSearchBarState(
         val tags = tagsProvider()
         if (query != rawQuery) {
             setQuery(query)
-        }
-        Analytics.recordEvent(SearchStart) {
-            put("query", query)
-            put("query_length", query.length)
-            put("has_query", query.isNotEmpty())
-            put("tags", tags.joinToString(","))
-            put("tag_count", tags.size)
         }
         expanded = false
         onStartSearchRequest(query)

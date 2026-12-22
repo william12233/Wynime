@@ -8,10 +8,6 @@ import com.wynime.app.data.models.subject.RatingInfo
 import com.wynime.app.data.models.subject.SelfRatingInfo
 import com.wynime.app.domain.foundation.LoadError
 import com.wynime.app.tools.MonoTasker
-import com.wynime.utils.analytics.Analytics
-import com.wynime.utils.analytics.AnalyticsEvent.Companion.RatingEnter
-import com.wynime.utils.analytics.AnalyticsEvent.Companion.RatingSubmit
-import com.wynime.utils.analytics.recordEvent
 
 class RatingEditController(
     private val isCollected: () -> Boolean,
@@ -49,10 +45,6 @@ class RatingEditController(
         if (isCollected()) {
             showRatingDialog.value = true
             val hasExistingScore = currentSelfRating().score > 0
-            Analytics.recordEvent(RatingEnter) {
-                put("has_existing_score", hasExistingScore)
-                subjectId?.let { put("subject_id", it) }
-            }
         } else {
             showRatingRequiresCollectionDialog.value = true
         }
@@ -66,13 +58,6 @@ class RatingEditController(
     override fun submitRating(request: RateRequest) {
         tasker.launch {
             onRate(request)
-            Analytics.recordEvent(RatingSubmit) {
-                put("score", request.score)
-                put("has_comment", request.comment.isNotEmpty())
-                put("comment_length", request.comment.length)
-                put("is_private", request.isPrivate)
-                subjectId?.let { put("subject_id", it) }
-            }
             showRatingDialog.value = false
         }
     }
@@ -84,10 +69,6 @@ class RatingEditController(
         return tasker.async {
             LoadError.runAndWrapOrThrowCancellation {
                 onRate(RateRequest(score, current.comment.orEmpty(), current.isPrivate))
-                Analytics.recordEvent(RatingSubmit) {
-                    put("score", score)
-                    subjectId?.let { put("subject_id", it) }
-                }
             }
         }.await()
     }

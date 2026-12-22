@@ -1,11 +1,8 @@
-import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
-
 plugins {
     id("wynime.android-application")
     alias(libs.plugins.jetbrains.compose)
     alias(libs.plugins.kotlin.plugin.compose)
     alias(libs.plugins.kotlinx.atomicfu)
-    alias(libs.plugins.google.gms.google.services)
     idea
 }
 
@@ -189,26 +186,3 @@ idea {
     }
 }
 
-googleServices {
-    missingGoogleServicesStrategy = (getLocalProperty("wynime.enable.firebase") ?: "false").toBooleanStrict()
-        .let {
-            if (it) MissingGoogleServicesStrategy.ERROR else MissingGoogleServicesStrategy.IGNORE
-        }
-}
-
-tasks.configureEach {
-    if (name.startsWith("processTv") && name.endsWith("GoogleServices")) {
-        enabled = false
-    }
-}
-
-configurations.configureEach {
-    if (name.startsWith("tv") && name.endsWith("Classpath")) {
-        exclude(group = "dev.gitlive", module = "firebase-analytics")
-        exclude(group = "dev.gitlive", module = "firebase-analytics-android")
-        exclude(group = "dev.gitlive", module = "firebase-app")
-        exclude(group = "dev.gitlive", module = "firebase-app-android")
-        exclude(group = "com.google.firebase")
-        exclude(group = "com.google.android.gms")
-    }
-}

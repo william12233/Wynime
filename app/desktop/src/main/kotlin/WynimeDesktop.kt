@@ -55,7 +55,6 @@ import com.wynime.app.data.models.preference.UISettings
 import com.wynime.app.data.repository.SavedWindowState
 import com.wynime.app.data.repository.WindowStateRepository
 import com.wynime.app.data.repository.user.SettingsRepository
-import com.wynime.app.data.repository.user.UserRepository
 import com.wynime.app.desktop.storage.AppFolderResolver
 import com.wynime.app.desktop.storage.AppInfo
 import com.wynime.app.desktop.window.WindowFrame
@@ -80,7 +79,6 @@ import com.wynime.app.platform.createAppRootCoroutineScope
 import com.wynime.app.platform.currentWynimeBuildConfig
 import com.wynime.app.platform.getCommonKoinModule
 import com.wynime.app.platform.startCommonKoinModule
-import com.wynime.app.platform.trace.recordAppStart
 import com.wynime.app.platform.window.HandleWindowsWindowProc
 import com.wynime.app.platform.window.LocalTitleBarThemeController
 import com.wynime.app.platform.window.WindowsWindowUtils
@@ -115,10 +113,6 @@ import com.wynime.app.ui.update.rememberDropInstallPackageState
 import com.wynime.app.ui.update.rememberInstallPackageDropHandler
 import com.wynime.desktop.generated.resources.Res
 import com.wynime.desktop.generated.resources.a_round
-import com.wynime.utils.analytics.Analytics
-import com.wynime.utils.analytics.AnalyticsConfig
-import com.wynime.utils.analytics.AnalyticsImpl
-import com.wynime.utils.analytics.AnalyticsSecrets
 import com.wynime.utils.logging.debug
 import com.wynime.utils.logging.error
 import com.wynime.utils.logging.info
@@ -294,7 +288,6 @@ object WynimeDesktop {
             TestTasks.handleTestTask(taskName, args, context)
         }
         val settingsRepository = koin.koin.get<SettingsRepository>()
-        val userRepository = koin.koin.get<UserRepository>()
         val cloudSync = koin.koin.get<WynimeCloudSyncLifecycle>()
 
         coroutineScope.launch {
@@ -311,31 +304,6 @@ object WynimeDesktop {
             }
         }
 
-        val analyticsInitializer = coroutineScope.launch {
-            val settings = settingsRepository.analyticsSettings.flow.first()
-            settingsRepository.analyticsSettings.update { settings }
-            if (settings.isBugReportEnabled) {
-                AppStartupTasks.initializeSentry(settings.deviceId)
-            }
-            if (settings.isAnalyticsEnabled) {
-                AppStartupTasks.initializeAnalytics {
-                    AnalyticsImpl(
-                        AnalyticsConfig.create(),
-                        settings.deviceId,
-                        userId = { userRepository.selfInfoFlow.first()?.id },
-                        AnalyticsSecrets(
-                            apiSecret = WynimeBuildConfigDesktop.firebaseGAApiSecret,
-                            firebaseAppId = WynimeBuildConfigDesktop.firebaseGAAppId,
-                        ),
-                        coroutineScope.coroutineContext,
-                    ).apply {
-
-                        init()
-                    }
-                }
-            }
-        }
-
         val composeResDir = File(System.getProperty("compose.application.resources.dir"))
             .parentFile.absolutePath
 
@@ -346,7 +314,6 @@ object WynimeDesktop {
         coroutineScope.launch {
             logger.info { "[JCEF init] awaiting native media libraries." }
             try {
-                analyticsInitializer.join()
                 loadLibraryJob.join()
             } catch (_: Throwable) {
             }
@@ -410,20 +377,15 @@ object WynimeDesktop {
 
         val jobsToWait = listOf(
             setLocaleJob,
-            analyticsInitializer,
             savedWindowStateDeferred,
         )
         if (jobsToWait.any { it.isActive }) {
             runBlocking { jobsToWait.joinAll() }
         }
-        startupTimeMonitor.mark(StepName.Analytics)
 
         val systemThemeDetector = SystemThemeDetector()
         startupTimeMonitor.mark(StepName.ThemeDetector)
 
-        coroutineScope.launch {
-            Analytics.recordAppStart(startupTimeMonitor)
-        }
         logger.info {
             "App startup breakdown: \n" +
                     startupTimeMonitor.getMarks().entries.joinToString("\n") { " - ${it.key}: ${it.value}ms" } +

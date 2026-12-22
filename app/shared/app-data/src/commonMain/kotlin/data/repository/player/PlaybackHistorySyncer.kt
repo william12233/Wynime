@@ -116,7 +116,7 @@ class PlaybackHistorySyncer(
 
             val storedCursor = repository.lastSyncAtMillisFlow.first()
             var cursor = storedCursor.takeUnless { it >= LEGACY_TIMESTAMP_THRESHOLD } ?: 0L
-            val deviceId = settingsRepository.analyticsSettings.flow.first().deviceId
+            val deviceId = settingsRepository.deviceIdentitySettings.flow.first().deviceId
             for (batch in changes.chunked(MAX_CHANGES_PER_REQUEST).ifEmpty { listOf(emptyList()) }) {
                 if (tokenRepository.currentSyncToken() != cloudSessionToken) return@withLock
                 val identities = batch.mapTo(HashSet()) { it.subjectId to it.episodeId }

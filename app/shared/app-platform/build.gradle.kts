@@ -8,8 +8,6 @@ plugins {
     id("wynime.build-config")
 }
 
-val sentryDsn = getPropertyOrNull("wynime.sentry.dsn") ?: ""
-val analyticsKey = getPropertyOrNull("wynime.analytics.key") ?: ""
 
 val distroChannel = getPropertyOrNull("wynime.distro.channel") ?: "default"
 
@@ -49,7 +47,6 @@ kotlin {
         api(libs.compose.material3.adaptive.navigation0)
 
         api(libs.koin.core)
-        api(projects.utils.analytics)
     }
     sourceSets.commonTest.dependencies {
         implementation(projects.utils.uiTesting)
@@ -71,22 +68,6 @@ buildConfig {
     className.set("WynimeBuildConfig")
     outputDir.set(layout.buildDirectory.dir("generated/buildconfig"))
 
-    fun BuildConfigPlatform.firebaseFields() {
-        fun getProp(name: String): String {
-            return if (enableFirebase) {
-                getProperty(name).also {
-                    check(it.isNotBlank()) { "Local property '$name' is not set. You must either set it or disable `wynime.enable.firebase`." }
-                }
-            } else {
-                ""
-            }
-        }
-        stringField("firebaseGAAppId", getProp("firebase.ga.app.id"), isOverride = false)
-
-        stringField("firebaseGAApiSecret", getProp("firebase.ga.api.secret"), isOverride = false)
-
-        booleanField("analyticsEnabled", enableFirebase)
-    }
 
     fun BuildConfigPlatform.gitFields() {
         stringField("gitBranch", currentGitInfo.branch)
@@ -100,21 +81,17 @@ buildConfig {
             "isDebug",
             "System.getenv(\"WYNIME_DEBUG\") == \"true\" || System.getenv(\"ANI_DEBUG\") == \"true\" || System.getProperty(\"wynime.debug\") == \"true\"",
         )
-        stringField("sentryDsn", sentryDsn)
         stringField("distroChannel", distroChannel)
         gitFields()
 
-        firebaseFields()
     }
 
     platform("android") {
         stringField("versionName", project.version.toString())
         expressionField("isDebug", "com.wynime.buildconfig.AndroidBuildConfig.DEBUG")
-        stringField("sentryDsn", sentryDsn)
         stringField("distroChannel", distroChannel)
         gitFields()
 
-        booleanField("analyticsEnabled", enableFirebase)
     }
 
 }

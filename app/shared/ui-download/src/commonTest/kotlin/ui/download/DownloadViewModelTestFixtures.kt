@@ -18,7 +18,7 @@ import com.wynime.app.data.models.bangumi.BangumiSyncState
 import com.wynime.app.data.models.episode.EpisodeCollectionInfo
 import com.wynime.app.data.models.episode.EpisodeInfo
 import com.wynime.app.data.models.player.EpisodeHistory
-import com.wynime.app.data.models.preference.AnalyticsSettings
+import com.wynime.app.data.models.preference.DeviceIdentitySettings
 import com.wynime.app.data.models.preference.DebugSettings
 import com.wynime.app.data.models.preference.MediaCacheSettings
 import com.wynime.app.data.models.preference.MediaPreference
@@ -258,7 +258,7 @@ internal class FakeSettingsRepository : SettingsRepository {
     override val playerKernelConfig: Settings<PlayerKernelConfig> get() = error("Not used")
     override val videoResolverSettings: Settings<VideoResolverSettings> get() = error("Not used")
     override val oneshotActionConfig: Settings<OneshotActionConfig> get() = error("Not used")
-    override val analyticsSettings: Settings<AnalyticsSettings> get() = error("Not used")
+    override val deviceIdentitySettings: Settings<DeviceIdentitySettings> get() = error("Not used")
     override val debugSettings: Settings<DebugSettings> get() = error("Not used")
 }
 

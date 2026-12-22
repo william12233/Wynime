@@ -10,7 +10,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import com.wynime.app.data.models.preference.AnalyticsSettings
+import com.wynime.app.data.models.preference.DeviceIdentitySettings
 import com.wynime.app.data.models.preference.DebugSettings
 import com.wynime.app.data.models.preference.MediaCacheSettings
 import com.wynime.app.data.models.preference.MediaPreference
@@ -210,7 +210,8 @@ open class SettingsViewModel : AbstractSettingsViewModel(), KoinComponent {
             playerKernelConfig = settingsRepository.playerKernelConfig.flow.first(),
             videoResolverSettings = settingsRepository.videoResolverSettings.flow.first(),
             oneshotActionConfig = settingsRepository.oneshotActionConfig.flow.first(),
-            analyticsSettings = settingsRepository.analyticsSettings.flow.first(),
+            // Device identity is per-install; never clone it via backup.
+            analyticsSettings = null,
             debugSettings = settingsRepository.debugSettings.flow.first(),
             // Never export tokens: a leaked backup must not hand over the account.
             // The field stays for compatibility with old backups (always null here).
@@ -236,7 +237,7 @@ open class SettingsViewModel : AbstractSettingsViewModel(), KoinComponent {
         backup.playerKernelConfig?.let { settingsRepository.playerKernelConfig.set(it) }
         backup.videoResolverSettings?.let { settingsRepository.videoResolverSettings.set(it) }
         backup.oneshotActionConfig?.let { settingsRepository.oneshotActionConfig.set(it) }
-        backup.analyticsSettings?.let { settingsRepository.analyticsSettings.set(it) }
+        // backup.analyticsSettings (legacy) intentionally ignored.
         backup.debugSettings?.let { settingsRepository.debugSettings.set(it) }
         // Intentionally ignore backup.tokenStore from old backups: restoring
         // tokens from a file would re-import credentials. Re-login instead.
@@ -289,7 +290,7 @@ private data class SettingsBackup(
     val playerKernelConfig: PlayerKernelConfig? = null,
     val videoResolverSettings: VideoResolverSettings?,
     val oneshotActionConfig: OneshotActionConfig?,
-    val analyticsSettings: AnalyticsSettings?,
+    val analyticsSettings: DeviceIdentitySettings?,
     val debugSettings: DebugSettings?,
     val tokenStore: TokenSave?
 )

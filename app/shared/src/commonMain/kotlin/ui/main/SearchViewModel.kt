@@ -39,10 +39,6 @@ import com.wynime.app.ui.search.PagingSearchState
 import com.wynime.app.ui.subject.details.state.SubjectDetailsStateFactory
 import com.wynime.app.ui.subject.details.state.SubjectDetailsStateLoader
 import com.wynime.app.ui.user.SelfInfoStateProducer
-import com.wynime.utils.analytics.Analytics
-import com.wynime.utils.analytics.AnalyticsEvent.Companion.SearchStart
-import com.wynime.utils.analytics.AnalyticsEvent.Companion.SubjectEnter
-import com.wynime.utils.analytics.recordEvent
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
@@ -207,20 +203,10 @@ open class SearchViewModel(
                         selectedItemIndex = intent.index,
                     )
                 }
-                Analytics.recordEvent(SubjectEnter) {
-                    put("source", "search")
-                    put("subject_id", intent.item.subjectId)
-                    put("position", intent.index)
-                }
                 viewSubjectDetails(intent.item)
             }
 
             is SearchPageIntent.OpenSubjectDetails -> {
-                Analytics.recordEvent(SubjectEnter) {
-                    put("source", "search")
-                    put("subject_id", intent.item.subjectId)
-                    put("position", intent.index)
-                }
                 launchInBackground {
                     _searchPageEffects.emit(
                         SearchPageEffect.NavigateToSubjectDetails(
@@ -258,13 +244,6 @@ open class SearchViewModel(
         updateQueryState(updatedQuery)
         if (updatedQuery.shouldTriggerSearch()) {
             if (submit) {
-                Analytics.recordEvent(SearchStart) {
-                    put("query", updatedQuery.keywords)
-                    put("query_length", updatedQuery.keywords.length)
-                    put("has_query", updatedQuery.keywords.isNotEmpty())
-                    put("tags", updatedQuery.tags.orEmpty().joinToString(","))
-                    put("tag_count", updatedQuery.tags.orEmpty().size)
-                }
             }
             refreshSearch(updatedQuery)
             if (submit && updatedQuery.keywords.isNotEmpty()) {

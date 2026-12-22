@@ -106,9 +106,6 @@ import com.wynime.app.ui.lang.exploration_today_updates
 import com.wynime.app.ui.search.createTestPager
 import com.wynime.app.ui.user.SelfInfoUiState
 import com.wynime.app.ui.user.TestSelfInfoUiState
-import com.wynime.utils.analytics.Analytics
-import com.wynime.utils.analytics.AnalyticsEvent.Companion.SubjectEnter
-import com.wynime.utils.analytics.recordEvent
 import com.wynime.utils.platform.annotations.TestOnly
 import com.wynime.utils.platform.hasScrollingBug
 import org.jetbrains.compose.resources.stringResource
@@ -287,10 +284,6 @@ fun ExplorationScreen(
                             error = (todayUpdatesState as? TodayUpdatesUiState.Error)?.error,
                             onRetry = state::retryTodayUpdates,
                             onClick = {
-                                Analytics.recordEvent(SubjectEnter) {
-                                    put("source", "home_today_updates")
-                                    put("subject_id", it.bangumiId)
-                                }
                                 navigator.navigateSubjectDetails(
                                     subjectId = it.bangumiId,
                                     placeholder = SubjectDetailPlaceholder(
@@ -333,10 +326,6 @@ fun ExplorationScreen(
                             state = followedSubjectsState,
                             onRetry = state.onRetryFollowedSubjects,
                             onClick = {
-                                Analytics.recordEvent(SubjectEnter) {
-                                    put("source", "home_followed")
-                                    put("subject_id", it.subjectInfo.subjectId)
-                                }
                                 navigator.navigateSubjectDetails(
                                     subjectId = it.subjectInfo.subjectId,
                                     placeholder = it.subjectInfo.toNavPlaceholder(),
@@ -370,10 +359,6 @@ fun ExplorationScreen(
                 onClick = { info ->
                     when (info) {
                         is RecommendedSubjectInfo -> {
-                            Analytics.recordEvent(SubjectEnter) {
-                                put("source", "home_recommendation")
-                                put("subject_id", info.bangumiId)
-                            }
                             navigator.navigateSubjectDetails(
                                 subjectId = info.bangumiId,
                                 placeholder = info.toNavPlaceholder(),

@@ -7,7 +7,6 @@ plugins {
 
     alias(libs.plugins.kotlin.plugin.serialization)
 
-    alias(libs.plugins.sentry.kotlin.multiplatform)
     alias(libs.plugins.aboutlibraries)
     idea
 }

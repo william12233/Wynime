@@ -37,8 +37,6 @@ import com.wynime.app.domain.player.extension.ExtensionBackgroundTaskScope
 import com.wynime.app.domain.player.extension.PlayerExtension
 import com.wynime.app.domain.player.extension.PlayerExtensionEvent
 import com.wynime.app.domain.usecase.GlobalKoin
-import com.wynime.utils.analytics.Analytics
-import com.wynime.utils.analytics.AnalyticsEvent.Companion.EpisodeSwitch
 import com.wynime.utils.logging.info
 import com.wynime.utils.logging.logger
 import com.wynime.app.domain.media.resolver.EpisodeMetadata
@@ -59,13 +57,8 @@ class EpisodeFetchSelectPlayState(
     private val koin: Koin = GlobalKoin,
     private val sharingStarted: SharingStarted = SharingStarted.WhileSubscribed(),
     private val mainDispatcher: CoroutineContext = Dispatchers.Main.immediate,
-    private val analyticsContext: AnalyticsContext = object : AnalyticsContext {},
     mediaFetchInitiallyEnabled: Boolean = true,
 ) {
-    interface AnalyticsContext {
-        suspend fun isFullscreen(): Boolean? = false
-    }
-
     private val mediaFetchEnabled = MutableStateFlow(mediaFetchInitiallyEnabled)
     private val mediaAutoSelectEnabled = MutableStateFlow(mediaFetchInitiallyEnabled)
     private val mediaAutoSelectInProgress = MutableStateFlow(false)
@@ -110,14 +103,6 @@ class EpisodeFetchSelectPlayState(
     suspend fun switchEpisode(episodeId: Int) {
         disableMediaFetch()
 
-        Analytics.recordEvent(
-            EpisodeSwitch,
-            mapOf(
-                "subject_id" to subjectId,
-                "episode_id" to episodeId,
-                "is_fullscreen" to analyticsContext.isFullscreen(),
-            ),
-        )
 
         currentCoroutineContext()[InSwitchEpisode]?.let { element ->
             error(

@@ -26,7 +26,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import com.wynime.app.data.models.bangumi.BangumiSyncState
-import com.wynime.app.data.models.preference.AnalyticsSettings
+import com.wynime.app.data.models.preference.DeviceIdentitySettings
 import com.wynime.app.data.models.preference.DebugSettings
 import com.wynime.app.data.models.preference.MediaCacheSettings
 import com.wynime.app.data.models.preference.MediaPreference
@@ -173,7 +173,7 @@ class UserCollectionsViewModelTest {
         override val playerKernelConfig: Settings<PlayerKernelConfig> by lazy { error("not implemented") }
         override val videoResolverSettings: Settings<VideoResolverSettings> by lazy { error("not implemented") }
         override val oneshotActionConfig: Settings<OneshotActionConfig> by lazy { error("not implemented") }
-        override val analyticsSettings: Settings<AnalyticsSettings> by lazy { error("not implemented") }
+        override val deviceIdentitySettings: Settings<DeviceIdentitySettings> by lazy { error("not implemented") }
         override val debugSettings: Settings<DebugSettings> by lazy { error("not implemented") }
     }
 

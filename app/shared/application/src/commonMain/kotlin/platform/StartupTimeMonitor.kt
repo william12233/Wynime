@@ -61,7 +61,6 @@ value class StepName(
         val Modules = StepName("Modules")
         val LaunchAsyncInitializers = StepName("LaunchAsyncInitializers")
         val PagingHack = StepName("PagingHack")
-        val Analytics = StepName("Analytics")
         val ThemeDetector = StepName("ThemeDetector")
     }
 }

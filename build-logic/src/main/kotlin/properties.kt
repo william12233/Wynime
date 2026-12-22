@@ -56,5 +56,3 @@ fun Project.getLocalProperty(key: String): String? =
 
 fun Project.getIntProperty(name: String) = getProperty(name).toInt()
 
-val Project.enableFirebase
-    get() = getPropertyOrNull("wynime.enable.firebase")?.toBooleanStrict() ?: false

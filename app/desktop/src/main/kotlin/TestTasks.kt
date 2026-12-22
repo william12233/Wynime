@@ -59,13 +59,6 @@ object TestTasks {
                 downloadUpdateAndInstall(args, context)
             }
 
-            "sentry-dsn" -> {
-                if (currentWynimeBuildConfig.sentryDsn.isBlank()) {
-                    logger.error { "sentryDsn is empty" }
-                    exitProcess(1)
-                }
-                exitProcess(0)
-            }
 
             else -> {
                 logger.error { "Unknown test task: $taskName" }

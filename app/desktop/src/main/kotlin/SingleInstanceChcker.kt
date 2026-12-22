@@ -8,6 +8,7 @@ import com.sun.jna.platform.win32.WinError
 import com.sun.jna.platform.win32.WinNT
 import com.sun.jna.platform.win32.WinUser.SW_RESTORE
 import com.sun.jna.platform.win32.WinUser.SW_SHOW
+import com.wynime.app.data.network.WynimeCloudClient
 import com.wynime.utils.logging.error
 import com.wynime.utils.logging.logger
 import com.wynime.utils.platform.Platform
@@ -38,7 +39,14 @@ data object WindowsSingleInstanceChecker : SingleInstanceChecker {
     private val logger = logger<WindowsSingleInstanceChecker>()
 
     private var hMutex: WinNT.HANDLE? = null
-    private const val MUTEX_NAME = "AniAppSingleInstanceMutex"
+    // Staging and production may run side by side; each keeps its own
+    // single-instance mutex.
+    private val MUTEX_NAME: String
+        get() = if (WynimeCloudClient.staging) {
+            "AniAppSingleInstanceMutex-staging"
+        } else {
+            "AniAppSingleInstanceMutex"
+        }
 
     override fun ensureSingleInstance() {
         try {

@@ -200,7 +200,17 @@ object WynimeDesktop {
 
     @JvmStatic
     fun main(args: Array<String>) {
-        GoogleAccountConfig.configureProduction()
+        // Debug builds and explicit staging launches use the staging
+        // broker, isolated from production accounts and storage.
+        val staging = WynimeBuildConfigDesktop.isDebug ||
+            args.any { it == "--staging" || it == "--wynime-staging" } ||
+            System.getProperty("wynime.staging") == "true" ||
+            System.getenv("WYNIME_STAGING") == "1"
+        if (staging) {
+            GoogleAccountConfig.configureStaging()
+        } else {
+            GoogleAccountConfig.configureProduction()
+        }
         val startupTimeMonitor = StartupTimeMonitor()
 
         val originalExceptionHandler = Thread.currentThread().uncaughtExceptionHandler
@@ -218,7 +228,11 @@ object WynimeDesktop {
             AppInfo(
                 "me",
                 "Him188",
-                if (WynimeBuildConfigDesktop.isDebug) "Wynime-debug" else "Wynime",
+                when {
+                    WynimeBuildConfigDesktop.isDebug -> "Wynime-debug"
+                    staging -> "Wynime-staging"
+                    else -> "Wynime"
+                },
             ),
         )
         val dataDir = projectDirectories.data

@@ -1,5 +1,6 @@
 package com.wynime.utils.httpdownloader
 
+import io.ktor.client.plugins.HttpTimeoutConfig
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.header
@@ -1516,7 +1517,7 @@ private fun String.stablePathId(): String =
 @PublishedApi
 internal fun HttpRequestBuilder.downloadTimeout(options: DownloadOptions) {
     timeout {
-        requestTimeoutMillis = Long.MAX_VALUE
+        requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
         connectTimeoutMillis = options.connectTimeoutMs
         socketTimeoutMillis = options.readTimeoutMs
     }

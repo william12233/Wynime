@@ -98,14 +98,15 @@ try {
       "https://staging.invalid/api/v1/oauth/bangumi/callback?state=" + state + "&" + query,
       { redirect: "manual" },
     );
-    assert.equal(result.status, 302);
-    return new URL(result.headers.get("location")).searchParams;
+    assert.equal(result.status, 200);
+    assert.equal(result.headers.has("location"), false);
+    return call("/api/v1/oauth/bangumi/result?state=" + state, undefined, undefined, query.startsWith("error=") ? 400 : 200);
   };
   const cancelled = await callback("mock-cancellation-state", "error=access_denied");
-  assert.equal(cancelled.get("error"), "access_denied");
+  assert.equal(cancelled.error, "access_denied");
   const retry = await callback("mock-retry-state-123456", "code=fake");
   const linked = await call("/api/v1/account/bangumi/link/complete",
-    { ticket: retry.get("ticket") }, phone.accessToken);
+    { ticket: retry.ticket }, phone.accessToken);
   assert.equal(linked.legacyDataAdopted, true);
   const imported = await call("/api/v1/collections/sync",
     { deviceId: "desktop", cursor: 0, mode: "reconcile", changes: [] }, pc.accessToken);

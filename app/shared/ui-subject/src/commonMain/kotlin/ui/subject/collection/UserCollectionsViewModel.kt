@@ -55,7 +55,7 @@ open class UserCollectionsViewModel : AbstractViewModel(), KoinComponent {
     private val sessionStateProvider: SessionStateProvider by inject()
     private val setSubjectCollectionTypeOrDeleteUseCase: SetSubjectCollectionTypeOrDeleteUseCase by inject()
     private val cloudSyncLifecycle: WynimeCloudSyncLifecycle by inject()
-    val cloudSyncStatus: StateFlow<CloudSyncStatus> = cloudSyncLifecycle.status
+    val cloudSyncStatus: StateFlow<CloudSyncStatus> get() = cloudSyncLifecycle.status
 
     /** 下拉刷新：真 pull 雲端增量（收藏+播放）並重讀本機列表。 */
     fun pullRefreshFromCloud() {

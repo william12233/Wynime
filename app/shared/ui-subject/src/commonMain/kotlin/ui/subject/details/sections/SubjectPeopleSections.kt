@@ -33,7 +33,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.itemContentType
-import androidx.paging.compose.itemKey
 import com.wynime.app.data.models.subject.RatingInfo
 import com.wynime.app.data.models.subject.RelatedCharacterInfo
 import com.wynime.app.data.models.subject.RelatedPersonInfo
@@ -164,7 +163,11 @@ fun CharactersSection(
         ) {
             items(
                 exposedCharacters.itemCount,
-                key = exposedCharacters.itemKey { "character-${it.character.id}-${it.role.id}" },
+                key = { index ->
+                    val item = exposedCharacters.peek(index)
+                    if (item == null || item.character.id == 0) "character-slot-$index"
+                    else "character-${item.character.id}-${item.role.id}"
+                },
                 contentType = exposedCharacters.itemContentType { "related-character" },
             ) { i ->
                 val item = exposedCharacters[i] ?: return@items

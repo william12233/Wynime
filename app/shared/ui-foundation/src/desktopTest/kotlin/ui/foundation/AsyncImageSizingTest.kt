@@ -1,5 +1,7 @@
 package com.wynime.app.ui.foundation
 
+import com.wynime.utils.platform.Platform
+import com.wynime.utils.platform.Arch
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -114,7 +116,7 @@ class AsyncImageSizingTest {
 
         runWynimeComposeUiTest {
             setContent {
-                CompositionLocalProvider(LocalSketch provides sketch) {
+                CompositionLocalProvider(LocalSketch provides sketch, LocalPlatform provides Platform.Windows(Arch.X86_64)) {
                     content(url, Modifier.size(side.value)) {
                         successfulLoads.incrementAndGet()
                     }

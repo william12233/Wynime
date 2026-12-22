@@ -37,8 +37,7 @@ fun TopAppBarActionButton(
 ) {
     IconButton(
         onClick,
-        modifier,
-
+        modifier.size(48.dp),
     ) {
         Box(Modifier.size(24.dp)) {
             content()

@@ -1,5 +1,9 @@
 package com.wynime.app.ui.settings.tabs.app
 
+import kotlinx.coroutines.runBlocking
+import org.jetbrains.compose.resources.getString
+import com.wynime.app.ui.lang.settings_confirm
+import com.wynime.app.ui.lang.Lang
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -34,7 +38,7 @@ class MpvOptionsItemTest {
         waitForIdle()
 
         onNodeWithTag(MpvOptionsItemTestTags.TEXT_FIELD).performTextInput("hwdec=auto\nprofile=fast")
-        onNodeWithText("確認").performClick()
+        onNodeWithText(runBlocking { getString(Lang.settings_confirm) }).performClick()
 
         waitUntil { state.value.mpvOptions == listOf("hwdec=auto", "profile=fast") }
     }

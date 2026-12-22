@@ -1,5 +1,9 @@
 package com.wynime.app.ui.settings.account
 
+import kotlinx.coroutines.runBlocking
+import org.jetbrains.compose.resources.getString
+import com.wynime.app.ui.lang.settings_account_tracking_sync_latest_wins
+import com.wynime.app.ui.lang.Lang
 import androidx.compose.runtime.CompositionLocalProvider
 import com.wynime.app.ui.foundation.LocalPlatform
 import com.wynime.utils.platform.Arch
@@ -154,7 +158,7 @@ class BangumiTrackingSyncScreenTest {
         )
 
         onNodeWithTag("bangumi-tracking-conflict-policy").assertIsDisplayed()
-        onNodeWithText("保留最近更新", substring = true).assertIsDisplayed()
+        onNodeWithText(runBlocking { getString(Lang.settings_account_tracking_sync_latest_wins) }, substring = true).assertIsDisplayed()
     }
 
     @Test

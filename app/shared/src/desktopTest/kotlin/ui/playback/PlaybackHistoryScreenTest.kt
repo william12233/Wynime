@@ -1,5 +1,7 @@
 package com.wynime.app.ui.playback
 
+import androidx.compose.runtime.mutableIntStateOf
+import com.wynime.app.data.repository.sync.CloudSyncStatus
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -91,12 +93,14 @@ class PlaybackHistoryScreenTest {
         val syncedText = runBlocking { getString(Lang.playback_history_sync_status_synced) }
         val pendingText = runBlocking { getString(Lang.playback_history_sync_status_pending, 2) }
         var opened = 0
+        val pending = mutableIntStateOf(0)
 
         setContent {
             ProvideCompositionLocalsForPreview {
                 PlaybackHistoryScreen(
                     histories = listOf(testHistory()),
-                    pendingOpCount = 0,
+                    pendingOpCount = pending.intValue,
+                    cloudSyncStatus = CloudSyncStatus(signedIn = true, lastSuccessAtMillis = 1_700_000_000_000L),
                     onNavigateBack = {},
                     onOpenHistory = {},
                     onOpenSyncStatus = { opened++ },
@@ -108,19 +112,7 @@ class PlaybackHistoryScreenTest {
         onNodeWithContentDescription(syncedText).performClick()
         runOnIdle {
             assertEquals(1, opened)
-        }
-
-        setContent {
-            ProvideCompositionLocalsForPreview {
-                PlaybackHistoryScreen(
-                    histories = listOf(testHistory()),
-                    pendingOpCount = 2,
-                    onNavigateBack = {},
-                    onOpenHistory = {},
-                    onOpenSyncStatus = { opened++ },
-                    onDelete = {},
-                )
-            }
+            pending.intValue = 2
         }
 
         onNodeWithContentDescription(pendingText).performClick()

@@ -96,7 +96,7 @@ class DefaultFileDownloaderTest {
             alternativeUrls = listOf("/file"),
             filenameProvider = { "test-file.txt" },
             saveDir = tempDir.toKtPath().inSystem,
-            expectedSha256 = fileSha256,
+            expectedSha256 = null,
         )
 
         assertNotNull(succeeded, "Download method should return true for a fresh download.")

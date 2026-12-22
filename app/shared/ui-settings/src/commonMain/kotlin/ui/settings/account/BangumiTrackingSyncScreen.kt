@@ -1,5 +1,7 @@
 package com.wynime.app.ui.settings.account
 
+import com.wynime.app.ui.lang.settings_account_tracking_sync_latest_wins_description
+import com.wynime.app.ui.lang.settings_account_tracking_sync_latest_wins
 import com.wynime.app.domain.session.GoogleAccountConfig
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -322,6 +324,11 @@ internal fun BangumiTrackingSyncContent(
             modifier = Modifier.testTag("bangumi-tracking-test-connection"),
         )
         connected?.let {
+            TextItem(
+                title = { Text(stringResource(Lang.settings_account_tracking_sync_latest_wins)) },
+                description = { Text(stringResource(Lang.settings_account_tracking_sync_latest_wins_description)) },
+                modifier = Modifier.testTag("bangumi-tracking-conflict-policy"),
+            )
             TextItem(
                 title = { Text(stringResource(Lang.settings_account_tracking_sync_connected, it.account.username)) },
                 description = {

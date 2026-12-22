@@ -38,12 +38,23 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
 
+                <!-- Current scheme plus the legacy ani scheme, so callbacks
+                     issued for either scheme reach the app. The
+                     google-oauth-callback host is retained for both schemes
+                     even though the current Google flow completes over the
+                     https app link. -->
                 <data
                         android:host="bangumi-oauth-callback"
                         android:scheme="${oauthScheme}" />
                 <data
                         android:host="google-oauth-callback"
                         android:scheme="${oauthScheme}" />
+                <data
+                        android:host="bangumi-oauth-callback"
+                        android:scheme="${legacyOauthScheme}" />
+                <data
+                        android:host="google-oauth-callback"
+                        android:scheme="${legacyOauthScheme}" />
             </intent-filter>
 
             <intent-filter android:autoVerify="true">
@@ -66,7 +77,10 @@
 
                 <data
                         android:host="subjects"
-                        android:scheme="ani" />
+                        android:scheme="${oauthScheme}" />
+                <data
+                        android:host="subjects"
+                        android:scheme="${legacyOauthScheme}" />
             </intent-filter>
 
         </activity>

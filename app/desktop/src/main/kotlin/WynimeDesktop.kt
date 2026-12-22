@@ -241,7 +241,7 @@ object WynimeDesktop {
 
         val logsDir = dataDir.resolve("logs").toFile().apply { mkdirs() }
 
-        Log4j2Config.configureLogging(logsDir)
+        Log4j2Config.configureLogging(logsDir, isDebug = WynimeBuildConfigDesktop.isDebug)
 
         if (WynimeBuildConfigDesktop.isDebug) {
             logger.info { "Debug mode enabled" }

@@ -42,7 +42,7 @@ const DEFAULT_API_BASE_URL = "https://api.bgm.tv";
 const COLLECTION_SYNC_API_VERSION = 1;
 const DEFAULT_APP_LINK_REDIRECT_URI =
   "https://wynime-bangumi-broker.wzhou785.workers.dev/app/oauth-complete";
-const DEFAULT_CUSTOM_SCHEME_REDIRECT_URI = "ani://bangumi-oauth-callback";
+const DEFAULT_CUSTOM_SCHEME_REDIRECT_URI = "wynime://bangumi-oauth-callback";
 const LEGACY_ASSETLINKS_PACKAGE = "io.github.william12233.wynime";
 const LEGACY_ASSETLINKS_FINGERPRINT =
   "32:FA:14:32:9B:DA:4D:DD:9C:2F:9D:6B:E9:73:EF:70:A4:27:2B:56:30:AB:BA:B7:14:FF:50:F0:F6:25:4B:53";
@@ -2160,15 +2160,32 @@ function validatePlaybackChange(value: unknown): PlaybackChange {
   };
 }
 
+/**
+ * Exact custom-scheme redirect URIs accepted for this deployment: the
+ * current wynime scheme and the legacy ani scheme of the same flavour
+ * (production or -preview), derived from the configured value so staging
+ * accepts wynime-preview/ani-preview and production accepts wynime/ani.
+ */
+function allowedCustomSchemeRedirectUris(env: Env): string[] {
+  const configured = env.CUSTOM_SCHEME_REDIRECT_URI || DEFAULT_CUSTOM_SCHEME_REDIRECT_URI;
+  const current = configured.replace(/^ani(?=(-preview)?:\/\/)/, "wynime");
+  const legacy = current.replace(/^wynime(?=(-preview)?:\/\/)/, "ani");
+  return [...new Set([current, legacy])];
+}
+
+/** Default custom-scheme redirect: always the current wynime scheme. */
+function defaultCustomSchemeRedirectUri(env: Env): string {
+  return allowedCustomSchemeRedirectUris(env)[0];
+}
+
 function selectAppRedirectUri(requested: string | null, env: Env): string {
   const configuredAppLink = env.APP_LINK_REDIRECT_URI?.trim();
   if (!configuredAppLink && env.WYNIME_ENVIRONMENT === "staging") {
     throw new HttpError(503, "app_link_not_configured");
   }
   const appLink = configuredAppLink || DEFAULT_APP_LINK_REDIRECT_URI;
-  const customScheme = env.CUSTOM_SCHEME_REDIRECT_URI || DEFAULT_CUSTOM_SCHEME_REDIRECT_URI;
   const candidate = requested || appLink;
-  if (candidate !== appLink && candidate !== customScheme) {
+  if (candidate !== appLink && !allowedCustomSchemeRedirectUris(env).includes(candidate)) {
     throw new HttpError(400, "invalid_redirect_uri");
   }
   return candidate;
@@ -2221,7 +2238,7 @@ async function oauthAppLinkFallback(url: URL, env: Env): Promise<Response> {
     return oauthCompletionPage(false, "missing_result");
   }
 
-  const target = new URL(env.CUSTOM_SCHEME_REDIRECT_URI || DEFAULT_CUSTOM_SCHEME_REDIRECT_URI);
+  const target = new URL(defaultCustomSchemeRedirectUri(env));
   target.searchParams.set("state", state);
   if (ticket) target.searchParams.set("ticket", ticket);
   if (error) target.searchParams.set("error", error);

@@ -94,7 +94,7 @@ function createEnv() {
     BANGUMI_API_BASE_URL: "https://mock.bangumi.test",
     BANGUMI_CALLBACK_URL: "https://broker.test/api/v1/oauth/bangumi/callback",
     APP_LINK_REDIRECT_URI: "https://broker.test/app/oauth-complete",
-    CUSTOM_SCHEME_REDIRECT_URI: "ani://bangumi-oauth-callback",
+    CUSTOM_SCHEME_REDIRECT_URI: "wynime://bangumi-oauth-callback",
     GOOGLE_CLIENT_ID: "test-google-client",
     GOOGLE_CLIENT_IDS: "test-google-client,test-google-android",
     GOOGLE_CLIENT_SECRET: "test-google-secret",

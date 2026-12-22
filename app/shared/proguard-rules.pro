@@ -49,6 +49,8 @@
 -keep class ch.qos.logback.classic.android.LogcatAppender
 -keep class ch.qos.logback.core.rolling.RollingFileAppender
 -keep class ch.qos.logback.core.rolling.TimeBasedRollingPolicy
+-keep class com.wynime.app.platform.SanitizingMessageConverter { <init>(); }
+-keep class com.wynime.app.platform.SanitizingThrowableConverter { <init>(); }
                                                                  
 -dontwarn javax.mail.**
 

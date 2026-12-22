@@ -48,7 +48,7 @@ class WynimeApplication : Application() {
     @OptIn(ExperimentalUuidApi::class)
     override fun onCreate() {
         super.onCreate()
-        if (BuildConfig.DEBUG && BuildConfig.OAUTH_SCHEME == "ani-preview") {
+        if (BuildConfig.DEBUG && BuildConfig.OAUTH_SCHEME == "wynime-preview") {
             GoogleAccountConfig.configurePreview()
         } else if (!BuildConfig.DEBUG && BuildConfig.APPLICATION_ID == "com.wynime.app") {
             GoogleAccountConfig.configureProduction()
@@ -56,7 +56,7 @@ class WynimeApplication : Application() {
         val startupTimeMonitor = StartupTimeMonitor()
 
         val logsDir = applicationContext.getLogsDir().absolutePath
-        AndroidLoggingConfigurator.configure(logsDir)
+        AndroidLoggingConfigurator.configure(logsDir, isDebug = BuildConfig.DEBUG)
         AppStartupTasks.printVersions()
         startupTimeMonitor.mark(StepName.Logging)
 

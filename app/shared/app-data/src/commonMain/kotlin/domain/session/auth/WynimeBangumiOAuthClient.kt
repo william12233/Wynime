@@ -76,7 +76,7 @@ class WynimeBangumiOAuthClient(
     }
 
     private companion object {
-        const val ANDROID_CUSTOM_SCHEME_REDIRECT_URI = "ani://bangumi-oauth-callback"
+        const val ANDROID_CUSTOM_SCHEME_REDIRECT_URI = "wynime://bangumi-oauth-callback"
     }
 }
 

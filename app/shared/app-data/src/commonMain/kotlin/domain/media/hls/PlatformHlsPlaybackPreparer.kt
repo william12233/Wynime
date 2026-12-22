@@ -170,6 +170,7 @@ class PlatformHlsPlaybackPreparer internal constructor(
 
 private class LocalHlsProxySession private constructor(
     private val headers: Map<String, String>,
+    private val originHost: String?,
     private val httpClientProvider: HttpClientProvider,
     private val options: HlsPlaybackOptions,
     segmentCacheMaxBytes: Long,
@@ -193,6 +194,24 @@ private class LocalHlsProxySession private constructor(
     private lateinit var initialContent: String
 
     val playlistUri: String = "http://127.0.0.1:${server.port}/playlist.m3u8"
+
+    /**
+     * Headers for a proxied playlist/segment/resource request. Credential
+     * headers (Cookie, Authorization) are only sent to the manifest origin
+     * host or its subdomains; other headers such as Referer and User-Agent
+     * are sent cross-host, which segment CDNs commonly require.
+     */
+    private fun headersFor(targetUri: String): Map<String, String> {
+        val targetHost = hostOfUri(targetUri)
+        val credentialHostAllowed = originHost != null && targetHost != null &&
+            (targetHost == originHost || targetHost.endsWith(".$originHost"))
+        if (credentialHostAllowed) return headers
+        return headers.filterKeys { name ->
+            !name.equals(HttpHeaders.Cookie, ignoreCase = true) &&
+                !name.equals(HttpHeaders.Authorization, ignoreCase = true) &&
+                !name.equals(HttpHeaders.ProxyAuthorization, ignoreCase = true)
+        }
+    }
 
     private val segmentCache = SegmentCache(maxBytes = segmentCacheMaxBytes)
     private val prefetchLock = SynchronizedObject()
@@ -316,7 +335,7 @@ private class LocalHlsProxySession private constructor(
     private suspend fun fetchRemotePlaylist(uri: String): RemotePlaylist {
         return httpClientProvider.get(ScopedHttpClientUserAgent.BROWSER).use {
             val response = get(uri) {
-                this@LocalHlsProxySession.headers.forEach { (name, value) -> header(name, value) }
+                headersFor(uri).forEach { (name, value) -> header(name, value) }
             }
             RemotePlaylist(response.bodyAsText(), response.call.request.url.toString())
         }
@@ -389,7 +408,7 @@ private class LocalHlsProxySession private constructor(
             prepareGet(remoteUri) {
                 expectSuccess = false
                 retry { noRetry() }
-                this@LocalHlsProxySession.headers.forEach { (name, value) -> header(name, value) }
+                headersFor(remoteUri).forEach { (name, value) -> header(name, value) }
                 header(HttpHeaders.Range, "bytes=$start-$end")
             }.execute { response ->
                 RemoteRangeResponse(
@@ -417,7 +436,7 @@ private class LocalHlsProxySession private constructor(
                 prepareGet(remoteUri) {
                     expectSuccess = false
                     retry { noRetry() }
-                    this@LocalHlsProxySession.headers.forEach { (name, value) -> header(name, value) }
+                    headersFor(remoteUri).forEach { (name, value) -> header(name, value) }
                     requestedRange?.let { header(HttpHeaders.Range, it) }
                 }.execute { response ->
                     val code = response.status.value
@@ -696,7 +715,14 @@ private class LocalHlsProxySession private constructor(
             val needsProxy = isMaster || isFiltered || (options.proxySegments && manifest.isProxyableMediaPlaylist(baseUri))
             if (!needsProxy) return null
 
-            val session = LocalHlsProxySession(headers, httpClientProvider, options, segmentCacheMaxBytes, serverFactory.create())
+            val session = LocalHlsProxySession(
+                headers,
+                hostOfUri(baseUri),
+                httpClientProvider,
+                options,
+                segmentCacheMaxBytes,
+                serverFactory.create(),
+            )
             try {
                 session.initialContent = with(session) { RemotePlaylist(manifest, baseUri).toLocalPlaylist().content }
                 session.server.start { request, sink -> session.respond(request, sink) }
@@ -814,6 +840,22 @@ private class SegmentCache(private val maxBytes: Long) {
 }
 
 private val logger = logger<PlatformHlsPlaybackPreparer>()
+
+/** Lowercase host of an absolute URI, or null when it has no authority. */
+private fun hostOfUri(uri: String): String? {
+    val authority = uri.substringAfter("://", missingDelimiterValue = "")
+        .substringBefore('/')
+        .substringBefore('?')
+        .substringBefore('#')
+        .substringAfterLast('@')
+    if (authority.isBlank()) return null
+    val host = if (authority.startsWith("[")) {
+        authority.substringBefore(']') + "]"
+    } else {
+        authority.substringBefore(':')
+    }
+    return host.lowercase().ifBlank { null }
+}
 
 internal fun String.isCandidateHlsUri(): Boolean {
     val scheme = substringBefore("://", missingDelimiterValue = "").lowercase()

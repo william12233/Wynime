@@ -31,6 +31,9 @@ class DefaultFileDownloaderTest {
 
     private val corruptedFileContent = "Corrupted content - not matching the checksum"
 
+    // SHA-256 of fileContent, as a GitHub release asset digest would report.
+    private val fileSha256 = "e0bebfc7af9777bf532f356f3724797170db3577c92351f8300dc2c6e157b1ab"
+
     @Test
     fun `test successful download`() = testApplication {
         setupRouting()
@@ -49,6 +52,8 @@ class DefaultFileDownloaderTest {
             alternativeUrls = listOf("/file"),
             filenameProvider = { "test-file.txt" },
             saveDir = tempDir.toKtPath().inSystem,
+            expectedSha256 = fileSha256,
+            expectedSize = fileContent.encodeToByteArray().size.toLong(),
         )
 
         assertNotNull(succeeded, "Download method should return true for a fresh download.")
@@ -70,7 +75,7 @@ class DefaultFileDownloaderTest {
     }
 
     @Test
-    fun `test no checksum`() = testApplication {
+    fun `test download without an expected digest is reported unchecked`() = testApplication {
         routing {
             get("/file") {
                 call.respondText(fileContent, ContentType.Text.Plain)
@@ -91,6 +96,7 @@ class DefaultFileDownloaderTest {
             alternativeUrls = listOf("/file"),
             filenameProvider = { "test-file.txt" },
             saveDir = tempDir.toKtPath().inSystem,
+            expectedSha256 = fileSha256,
         )
 
         assertNotNull(succeeded, "Download method should return true for a fresh download.")
@@ -133,10 +139,86 @@ class DefaultFileDownloaderTest {
             ),
             filenameProvider = { "asset.apk" },
             saveDir = tempDir.toKtPath().inSystem,
+            expectedSha256 = "8dcc7e601606217f3b754766511182a916b17e9a26a94c9d887104eba92e9bb2",
+            expectedSize = 4,
         )
 
         assertNotNull(target)
         assertEquals(byteArrayOf(0x50, 0x4b, 0x03, 0x04).toList(), File(tempDir, "asset.apk").readBytes().toList())
+        tempDir.deleteRecursively()
+    }
+
+    @Test
+    fun `test sha256 mismatch falls through to the next URL`() = testApplication {
+        setupRouting()
+        val downloader = DefaultFileDownloader(
+            createClient {
+                expectSuccess = true
+                install(HttpTimeout)
+            }.asScopedHttpClient(),
+        )
+        val tempDir = createTempDirectory(prefix = "file-downloader-test").toFile()
+        val targetFile = File(tempDir, "test-file.txt")
+
+        val succeeded = downloader.download(
+            alternativeUrls = listOf("/corrupted-file", "/file"),
+            filenameProvider = { "test-file.txt" },
+            saveDir = tempDir.toKtPath().inSystem,
+            expectedSha256 = fileSha256,
+        )
+
+        assertNotNull(succeeded, "A mismatching copy must not stop the next URL from being tried.")
+        assertEquals(fileContent, targetFile.readText())
+        assertEquals(true, (downloader.state.value as FileDownloaderState.Succeed).checked)
+        tempDir.deleteRecursively()
+    }
+
+    @Test
+    fun `test malformed expected digest fails closed without downloading`() = testApplication {
+        setupRouting()
+        val downloader = DefaultFileDownloader(
+            createClient {
+                expectSuccess = true
+                install(HttpTimeout)
+            }.asScopedHttpClient(),
+        )
+        val tempDir = createTempDirectory(prefix = "file-downloader-test").toFile()
+
+        val succeeded = downloader.download(
+            alternativeUrls = listOf("/file"),
+            filenameProvider = { "test-file.txt" },
+            saveDir = tempDir.toKtPath().inSystem,
+            expectedSha256 = "not-a-digest",
+        )
+
+        assertNull(succeeded)
+        assertTrue(downloader.state.value is FileDownloaderState.Failed)
+        assertTrue(!File(tempDir, "test-file.txt").exists())
+        tempDir.deleteRecursively()
+    }
+
+    @Test
+    fun `test reuse verifies the expected digest`() = testApplication {
+        val downloader = DefaultFileDownloader(
+            createClient { expectSuccess = true }.asScopedHttpClient(),
+        )
+        val tempDir = createTempDirectory(prefix = "file-downloader-test").toFile()
+        val targetFile = File(tempDir, "test-file.txt").apply { writeText(fileContent) }
+        val path = targetFile.toPath().toKtPath().inSystem
+
+        assertTrue(
+            !downloader.reuse(path, "/file", expectedSha256 = "0".repeat(64)),
+            "Reuse must refuse a file that does not match the expected digest.",
+        )
+        assertTrue(downloader.reuse(path, "/file", expectedSha256 = fileSha256))
+        assertEquals(true, (downloader.state.value as FileDownloaderState.Succeed).checked)
+
+        assertTrue(downloader.reuse(path, "/file", checked = true))
+        assertEquals(
+            false,
+            (downloader.state.value as FileDownloaderState.Succeed).checked,
+            "A checked claim without a digest must not be trusted.",
+        )
         tempDir.deleteRecursively()
     }
 
@@ -146,19 +228,9 @@ class DefaultFileDownloaderTest {
             get("/file") {
                 call.respondText(fileContent, ContentType.Text.Plain)
             }
-            get("/file.sha1") {
-
-                call.respondText("0fc7c10d0d0193c654b2654dba75c319bcdc6edb\n")
-            }
-
             get("/corrupted-file") {
                 call.respondText(corruptedFileContent, ContentType.Text.Plain)
             }
-            get("/corrupted-file.sha1") {
-
-                call.respondText("ffffffffffffffffffffffffffffffffffffffff")
-            }
-
             get("/unavailable") {
                 call.respond(HttpStatusCode.InternalServerError, "Internal Server Error")
             }
@@ -172,7 +244,7 @@ class DefaultFileDownloaderTest {
     }
 
     @Test
-    fun `test unavailable checksum does not block download`() = testApplication {
+    fun `test digest verification does not depend on a checksum file`() = testApplication {
         setupRouting()
 
         val downloader = DefaultFileDownloader(
@@ -188,12 +260,13 @@ class DefaultFileDownloaderTest {
             alternativeUrls = listOf("/unavailable-checksum"),
             filenameProvider = { targetFile.name },
             saveDir = tempDir.toKtPath().inSystem,
+            expectedSha256 = fileSha256,
         )
 
-        assertNotNull(succeeded, "A checksum gateway error must not block the file download.")
+        assertNotNull(succeeded, "Verification uses the expected digest, not a checksum file.")
         assertEquals(fileContent, targetFile.readText())
         assertTrue(downloader.state.value is FileDownloaderState.Succeed)
-        assertEquals(false, (downloader.state.value as FileDownloaderState.Succeed).checked)
+        assertEquals(true, (downloader.state.value as FileDownloaderState.Succeed).checked)
 
         tempDir.deleteRecursively()
     }
@@ -222,6 +295,7 @@ class DefaultFileDownloaderTest {
             alternativeUrls = listOf("/broken", "/fallback"),
             filenameProvider = { targetFile.name },
             saveDir = tempDir.toKtPath().inSystem,
+            expectedSha256 = fileSha256,
         )
 
         assertNotNull(succeeded)
@@ -252,6 +326,7 @@ class DefaultFileDownloaderTest {
             alternativeUrls = listOf("/file"),
             filenameProvider = { "test-file.txt" },
             saveDir = tempDir.toKtPath().inSystem,
+            expectedSha256 = fileSha256,
         )
 
         assertNotNull(succeeded, "Should skip download for correct existing file.")
@@ -285,6 +360,7 @@ class DefaultFileDownloaderTest {
             alternativeUrls = listOf("/file"),
             filenameProvider = { "test-file.txt" },
             saveDir = tempDir.toKtPath().inSystem,
+            expectedSha256 = fileSha256,
         )
         assertNotNull(succeeded, "Download should succeed after re-downloading.")
 
@@ -317,9 +393,10 @@ class DefaultFileDownloaderTest {
             alternativeUrls = listOf("/corrupted-file"),
             filenameProvider = { "corrupted-file.txt" },
             saveDir = tempDir.toKtPath().inSystem,
+            expectedSha256 = fileSha256,
         )
 
-        assertNull(succeeded, "Should fail because the file's checksum won't match.")
+        assertNull(succeeded, "Should fail closed because the file's SHA-256 won't match.")
 
         val finalState = downloader.state.first { it is FileDownloaderState.Completed }
         assertTrue(finalState is FileDownloaderState.Failed, "Expected final state to be Failed.")

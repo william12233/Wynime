@@ -58,7 +58,11 @@ class MainActivity : WynimeComponentActivity() {
             return
         }
 
-        if (data.scheme != (if (data.host == "subjects") "ani" else BuildConfig.OAUTH_SCHEME)) return
+        // Both the current scheme and the legacy ani scheme are accepted
+        // for subject links and OAuth callbacks during the transition.
+        if (data.scheme != BuildConfig.OAUTH_SCHEME &&
+            data.scheme != BuildConfig.LEGACY_OAUTH_SCHEME
+        ) return
         when (data.host) {
             "bangumi-oauth-callback" -> {
                 publishOAuthCallback(data.getQueryParameter("state"), data.getQueryParameter("ticket"), data.getQueryParameter("error"))

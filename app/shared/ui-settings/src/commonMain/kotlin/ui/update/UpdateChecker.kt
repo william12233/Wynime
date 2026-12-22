@@ -78,11 +78,15 @@ class UpdateChecker(
                             val urls = listOf(asset.browserDownloadUrl, asset.apiUrl)
                                 .filter(String::isNotBlank)
                                 .distinct()
-                            urls.takeIf { it.isNotEmpty() }?.let { asset.name to it }
+                            urls.takeIf { it.isNotEmpty() }?.let {
+                                ResolvedAsset(asset.name, it, asset.sha256Digest(), asset.size)
+                            }
                         }
                 }
                 if (assets.isEmpty()) return@mapNotNull null
-                val (assetName, assetUrls) = assets.first()
+                val resolved = assets.first()
+                val assetName = resolved.name
+                val assetUrls = resolved.urls
                 val abi = assetName
                     .removePrefix("wynime-${version.displayName}-")
                     .removeSuffix(".apk")
@@ -97,13 +101,20 @@ class UpdateChecker(
                             changes = release.body.orEmpty(),
                         ),
                     ),
-                    downloadUrlAlternatives = assets.flatMap { it.second }.distinct(),
+                    downloadUrlAlternatives = assets.flatMap { it.urls }.distinct(),
+                    // A missing or malformed GitHub digest leaves this null;
+                    // the update flow then refuses in-app download/install
+                    // and directs the user to download manually instead.
+                    expectedSha256 = resolved.sha256,
+                    expectedSizeBytes = resolved.sizeBytes,
                     publishedAt = release.publishedAt.orEmpty(),
                     packageDescriptor = UpdatePackageDescriptor(
                         version = version.displayName,
                         filename = assetName,
                         downloadUrl = assetUrls.first(),
                         abi = abi,
+                        sha256 = resolved.sha256,
+                        sizeBytes = resolved.sizeBytes,
                     ),
                 ) to version
             }
@@ -137,13 +148,31 @@ class UpdateChecker(
         val assets: List<GitHubAsset> = emptyList(),
     )
 
+    private data class ResolvedAsset(
+        val name: String,
+        val urls: List<String>,
+        val sha256: String?,
+        val sizeBytes: Long?,
+    )
+
     @Serializable
     private data class GitHubAsset(
         val name: String,
         val url: String = "",
         @SerialName("browser_download_url") val browserDownloadUrl: String,
+        // GitHub release asset digest, formatted "sha256:<hex>".
+        val digest: String? = null,
+        val size: Long? = null,
     ) {
         val apiUrl: String get() = url
+
+        /** Validated lowercase hex SHA-256, or null when absent/malformed. */
+        fun sha256Digest(): String? {
+            val normalized = digest?.trim()?.lowercase() ?: return null
+            if (!normalized.startsWith("sha256:")) return null
+            return normalized.removePrefix("sha256:")
+                .takeIf { it.length == 64 && it.all { c -> c in '0'..'9' || c in 'a'..'f' } }
+        }
     }
 
     private data class ReleaseVersion(

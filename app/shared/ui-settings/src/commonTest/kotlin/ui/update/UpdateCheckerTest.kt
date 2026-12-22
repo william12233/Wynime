@@ -23,7 +23,7 @@ class UpdateCheckerTest {
             """
             [
               {"tag_name":"0.3-beta1","prerelease":true,"published_at":"2026-10-03T00:00:00Z","assets":[{"name":"wynime-0.3-beta1-windows-x86_64.zip","browser_download_url":"https://example.invalid/beta.zip"}]},
-              {"tag_name":"0.2","prerelease":false,"published_at":"2026-10-04T00:00:00Z","body":"- stable","assets":[{"name":"wynime-0.2-windows-x86_64.zip","browser_download_url":"https://example.invalid/stable.zip"}]},
+              {"tag_name":"0.2","prerelease":false,"published_at":"2026-10-04T00:00:00Z","body":"- stable","assets":[{"name":"wynime-0.2-windows-x86_64.zip","browser_download_url":"https://example.invalid/stable.zip","digest":"sha256:E0BEbfc7af9777bf532f356f3724797170db3577c92351f8300dc2c6e157b1ab","size":12345}]},
               {"tag_name":"0.1","prerelease":false,"published_at":"2026-10-01T00:00:00Z","assets":[{"name":"wynime-0.1-windows-x86_64.zip","browser_download_url":"https://example.invalid/old.zip"}]}
             ]
             """.trimIndent(),
@@ -35,6 +35,29 @@ class UpdateCheckerTest {
         assertEquals("0.2", result?.name)
         assertEquals(listOf("https://example.invalid/stable.zip"), result?.downloadUrlAlternatives)
         assertEquals("- stable", result?.changelogs?.single()?.changes)
+        assertEquals(
+            "e0bebfc7af9777bf532f356f3724797170db3577c92351f8300dc2c6e157b1ab",
+            result?.expectedSha256,
+        )
+        assertEquals(12345L, result?.expectedSizeBytes)
+        assertEquals(result?.expectedSha256, result?.packageDescriptor?.sha256)
+        assertEquals(12345L, result?.packageDescriptor?.sizeBytes)
+    }
+
+    @Test
+    fun `missing or malformed asset digest leaves the update unverifiable`() = runTest {
+        val missing = checker(
+            """[{"tag_name":"0.2","assets":[{"name":"wynime-0.2-windows-x86_64.zip","browser_download_url":"https://example.invalid/stable.zip"}]}]""",
+            Platform.Windows(Arch.X86_64),
+        ).checkLatestVersion(ReleaseClass.STABLE, currentVersion = "0.1")
+        assertEquals(null, missing?.expectedSha256)
+        assertEquals(null, missing?.packageDescriptor?.sha256)
+
+        val malformed = checker(
+            """[{"tag_name":"0.2","assets":[{"name":"wynime-0.2-windows-x86_64.zip","browser_download_url":"https://example.invalid/stable.zip","digest":"sha1:0fc7c10d0d0193c654b2654dba75c319bcdc6edb"}]}]""",
+            Platform.Windows(Arch.X86_64),
+        ).checkLatestVersion(ReleaseClass.STABLE, currentVersion = "0.1")
+        assertEquals(null, malformed?.expectedSha256)
     }
 
     @Test

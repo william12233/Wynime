@@ -15,8 +15,9 @@ import com.wynime.utils.io.inSystem
 import com.wynime.utils.io.length
 import com.wynime.utils.io.toFile
 import com.wynime.utils.io.toKtPath
-import java.util.Locale
 import java.io.File
+import java.security.MessageDigest
+import java.util.Locale
 
 private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
 
@@ -28,6 +29,8 @@ class AndroidUpdateInstaller : UpdateInstaller {
         private const val FILENAME = "filename"
         private const val DOWNLOAD_URL = "download_url"
         private const val ABI = "abi"
+        private const val SHA256 = "sha256"
+        private const val SIZE_BYTES = "size_bytes"
     }
 
     override fun install(file: SystemPath, context: ContextMP): InstallationResult {
@@ -113,7 +116,14 @@ class AndroidUpdateInstaller : UpdateInstaller {
             val filename = preferences.getString(FILENAME, null)
             val url = preferences.getString(DOWNLOAD_URL, null)
             if (version != null && filename != null && url != null) {
-                UpdatePackageDescriptor(version, filename, url, preferences.getString(ABI, null))
+                UpdatePackageDescriptor(
+                    version,
+                    filename,
+                    url,
+                    preferences.getString(ABI, null),
+                    sha256 = preferences.getString(SHA256, null),
+                    sizeBytes = preferences.getLong(SIZE_BYTES, -1L).takeIf { it > 0 },
+                )
             } else null
         }
         return PendingInstallation(File(path).toKtPath().inSystem, descriptor)
@@ -149,11 +159,15 @@ class AndroidUpdateInstaller : UpdateInstaller {
                     remove(FILENAME)
                     remove(DOWNLOAD_URL)
                     remove(ABI)
+                    remove(SHA256)
+                    remove(SIZE_BYTES)
                 } else {
                     putString(VERSION, descriptor.version)
                     putString(FILENAME, descriptor.filename)
                     putString(DOWNLOAD_URL, descriptor.downloadUrl)
                     descriptor.abi?.let { putString(ABI, it) } ?: remove(ABI)
+                    descriptor.sha256?.let { putString(SHA256, it) } ?: remove(SHA256)
+                    descriptor.sizeBytes?.let { putLong(SIZE_BYTES, it) } ?: remove(SIZE_BYTES)
                 }
             }
             .apply()
@@ -200,6 +214,30 @@ class AndroidUpdateInstaller : UpdateInstaller {
                 return InstallationResult.Failed(
                     InstallationFailureReason.ABI_MISMATCH,
                     "Asset filename ABI does not match descriptor ABI $expectedAbi",
+                )
+            }
+            // Release packages must carry the GitHub asset digest and match
+            // it; a descriptor without one is not installable in-app.
+            val expectedSha256 = descriptor.sha256?.trim()?.lowercase()
+            if (expectedSha256.isNullOrEmpty()) {
+                return InstallationResult.Failed(
+                    InstallationFailureReason.INVALID_APK,
+                    "Release asset has no SHA-256 digest; manual download required",
+                )
+            }
+            if (descriptor.sizeBytes != null && descriptor.sizeBytes > 0 &&
+                apk.length() != descriptor.sizeBytes
+            ) {
+                return InstallationResult.Failed(
+                    InstallationFailureReason.INVALID_APK,
+                    "APK size ${apk.length()} does not match release asset size ${descriptor.sizeBytes}",
+                )
+            }
+            val actualSha256 = runCatching { sha256Hex(apk) }.getOrNull()
+            if (actualSha256 != expectedSha256) {
+                return InstallationResult.Failed(
+                    InstallationFailureReason.INVALID_APK,
+                    "APK SHA-256 does not match the release asset digest",
                 )
             }
         }
@@ -258,6 +296,19 @@ class AndroidUpdateInstaller : UpdateInstaller {
         } catch (e: Throwable) {
             throw ApkInstallException(InstallationFailureReason.START_ACTIVITY_FAILED, e.message, e)
         }
+    }
+
+    private fun sha256Hex(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private class ApkInstallException(

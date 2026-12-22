@@ -93,7 +93,18 @@ class AppUpdateViewModel : AbstractViewModel(), KoinComponent {
                         AppUpdateState.Downloading(latestVersion, fileDownloaderStats)
 
                     is FileDownloaderState.Succeed ->
-                        AppUpdateState.Downloaded(latestVersion, fileDownloaderStats.state.file)
+                        if (fileDownloaderStats.state.checked) {
+                            AppUpdateState.Downloaded(latestVersion, fileDownloaderStats.state.file)
+                        } else {
+                            // An unverified package is never installable.
+                            AppUpdateState.DownloadFailed(
+                                latestVersion,
+                                IllegalStateException(
+                                    "Downloaded update could not be verified against a SHA-256 digest; " +
+                                        "please download it manually from the release page.",
+                                ),
+                            )
+                        }
 
                     is FileDownloaderState.Cancelled -> {
 
@@ -190,18 +201,35 @@ class AppUpdateViewModel : AbstractViewModel(), KoinComponent {
 
             val keepFilenames = preparationUrls.map {
                 it.substringAfterLast("/", "")
-            }.let { list ->
-                list + list.map { "$it.sha1" }
             }
             withContext(Dispatchers.IO) {
                 updateManager.deleteStaleInstallers(keepFilenames)
                 dir.createDirectories()
             }
+            val expectedSha256 = ver.expectedSha256
+            if (expectedSha256 == null) {
+                // No GitHub asset digest: refuse in-app download/install and
+                // send the user to the release page for a manual download.
+                logger.warn {
+                    "Update ${ver.name} has no SHA-256 digest; refusing in-app download, manual download required"
+                }
+                if (uriHandler == null) {
+                    return@launch
+                }
+                uriHandler.openUri(WynimeBrand.githubReleaseTagPrefix + ver.name)
+                return@launch
+            }
             val descriptor = ver.packageDescriptor
             if (context != null && descriptor != null) {
                 val existing = dir.resolve(descriptor.filename)
-                if (updateInstaller.isValidDownloadedPackage(existing, descriptor, context)) {
-                    fileDownloader.reuse(existing, descriptor.downloadUrl)
+                if (updateInstaller.isValidDownloadedPackage(existing, descriptor, context) &&
+                    fileDownloader.reuse(
+                        existing,
+                        descriptor.downloadUrl,
+                        expectedSha256 = expectedSha256,
+                        expectedSize = ver.expectedSizeBytes,
+                    )
+                ) {
                     return@launch
                 }
             }
@@ -209,6 +237,8 @@ class AppUpdateViewModel : AbstractViewModel(), KoinComponent {
                 alternativeUrls = preparationUrls,
                 filenameProvider = { url -> descriptor?.filename ?: url.substringAfterLast("/", "") },
                 saveDir = dir,
+                expectedSha256 = expectedSha256,
+                expectedSize = ver.expectedSizeBytes,
             )
         }
     }
@@ -220,6 +250,10 @@ class AppUpdateViewModel : AbstractViewModel(), KoinComponent {
     fun install(context: ContextMP) {
         val state = presentationFlow.value.state as? AppUpdateState.Downloaded
             ?: return
+        if (state.version.expectedSha256 == null) {
+            logger.warn { "Refusing to install unverified update ${state.version.name}" }
+            return
+        }
         installationTasker.launch(Dispatchers.Main) {
             installationRunner.install(
                 file = state.file,
@@ -249,8 +283,17 @@ class AppUpdateViewModel : AbstractViewModel(), KoinComponent {
                 downloadUrlAlternatives = listOf(descriptor.downloadUrl),
                 publishedAt = "",
                 packageDescriptor = descriptor,
+                expectedSha256 = descriptor.sha256,
+                expectedSizeBytes = descriptor.sizeBytes,
             )
         } ?: currentVersion ?: return
+        if (version.expectedSha256 == null) {
+            // Pending installs recorded without a digest (or from a release
+            // without one) are not resumed; the user downloads manually.
+            logger.warn { "Refusing to resume unverified pending update ${version.name}" }
+            updateInstaller.clearPendingInstallation()
+            return
+        }
         installationTasker.launch(Dispatchers.Main) {
             installationRunner.install(
                 file = file,
@@ -323,6 +366,9 @@ class NewVersion(
     val downloadUrlAlternatives: List<String>,
     val publishedAt: String,
     val packageDescriptor: UpdatePackageDescriptor? = null,
+    /** Lowercase hex SHA-256 of the release asset; null blocks in-app update. */
+    val expectedSha256: String? = null,
+    val expectedSizeBytes: Long? = null,
 ) {
     val majorChanges = changelogs.asSequence().flatMap { changelog ->
         changelog.changes.lineSequence()

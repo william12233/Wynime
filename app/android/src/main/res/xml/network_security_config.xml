@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Cleartext HTTP is denied by default. The only exception is the loopback
+  interface, which serves the local HLS playback proxy
+  (http://127.0.0.1:<port>/playlist.m3u8).
+
+  Compatibility consequence: plain-HTTP endpoints outside loopback fail on
+  Android, including LAN media servers (Jellyfin/Emby/Ikaros) reached over
+  http:// and source streams served over http://. Such servers need HTTPS,
+  for example through a reverse proxy with a trusted certificate.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+</network-security-config>

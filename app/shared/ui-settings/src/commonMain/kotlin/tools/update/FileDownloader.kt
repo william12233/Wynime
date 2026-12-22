@@ -1,10 +1,8 @@
 package com.wynime.app.tools.update
 
-import io.ktor.client.call.body
 import io.ktor.client.plugins.expectSuccess
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.HttpRequestBuilder
-import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareRequest
 import io.ktor.client.statement.bodyAsChannel
@@ -27,7 +25,6 @@ import kotlinx.io.IOException
 import com.wynime.datasources.api.topic.FileSize.Companion.bytes
 import com.wynime.utils.coroutines.IO_
 import com.wynime.utils.coroutines.cancellableCoroutineScope
-import com.wynime.utils.coroutines.withExceptionCollector
 import com.wynime.utils.io.DEFAULT_BUFFER_SIZE
 import com.wynime.utils.io.DigestAlgorithm
 import com.wynime.utils.io.SystemPath
@@ -53,12 +50,38 @@ interface FileDownloader {
     val progress: Flow<Float>
     val state: StateFlow<FileDownloaderState>
 
-    fun reuse(file: SystemPath, url: String, checked: Boolean = true): Boolean = false
+    /**
+     * Reuses an already-downloaded [file]. When [expectedSha256] is given the
+     * file is verified against it (and [expectedSize] when given) before it
+     * may be reported as checked; a mismatch refuses reuse. Callers that
+     * cannot supply a digest must pass `checked = false` explicitly, and
+     * unchecked files must not be installed.
+     */
+    fun reuse(
+        file: SystemPath,
+        url: String,
+        checked: Boolean = false,
+        expectedSha256: String? = null,
+        expectedSize: Long? = null,
+    ): Boolean = false
 
+    /**
+     * Downloads from the first working URL in [alternativeUrls].
+     *
+     * Verification is fail-closed: when [expectedSha256] is given, every
+     * candidate (pre-existing file and each downloaded copy) must match it
+     * (and [expectedSize] when given); a mismatch deletes the copy and tries
+     * the next URL, and if no URL yields a matching file the download fails.
+     * Without [expectedSha256] the result is reported with `checked = false`
+     * and must not be installed; update flows must refuse to download at all
+     * when no digest is available.
+     */
     suspend fun download(
         alternativeUrls: List<String>,
         filenameProvider: (url: String) -> String = { it.substringAfterLast("/", "") },
         saveDir: SystemPath,
+        expectedSha256: String? = null,
+        expectedSize: Long? = null,
     ): SystemPath?
 }
 
@@ -86,8 +109,7 @@ class DefaultFileDownloader(
 ) : FileDownloader {
     private companion object {
         private val logger = logger<DefaultFileDownloader>()
-        private val SHA1_PATTERN = Regex("^[0-9a-f]{40}$")
-        private const val CHECKSUM_REQUEST_TIMEOUT_MILLIS = 15_000L
+        private val SHA256_PATTERN = Regex("^[0-9a-f]{64}$")
         private const val DOWNLOAD_SOCKET_TIMEOUT_MILLIS = 30_000L
     }
 
@@ -96,21 +118,44 @@ class DefaultFileDownloader(
     private val _progress = MutableStateFlow(0f)
     override val progress: Flow<Float> get() = _progress
 
-    override fun reuse(file: SystemPath, url: String, checked: Boolean): Boolean {
+    override fun reuse(
+        file: SystemPath,
+        url: String,
+        checked: Boolean,
+        expectedSha256: String?,
+        expectedSize: Long?,
+    ): Boolean {
         if (!file.exists() || file.length() <= 0) return false
-        state.value = FileDownloaderState.Succeed(url, file, checked)
+        // Only a digest verified here counts as checked; a caller claiming
+        // `checked` without a digest to verify against is not trusted.
+        val verified = expectedSha256 != null && verifyFile(file, expectedSha256, expectedSize)
+        if (expectedSha256 != null && !verified) {
+            logger.info { "Refusing to reuse ${file.name}: SHA-256 verification failed" }
+            return false
+        }
+        state.value = FileDownloaderState.Succeed(url, file, checked = verified)
         _progress.value = 1f
         return true
     }
 
-    @OptIn(ExperimentalStdlibApi::class)
     override suspend fun download(
         alternativeUrls: List<String>,
         filenameProvider: (url: String) -> String,
         saveDir: SystemPath,
+        expectedSha256: String?,
+        expectedSize: Long?,
     ): SystemPath? {
-
         require(alternativeUrls.isNotEmpty()) { "No URLs provided." }
+
+        val expectedDigest = expectedSha256?.trim()?.lowercase()
+        if (expectedDigest != null && !SHA256_PATTERN.matches(expectedDigest)) {
+            // A malformed digest can never verify; fail closed instead of
+            // downloading an unverifiable package.
+            state.value = FileDownloaderState.Failed(
+                IllegalArgumentException("Expected SHA-256 digest is malformed; refusing to download."),
+            )
+            return null
+        }
 
         state.update {
             if (it != FileDownloaderState.Idle && it !is FileDownloaderState.Completed) {
@@ -120,100 +165,66 @@ class DefaultFileDownloader(
         }
 
         _progress.value = 0f
-        withExceptionCollector {
-            for (url in alternativeUrls) {
-                try {
-                    val filename = filenameProvider(url)
-                    val targetFile = saveDir.resolve(filename)
-                    withContext(Dispatchers.IO_) {
-                        targetFile.resolveSibling("${targetFile.name}.part").delete()
-                    }
-
-                    val remoteChecksum = fetchRemoteChecksum(client, url)
-
-                    if (remoteChecksum == null) {
-
-                        logger.info { "No remote SHA-1 found for: $url" }
-                    } else {
-
-                        if (targetFile.exists()) {
-                            logger.info { "File $filename already exists, size=${targetFile.length().bytes}, verifying SHA-1..." }
-                            val localChecksum = computeLocalChecksum(targetFile, DigestAlgorithm.SHA1)
-                            if (localChecksum == remoteChecksum) {
-
-                                logger.info { "File $filename already exists and SHA-1 matches. Skipping download." }
-                                state.value = FileDownloaderState.Succeed(url, targetFile, checked = true)
-                                return targetFile
-                            } else {
-
-                                logger.info { "File $filename exists but SHA-1 mismatch. Deleting old file..." }
-                                withContext(Dispatchers.IO_) {
-                                    targetFile.delete()
-                                }
-                            }
-                        }
-                    }
-
-                    tryDownload(client, url, targetFile)
-
-                    if (remoteChecksum != null) {
-                        val localChecksum = computeLocalChecksum(targetFile, DigestAlgorithm.SHA1)
-                        if (localChecksum != remoteChecksum) {
-                            logger.info { "File $filename SHA-1 mismatch after download. Deleting file..." }
-                            withContext(Dispatchers.IO_) {
-                                targetFile.delete()
-                            }
-                            state.value = FileDownloaderState.Failed(
-                                IllegalStateException("Downloaded file $filename SHA-1 mismatch after download."),
-                            )
-                            return null
-                        }
-                    }
-
-                    state.value = FileDownloaderState.Succeed(url, targetFile, checked = remoteChecksum != null)
-                    return targetFile
-
-                } catch (e: CancellationException) {
-
-                    state.value = FileDownloaderState.Cancelled(e)
-                    throw e
-                } catch (e: Throwable) {
-
-                    collect(e)
-                    state.value = FileDownloaderState.Failed(getLast()!!)
+        var lastFailure: Throwable? = null
+        for (url in alternativeUrls) {
+            try {
+                val filename = filenameProvider(url)
+                val targetFile = saveDir.resolve(filename)
+                withContext(Dispatchers.IO_) {
+                    targetFile.resolveSibling("${targetFile.name}.part").delete()
                 }
-            }
 
-            throwLast()
+                if (expectedDigest != null && targetFile.exists() && targetFile.length() > 0) {
+                    if (verifyFile(targetFile, expectedDigest, expectedSize)) {
+                        logger.info { "File $filename already exists and SHA-256 matches. Skipping download." }
+                        state.value = FileDownloaderState.Succeed(url, targetFile, checked = true)
+                        _progress.value = 1f
+                        return targetFile
+                    }
+                    logger.info { "File $filename exists but SHA-256 mismatch. Deleting old file..." }
+                    withContext(Dispatchers.IO_) { targetFile.delete() }
+                }
+
+                tryDownload(client, url, targetFile)
+
+                if (expectedDigest != null && !verifyFile(targetFile, expectedDigest, expectedSize)) {
+                    logger.info { "File $filename SHA-256 mismatch after download from $url. Deleting file..." }
+                    withContext(Dispatchers.IO_) { targetFile.delete() }
+                    throw IOException(
+                        "Downloaded file $filename SHA-256 mismatch after download from $url.",
+                    )
+                }
+
+                state.value = FileDownloaderState.Succeed(
+                    url,
+                    targetFile,
+                    checked = expectedDigest != null,
+                )
+                return targetFile
+            } catch (e: CancellationException) {
+                state.value = FileDownloaderState.Cancelled(e)
+                throw e
+            } catch (e: Throwable) {
+                // Includes SHA-256 mismatches: try the next alternative URL
+                // instead of accepting or giving up on the first bad copy.
+                lastFailure = e
+                state.value = FileDownloaderState.Failed(e)
+            }
         }
 
+        state.value = FileDownloaderState.Failed(
+            lastFailure ?: IllegalStateException("Download failed for all URLs."),
+        )
         return null
     }
 
-    private suspend fun fetchRemoteChecksum(client: ScopedHttpClient, url: String): String? {
-        return try {
-            val checksum = client.use {
-                get("$url.sha1") {
-                    configureReleaseAssetRequest(url)
-                    timeout {
-                        requestTimeoutMillis = CHECKSUM_REQUEST_TIMEOUT_MILLIS
-                    }
-                }.body<String>()
-            }
-                .trim()
-                .split(Regex("\\s+"), limit = 2)
-                .firstOrNull()
-                ?.lowercase()
-
-            checksum?.takeIf(SHA1_PATTERN::matches)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            logger.info(e) {
-                "Remote SHA-1 unavailable for $url; continuing without checksum"
-            }
-            null
-        }
+    @OptIn(ExperimentalStdlibApi::class)
+    private fun verifyFile(file: SystemPath, expectedSha256: String, expectedSize: Long?): Boolean {
+        val digest = expectedSha256.trim().lowercase()
+        if (!SHA256_PATTERN.matches(digest)) return false
+        if (!file.exists() || file.length() <= 0) return false
+        if (expectedSize != null && expectedSize > 0 && file.length() != expectedSize) return false
+        return computeLocalChecksum(file, DigestAlgorithm.SHA256) == digest
     }
 
     private suspend fun tryDownload(client: ScopedHttpClient, url: String, file: SystemPath) {

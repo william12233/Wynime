@@ -58,10 +58,12 @@ android {
     defaultConfig {
         applicationId = "com.wynime.app"
         manifestPlaceholders["appLabel"] = "@string/app_name"
-        manifestPlaceholders["oauthScheme"] = "ani"
+        manifestPlaceholders["oauthScheme"] = "wynime"
+        manifestPlaceholders["legacyOauthScheme"] = "ani"
         manifestPlaceholders["brokerHost"] = "wynime-bangumi-broker.wzhou785.workers.dev"
         buildConfigField("String", "BROKER_HOST", "\"wynime-bangumi-broker.wzhou785.workers.dev\"")
-        buildConfigField("String", "OAUTH_SCHEME", "\"ani\"")
+        buildConfigField("String", "OAUTH_SCHEME", "\"wynime\"")
+        buildConfigField("String", "LEGACY_OAUTH_SCHEME", "\"ani\"")
         buildConfigField("String", "GOOGLE_CLIENT_ID", "\"\"")
         minSdk = getIntProperty("android.min.sdk")
         targetSdk = getIntProperty("android.compile.sdk")
@@ -141,9 +143,11 @@ android {
             if (stagingBroker) {
                 val host = "wynime-bangumi-broker-staging.wzhou785.workers.dev"
                 manifestPlaceholders["brokerHost"] = host
-                manifestPlaceholders["oauthScheme"] = "ani-preview"
+                manifestPlaceholders["oauthScheme"] = "wynime-preview"
+                manifestPlaceholders["legacyOauthScheme"] = "ani-preview"
                 buildConfigField("String", "BROKER_HOST", "\"$host\"")
-                buildConfigField("String", "OAUTH_SCHEME", "\"ani-preview\"")
+                buildConfigField("String", "OAUTH_SCHEME", "\"wynime-preview\"")
+                buildConfigField("String", "LEGACY_OAUTH_SCHEME", "\"ani-preview\"")
                 buildConfigField("String", "GOOGLE_CLIENT_ID", "\"$previewGoogleClient\"")
             }
             applicationIdSuffix = if (stagingBroker) ".debug2" else getLocalProperty("wynime.android.debug.applicationIdSuffix") ?: ".debug2"

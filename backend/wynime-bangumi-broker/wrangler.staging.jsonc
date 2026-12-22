@@ -19,7 +19,7 @@
   "vars": {
     "WYNIME_ENVIRONMENT": "staging",
     "APP_LINK_REDIRECT_URI": "https://wynime-bangumi-broker-staging.wzhou785.workers.dev/app/oauth-complete",
-    "CUSTOM_SCHEME_REDIRECT_URI": "ani-preview://bangumi-oauth-callback",
+    "CUSTOM_SCHEME_REDIRECT_URI": "wynime-preview://bangumi-oauth-callback",
     "ANDROID_APP_PACKAGES": "com.wynime.app.debug2",
     "ANDROID_APP_SHA256_CERT_FINGERPRINTS": "95:6E:F6:D7:1C:B4:A4:B3:E3:6E:C7:88:EA:3F:7B:2A:4E:03:F4:28:47:A8:60:B0:53:E9:63:B1:9E:F8:F8:A7"
   }

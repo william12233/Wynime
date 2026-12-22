@@ -32,19 +32,19 @@ enum class LogLevel {
     ERROR,
 }
 
-fun Logger.trace(message: String?) = trace(message, null)
+fun Logger.trace(message: String?) = trace(sanitizeLogMessage(message), null)
 fun Logger.trace(throwable: Throwable?) = trace(null, throwable)
 
-fun Logger.debug(message: String?) = debug(message, null)
+fun Logger.debug(message: String?) = debug(sanitizeLogMessage(message), null)
 fun Logger.debug(throwable: Throwable?) = debug(null, throwable)
 
-fun Logger.info(message: String?) = info(message, null)
+fun Logger.info(message: String?) = info(sanitizeLogMessage(message), null)
 fun Logger.info(throwable: Throwable?) = info(null, throwable)
 
-fun Logger.warn(message: String?) = warn(message, null)
+fun Logger.warn(message: String?) = warn(sanitizeLogMessage(message), null)
 fun Logger.warn(throwable: Throwable?) = warn(null, throwable)
 
-fun Logger.error(message: String?) = error(message, null)
+fun Logger.error(message: String?) = error(sanitizeLogMessage(message), null)
 fun Logger.error(throwable: Throwable?) = error(null, throwable)
 
 expect fun logger(name: String): Logger
@@ -57,26 +57,26 @@ expect val SilentLogger: Logger
 
 inline fun Logger.trace(message: () -> String) {
     if (isTraceEnabled()) {
-        trace(message())
+        trace(sanitizeLogMessage(message()))
     }
 }
 
 inline fun Logger.debug(message: () -> String) {
     if (isDebugEnabled()) {
-        debug(message())
+        debug(sanitizeLogMessage(message()))
     }
 }
 
 inline fun Logger.info(message: () -> String) {
     if (isInfoEnabled()) {
-        info(message())
+        info(sanitizeLogMessage(message()))
     }
 }
 
 @OverloadResolutionByLambdaReturnType
 inline fun Logger.warn(message: () -> String) {
     if (isWarnEnabled()) {
-        warn(message())
+        warn(sanitizeLogMessage(message()))
     }
 }
 
@@ -86,13 +86,13 @@ inline fun Logger.warn(e: () -> Throwable) {
     contract { callsInPlace(e, InvocationKind.AT_MOST_ONCE) }
     if (isErrorEnabled()) {
         val exception = e()
-        warn(exception.message, exception)
+        warn(sanitizeLogMessage(exception.message), exception)
     }
 }
 
 @OverloadResolutionByLambdaReturnType
 inline fun Logger.error(message: () -> String) {
-    error(message())
+    error(sanitizeLogMessage(message()))
 }
 
 @JvmName("errorThrowable")
@@ -101,36 +101,36 @@ inline fun Logger.error(e: () -> Throwable) {
     contract { callsInPlace(e, InvocationKind.AT_MOST_ONCE) }
     if (isErrorEnabled()) {
         val exception = e()
-        error(exception.message, exception)
+        error(sanitizeLogMessage(exception.message), exception)
     }
 }
 
 inline fun Logger.trace(exception: Throwable? = null, message: () -> String) {
     if (isTraceEnabled()) {
-        trace(message(), exception)
+        trace(sanitizeLogMessage(message()), exception)
     }
 }
 
 inline fun Logger.debug(exception: Throwable? = null, message: () -> String) {
     if (isDebugEnabled()) {
-        debug(message(), exception)
+        debug(sanitizeLogMessage(message()), exception)
     }
 }
 
 inline fun Logger.info(exception: Throwable? = null, message: () -> String) {
     if (isInfoEnabled()) {
-        info(message(), exception)
+        info(sanitizeLogMessage(message()), exception)
     }
 }
 
 inline fun Logger.warn(exception: Throwable? = null, message: () -> String) {
     if (isWarnEnabled()) {
-        warn(message(), exception)
+        warn(sanitizeLogMessage(message()), exception)
     }
 }
 
 inline fun Logger.error(exception: Throwable? = null, message: () -> String) {
     if (isErrorEnabled()) {
-        error(message(), exception)
+        error(sanitizeLogMessage(message()), exception)
     }
 }

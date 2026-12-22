@@ -112,7 +112,7 @@ function createWorkerEnv(marker: ReplayMarker, collectionStorage = new MemorySto
     BANGUMI_API_BASE_URL: "https://mock.bangumi.test",
     BANGUMI_CALLBACK_URL: "https://broker.test/api/v1/oauth/bangumi/callback",
     APP_LINK_REDIRECT_URI: "https://broker.test/app/oauth-complete",
-    CUSTOM_SCHEME_REDIRECT_URI: "ani://bangumi-oauth-callback",
+    CUSTOM_SCHEME_REDIRECT_URI: "wynime://bangumi-oauth-callback",
     ANDROID_APP_PACKAGES: "com.wynime.app",
     ANDROID_APP_SHA256_CERT_FINGERPRINTS:
       "57:F2:6D:84:A3:3C:10:A7:3B:42:9E:95:20:D7:2A:93:65:4E:90:AE:1F:E8:29:8D:47:9E:E3:42:D6:38:33:BD",
@@ -164,10 +164,35 @@ describe("Wynime OAuth callback and ticket flow", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("text/html");
     const body = await response.text();
-    expect(body).toContain("ani://bangumi-oauth-callback");
+    expect(body).toContain("wynime://bangumi-oauth-callback");
     expect(body).toContain("oauth-state-fallback-123456");
     expect(body).toContain("short-lived-ticket");
     expect(body).not.toContain("access-token");
+  });
+
+  it("accepts both wynime and legacy ani custom-scheme redirects", async () => {
+    const { marker } = createMarker();
+    const env = createWorkerEnv(marker);
+    for (const redirectUri of [
+      "wynime://bangumi-oauth-callback",
+      "ani://bangumi-oauth-callback",
+    ]) {
+      const response = await workerRequest(
+        env,
+        "https://broker.test/api/v1/oauth/bangumi/start" +
+          `?state=oauth-state-${redirectUri.split(":")[0]}-123456` +
+          `&redirectUri=${encodeURIComponent(redirectUri)}`,
+      );
+      expect(response.status).toBe(200);
+    }
+
+    const rejected = await workerRequest(
+      env,
+      "https://broker.test/api/v1/oauth/bangumi/start" +
+        "?state=oauth-state-rejected-123456" +
+        `&redirectUri=${encodeURIComponent("wynime-preview://bangumi-oauth-callback")}`,
+    );
+    expect(rejected.status).toBe(400);
   });
 
   it("publishes the current Android release App Link", async () => {

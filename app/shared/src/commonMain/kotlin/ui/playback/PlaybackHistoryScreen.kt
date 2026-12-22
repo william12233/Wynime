@@ -520,6 +520,7 @@ fun PlaybackHistorySyncStatusScreen(
             onNavigateBack()
         }
         Column(Modifier.padding(padding).fillMaxSize()) {
+            val lastSuccess = cloudSyncStatus.lastSuccessAtMillis
             Text(
                 text = when {
                     !cloudSyncStatus.signedIn -> "未登入，播放歷史只保存在本機"
@@ -527,8 +528,8 @@ fun PlaybackHistorySyncStatusScreen(
                     cloudSyncStatus.phase == CloudSyncPhase.FAILED ->
                         "同步失敗：${cloudSyncStatus.lastError ?: "請重試"}"
                     pendingOps.isNotEmpty() -> "待傳 ${pendingOps.size} 筆"
-                    cloudSyncStatus.lastSuccessAtMillis != null ->
-                        "已同步，上次 " + formatDateTime(cloudSyncStatus.lastSuccessAtMillis)
+                    lastSuccess != null ->
+                        "已同步，上次 " + formatDateTime(lastSuccess)
                     else -> "尚未同步"
                 },
                 style = MaterialTheme.typography.bodyMedium,

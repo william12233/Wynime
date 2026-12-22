@@ -283,7 +283,6 @@ private fun MatureTopBar(
     )
 }
 
-@Composable
 private fun isSourceInstalled(state: MatureMainUiState, card: MatureSubjectCard): Boolean =
     state.installedPluginIds == null || card.ref.pluginId in state.installedPluginIds
 

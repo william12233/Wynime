@@ -109,6 +109,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -277,85 +278,87 @@ class MaturePlayerViewModel(
         failureReason = null
         _loadState.value = MaturePlayerLoadState.Resolving
         loading = launchInBackground {
-            var pendingProxy: HlsPlaybackProxySession? = null
-            // 播放前拉取其他裝置最新進度（2 秒逾時），與解析媒體並行。
-            val pullJob = async { syncer.pullBeforePlayback() }
-            try {
-                previous?.join()
-                player.stopPlayback()
-                closeHlsSession()
-                if (channel.isBlank() && !downloadOnly) {
-                    val detail = browseProvider.subjectDetail(ref)
-                    if (detail != null) {
-                        card = detail.card
-                        channel = detail.channels
-                            .firstOrNull { ch -> ch.episodes.any { it.id == episode.id } }?.id
-                            ?: detail.channels.firstOrNull()?.id
-                            ?: channel
-                        episodes = episodesForChannel(detail, channel, episode.id)
-                            .takeIf { it.isNotEmpty() } ?: episodes
+            coroutineScope {
+                var pendingProxy: HlsPlaybackProxySession? = null
+                // 播放前拉取其他裝置最新進度（2 秒逾時），與解析媒體並行。
+                val pullJob = async { syncer.pullBeforePlayback() }
+                try {
+                    previous?.join()
+                    player.stopPlayback()
+                    closeHlsSession()
+                    if (channel.isBlank() && !downloadOnly) {
+                        val detail = browseProvider.subjectDetail(ref)
+                        if (detail != null) {
+                            card = detail.card
+                            channel = detail.channels
+                                .firstOrNull { ch -> ch.episodes.any { it.id == episode.id } }?.id
+                                ?: detail.channels.firstOrNull()?.id
+                                ?: channel
+                            episodes = episodesForChannel(detail, channel, episode.id)
+                                .takeIf { it.isNotEmpty() } ?: episodes
+                        }
                     }
-                }
-                val request = item
-                val local = downloads.openLocalMedia(request, backgroundScope)
-                val media: MediaData = local ?: run {
-                    check(!downloadOnly)
-                    val resolved = checkNotNull(browseProvider.resolve(ref, channel, episode.id))
-                    // Same L3 verification layer as general mode: a definitive
-                    // failure is classified instead of a generic playback error;
-                    // an inconclusive probe still attempts playback.
-                    val probe = KtorStreamProber(httpClientProvider).probe(
-                        VerifiedStream(
-                            uri = resolved.url,
-                            headers = resolved.headers,
-                            format = when (resolved.format) {
-                                MatureMediaFormat.HLS -> StreamFormat.HLS
-                                MatureMediaFormat.MP4 -> StreamFormat.MP4
-                                else -> StreamFormat.UNKNOWN
-                            },
-                        ),
-                    )
-                    if (probe is ProbeOutcome.Failed) {
-                        failureReason = probe.reason
-                        throw IllegalStateException("stream verification failed: ${probe.reason}")
+                    val request = item
+                    val local = downloads.openLocalMedia(request, backgroundScope)
+                    val media: MediaData = local ?: run {
+                        check(!downloadOnly)
+                        val resolved = checkNotNull(browseProvider.resolve(ref, channel, episode.id))
+                        // Same L3 verification layer as general mode: a definitive
+                        // failure is classified instead of a generic playback error;
+                        // an inconclusive probe still attempts playback.
+                        val probe = KtorStreamProber(httpClientProvider).probe(
+                            VerifiedStream(
+                                uri = resolved.url,
+                                headers = resolved.headers,
+                                format = when (resolved.format) {
+                                    MatureMediaFormat.HLS -> StreamFormat.HLS
+                                    MatureMediaFormat.MP4 -> StreamFormat.MP4
+                                    else -> StreamFormat.UNKNOWN
+                                },
+                            ),
+                        )
+                        if (probe is ProbeOutcome.Failed) {
+                            failureReason = probe.reason
+                            throw IllegalStateException("stream verification failed: ${probe.reason}")
+                        }
+                        val data = UriMediaData(resolved.url, resolved.headers, MediaExtraFiles.EMPTY)
+                        if (resolved.format == MatureMediaFormat.MP4) data
+                        else hlsPreparer.prepare(
+                            data,
+                            HlsPlaybackOptions(
+                                proxySegments = true,
+                                prefetchSegments = false,
+                                isDeclaredHls = resolved.format == MatureMediaFormat.HLS,
+                            ),
+                        ).also { pendingProxy = it.session }.data
                     }
-                    val data = UriMediaData(resolved.url, resolved.headers, MediaExtraFiles.EMPTY)
-                    if (resolved.format == MatureMediaFormat.MP4) data
-                    else hlsPreparer.prepare(
-                        data,
-                        HlsPlaybackOptions(
-                            proxySegments = true,
-                            prefetchSegments = false,
-                            isDeclaredHls = resolved.format == MatureMediaFormat.HLS,
-                        ),
-                    ).also { pendingProxy = it.session }.data
-                }
-                pullJob.await()
-                val history = libraryRepository.history.first().firstOrNull {
-                    it.ref == ref && it.episodeId == episode.id && it.positionMs + 5000 < it.durationMs
-                }
-                currentCoroutineContext().ensureActive()
-                player.setMediaData(media, playWhenReady = foreground)
-                currentCoroutineContext().ensureActive()
-                hlsSession = pendingProxy
-                pendingProxy = null
-                _loadState.value = MaturePlayerLoadState.Playing
-                if (!foreground) {
-                    player.pause()
-                    resumeOnStart = true
-                }
-                if (history != null) {
-                    withTimeoutOrNull(15_000) {
-                        player.state.first { it.mediaStatus == MediaStatus.Ready || it.mediaStatus is MediaStatus.Error }
-                        if (player.state.value.mediaStatus == MediaStatus.Ready) player.seekTo(history.positionMs)
+                    pullJob.await()
+                    val history = libraryRepository.history.first().firstOrNull {
+                        it.ref == ref && it.episodeId == episode.id && it.positionMs + 5000 < it.durationMs
                     }
+                    currentCoroutineContext().ensureActive()
+                    player.setMediaData(media, playWhenReady = foreground)
+                    currentCoroutineContext().ensureActive()
+                    hlsSession = pendingProxy
+                    pendingProxy = null
+                    _loadState.value = MaturePlayerLoadState.Playing
+                    if (!foreground) {
+                        player.pause()
+                        resumeOnStart = true
+                    }
+                    if (history != null) {
+                        withTimeoutOrNull(15_000) {
+                            player.state.first { it.mediaStatus == MediaStatus.Ready || it.mediaStatus is MediaStatus.Error }
+                            if (player.state.value.mediaStatus == MediaStatus.Ready) player.seekTo(history.positionMs)
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    _loadState.value = MaturePlayerLoadState.Failed
+                } finally {
+                    pendingProxy?.close()
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                _loadState.value = MaturePlayerLoadState.Failed
-            } finally {
-                pendingProxy?.close()
             }
         }
     }

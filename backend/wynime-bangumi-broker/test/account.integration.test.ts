@@ -434,8 +434,15 @@ describe("Bangumi binding", () => {
       env,
       "/api/v1/oauth/bangumi/callback?state=link-state-1234567890&code=auth-code",
     );
-    expect(callback.status).toBe(302);
-    const ticket = new URL(callback.headers.get("location")!).searchParams.get("ticket");
+    expect(callback.status).toBe(200);
+    const completionPage = await callback.text();
+    expect(completionPage).toContain("登入完成");
+    expect(completionPage).not.toContain("ani://");
+    const result = await request(
+      env,
+      "/api/v1/oauth/bangumi/result?state=link-state-1234567890",
+    );
+    const ticket = ((await result.json()) as { ticket: string }).ticket;
     expect(ticket).toBeTruthy();
 
     if (recipient !== "owner") {

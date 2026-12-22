@@ -512,16 +512,18 @@ async function exchangeGoogleTicket(request: Request, env: Env): Promise<Respons
 }
 
 /**
- * App-link callbacks get a completion page (the app polls for the ticket);
- * legacy custom-scheme callbacks keep the redirect older clients expect.
+ * Binding callbacks get a completion page with an app-link button (the app
+ * polls for the ticket, so no custom-scheme dead end on desktop). Legacy
+ * login keeps redirecting to the app link / custom scheme as before.
  */
 function oauthCompletion(
   redirectUri: string,
   state: string,
   ticket?: string,
   error?: string,
+  purpose?: "login" | "link",
 ): Response {
-  if (redirectUri.startsWith("https://")) {
+  if (purpose === "link" && redirectUri.startsWith("https://")) {
     const target = new URL(redirectUri);
     target.searchParams.set("state", state);
     if (ticket) target.searchParams.set("ticket", ticket);
@@ -610,7 +612,7 @@ async function createBangumiAuthorizeUrl(
 async function completeOAuth(url: URL, env: Env): Promise<Response> {
   const state = url.searchParams.get("state");
   if (!state || state.length < 16 || state.length > 256) {
-    return oauthCompletionPage(false, "invalid_state");
+    throw new HttpError(400, "invalid_state");
   }
   const stateHash = await hashToken(state);
   const stateRecord = await rpc<OAuthStateRecord | null>(env, {
@@ -618,22 +620,28 @@ async function completeOAuth(url: URL, env: Env): Promise<Response> {
     stateHash,
     now: Date.now(),
   });
-  if (!stateRecord) return oauthCompletionPage(false, "expired_state");
-  if (stateRecord.status === "complete") return oauthCompletionPage(true);
+  if (!stateRecord) throw new HttpError(400, "expired_state");
   if (stateRecord.status !== "pending") {
-    return oauthCompletionPage(false, stateRecord.error ?? "oauth_failed");
+    // Binding flows land on the completion page and poll for the ticket;
+    // legacy login keeps the conflict response older clients handle.
+    if (stateRecord.purpose === "link") {
+      return stateRecord.status === "complete"
+        ? oauthCompletionPage(true)
+        : oauthCompletionPage(false, stateRecord.error ?? "oauth_failed");
+    }
+    throw new HttpError(409, "oauth_state_already_completed");
   }
 
   const upstreamError = url.searchParams.get("error");
   if (upstreamError) {
     await markOAuthError(env, stateHash, "access_denied");
-    return oauthCompletion(stateRecord.redirectUri, state, undefined, "access_denied");
+    return oauthCompletion(stateRecord.redirectUri, state, undefined, "access_denied", stateRecord.purpose);
   }
 
   const code = url.searchParams.get("code");
   if (!code || code.length > 4096) {
     await markOAuthError(env, stateHash, "missing_code");
-    return oauthCompletion(stateRecord.redirectUri, state, undefined, "missing_code");
+    return oauthCompletion(stateRecord.redirectUri, state, undefined, "missing_code", stateRecord.purpose);
   }
 
   let failureStage = "validate_config";
@@ -673,7 +681,7 @@ async function completeOAuth(url: URL, env: Env): Promise<Response> {
       ticket: ticketRecord,
     });
     if (!result.accepted) throw new HttpError(409, "oauth_state_already_completed");
-    return oauthCompletion(stateRecord.redirectUri, state, ticket);
+    return oauthCompletion(stateRecord.redirectUri, state, ticket, undefined, stateRecord.purpose);
   } catch (error) {
     if (error instanceof HttpError && error.status === 409) throw error;
     console.error("oauth_complete_failed", {
@@ -681,7 +689,7 @@ async function completeOAuth(url: URL, env: Env): Promise<Response> {
       type: error instanceof Error ? error.message : "unknown",
     });
     await markOAuthError(env, stateHash, "upstream_authorization_failed");
-    return oauthCompletion(stateRecord.redirectUri, state, undefined, "upstream_authorization_failed");
+    return oauthCompletion(stateRecord.redirectUri, state, undefined, "upstream_authorization_failed", stateRecord.purpose);
   }
 }
 

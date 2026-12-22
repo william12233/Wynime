@@ -10,6 +10,7 @@ import kotlinx.coroutines.runBlocking
 import com.wynime.app.ui.foundation.ProvideCompositionLocalsForPreview
 import com.wynime.app.ui.framework.runWynimeComposeUiTest
 import com.wynime.app.ui.lang.Lang
+import com.wynime.app.ui.lang.playback_history_discard
 import com.wynime.app.ui.lang.cache_subject_delete
 import com.wynime.app.ui.lang.playback_history_cover
 import com.wynime.app.ui.lang.playback_history_delete_selected
@@ -164,6 +165,8 @@ class PlaybackHistoryScreenTest {
         onNodeWithTag("${PlaybackHistoryTestTags.SYNC_PENDING_ITEM_PREFIX}1").assertExists()
         onNodeWithText("葬送的芙莉莲", substring = true).assertExists()
         onAllNodesWithContentDescription(deletePendingText)[0].performClick()
+        runOnIdle { assertEquals(emptyList(), deletedIds) }
+        onNodeWithText(runBlocking { getString(Lang.playback_history_discard) }).performClick()
 
         runOnIdle {
             assertEquals(listOf(1L), deletedIds)

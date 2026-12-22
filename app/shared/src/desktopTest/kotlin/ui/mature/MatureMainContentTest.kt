@@ -25,6 +25,7 @@ import com.wynime.utils.platform.Platform
 import com.wynime.utils.platform.currentPlatform
 import com.wynime.app.navigation.SettingsTab
 import com.wynime.app.ui.lang.Lang
+import com.wynime.app.ui.lang.mature_main_page_favorites
 import com.wynime.app.ui.lang.mature_empty_no_source_description
 import com.wynime.app.ui.lang.mature_empty_no_source_title
 import com.wynime.app.ui.lang.mature_open_plugin_store
@@ -126,8 +127,10 @@ class MatureMainContentTest {
                 progress = 0.4f,
             ),
         )
+        lateinit var favoritesLabel: String
         setContent {
             TestTheme {
+                favoritesLabel = stringResource(Lang.mature_main_page_favorites)
                 Box(Modifier.size(400.dp, 800.dp)) {
                     MatureMainContent(
                         state = MatureMainUiState(
@@ -147,7 +150,7 @@ class MatureMainContentTest {
                 }
             }
         }
-        onNodeWithText("收藏").performClick()
+        onNodeWithText(favoritesLabel).performClick()
         waitForIdle()
         assertEquals(MainScreenPage.Collection, page)
         onNodeWithTag("mature_favorites_grid").assertIsDisplayed()

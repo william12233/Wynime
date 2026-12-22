@@ -225,9 +225,8 @@ class AndroidUpdateInstaller : UpdateInstaller {
                     "Release asset has no SHA-256 digest; manual download required",
                 )
             }
-            if (descriptor.sizeBytes != null && descriptor.sizeBytes > 0 &&
-                apk.length() != descriptor.sizeBytes
-            ) {
+            val expectedSize = descriptor.sizeBytes
+            if (expectedSize != null && expectedSize > 0 && apk.length() != expectedSize) {
                 return InstallationResult.Failed(
                     InstallationFailureReason.INVALID_APK,
                     "APK size ${apk.length()} does not match release asset size ${descriptor.sizeBytes}",

@@ -16,6 +16,12 @@ import com.wynime.app.domain.media.fetch.MediaSourceManager
 import com.wynime.app.domain.media.fetch.create
 import com.wynime.app.domain.media.fetch.createFetchFetchSession
 import com.wynime.app.domain.media.fetch.withRequestedNumbers
+import com.wynime.app.domain.foundation.HttpClientProvider
+import com.wynime.app.domain.media.playability.KtorStreamProber
+import com.wynime.app.domain.media.playability.MediaResolverPlayabilityResolver
+import com.wynime.app.domain.media.playability.PlayabilityVerifier
+import com.wynime.app.domain.media.resolver.MediaResolver
+import com.wynime.app.domain.media.resolver.toEpisodeMetadata
 import com.wynime.app.domain.media.selector.DefaultMediaSelector
 import com.wynime.app.domain.media.selector.MediaSelectorContextFlowProducer
 import com.wynime.app.domain.media.selector.withFetchRequestSubjectNames
@@ -40,6 +46,8 @@ class CreateMediaFetchSelectBundleFlowUseCaseImpl(
     private val mediaSourceManager: MediaSourceManager by inject()
     private val episodePreferencesRepository: EpisodePreferencesRepository by inject()
     private val settingsRepository: SettingsRepository by inject()
+    private val mediaResolver: MediaResolver by inject()
+    private val httpClientProvider: HttpClientProvider by inject()
 
     override fun invoke(
         subjectEpisodeInfoBundleFlow: Flow<SubjectEpisodeInfoBundle?>,
@@ -73,6 +81,13 @@ class CreateMediaFetchSelectBundleFlowUseCaseImpl(
             val currentInfo = MutableStateFlow(info)
             activeInfo = currentInfo
             val latestRequest = fetchSession.latestRequest
+            val playabilityResolver = MediaResolverPlayabilityResolver(
+                mediaResolver = mediaResolver,
+                cleanupScope = selection.scope,
+                episodeMetadata = {
+                    currentInfo.value.episodeInfo.toEpisodeMetadata()
+                },
+            )
             val selector = DefaultMediaSelector(
                 MediaSelectorContextFlowProducer(
                     currentInfo.map { it.subjectCompleted },
@@ -94,6 +109,11 @@ class CreateMediaFetchSelectBundleFlowUseCaseImpl(
                 flowCoroutineContext = flowContext,
                 cachingScope = selection.scope,
                 playback = selection,
+                playabilityVerifier = PlayabilityVerifier(
+                    scope = selection.scope,
+                    resolveStream = playabilityResolver::resolve,
+                    prober = KtorStreamProber(httpClientProvider),
+                ),
             )
             emit(MediaFetchSelectBundle(fetchSession, selector))
         }

@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.wynime.app.domain.media.playability.PlayabilityState
 import com.wynime.app.domain.media.selector.MediaExclusionReason
 import com.wynime.app.domain.media.selector.UnsafeOriginalMediaAccess
 import com.wynime.app.platform.currentWynimeBuildConfig
@@ -51,6 +52,9 @@ import com.wynime.app.ui.lang.media_selector_item_single_episode_resource
 import com.wynime.app.ui.lang.media_selector_item_subject_title_mismatch
 import com.wynime.app.ui.lang.media_selector_item_unsupported_playback
 import com.wynime.app.ui.lang.media_selector_summary_cached_file
+import com.wynime.app.ui.lang.playability_checking
+import com.wynime.app.ui.lang.playability_failed
+import com.wynime.app.ui.lang.playability_unverified
 import com.wynime.app.ui.media.rememberMediaDetailsStrings
 import com.wynime.app.ui.media.renderSubtitleLanguage
 import com.wynime.app.ui.settings.rendering.MediaSourceIcon
@@ -67,6 +71,7 @@ internal fun MediaSelectorItem(
     groupState: MediaGroupState,
     mediaSourceInfoProvider: MediaSourceInfoProvider,
     selected: Boolean,
+    playability: PlayabilityState? = null,
     onSelect: (Media) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -121,6 +126,28 @@ internal fun MediaSelectorItem(
                     selected = false,
                     onClick = { onSelect(media) },
                     label = { Text(renderSubtitleLanguage(languageId, mediaDetailsStrings)) },
+                )
+            }
+
+            val playabilityText = when (playability) {
+                PlayabilityState.Checking -> stringResource(Lang.playability_checking)
+                is PlayabilityState.Unknown -> stringResource(Lang.playability_unverified)
+                is PlayabilityState.Failed -> stringResource(Lang.playability_failed)
+                else -> null
+            }
+            playabilityText?.let {
+                InputChip(
+                    selected = false,
+                    onClick = { onSelect(media) },
+                    label = { Text(it) },
+                    colors = InputChipDefaults.inputChipColors(
+                        labelColor = MaterialTheme.colorScheme.error,
+                    ),
+                    border = InputChipDefaults.inputChipBorder(
+                        enabled = true,
+                        selected = false,
+                        borderColor = MaterialTheme.colorScheme.error,
+                    ),
                 )
             }
 

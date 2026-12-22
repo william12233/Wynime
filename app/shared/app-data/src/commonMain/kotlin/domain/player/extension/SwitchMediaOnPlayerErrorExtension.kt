@@ -1,6 +1,7 @@
 package com.wynime.app.domain.player.extension
 
 import androidx.annotation.VisibleForTesting
+import com.wynime.app.domain.media.playability.PlayabilityCache
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.collections.immutable.persistentHashSetOf
 import kotlinx.coroutines.coroutineScope
@@ -152,6 +153,9 @@ internal class PlayerLoadErrorHandler(
 
         failedMedia?.let {
             blacklistedMediaIds = blacklistedMediaIds.add(it.mediaId)
+            // Playback failure is stronger evidence than a probe: write the
+            // negative cache so the dead line stops presenting as playable.
+            PlayabilityCache.markPlaybackFailed(it.mediaId)
         }
 
         delay(1.seconds)
@@ -162,10 +166,9 @@ internal class PlayerLoadErrorHandler(
             getSourceTiers.asFlow(),
         ) { kind, tiers -> kind to tiers }.first()
 
-        if (preferKind != MediaSourceKind.WEB) {
-            logger.info { "Player errored, but preferKind is not WEB ($preferKind), skip automatic switch" }
-            return
-        }
+        // Auto-switch applies regardless of preferred kind; the auto selector
+        // only picks verified lines when verification is wired.
+        logger.info { "Player errored, preferKind=$preferKind, switching to next verified media" }
 
         val result = MediaAutoSelector(mediaSelector).select(
             session,

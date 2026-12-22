@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import com.wynime.app.domain.media.playability.PlayabilityState
 import com.wynime.app.domain.mediasource.instance.MediaSourceInstance
 import com.wynime.app.domain.mediasource.web.SolveRequest
 import com.wynime.app.domain.mediasource.web.WebCaptchaKind
@@ -55,6 +56,9 @@ import com.wynime.app.ui.lang.media_selector_web_edit_query_action
 import com.wynime.app.ui.lang.media_selector_web_edit_query_prompt
 import com.wynime.app.ui.lang.media_selector_web_rate_limited
 import com.wynime.app.ui.lang.media_selector_web_waiting_captcha
+import com.wynime.app.ui.lang.playability_checking
+import com.wynime.app.ui.lang.playability_failed
+import com.wynime.app.ui.lang.playability_unverified
 import com.wynime.app.ui.lang.media_source_results_challenge
 import com.wynime.app.ui.lang.media_source_results_episode_no_match
 import com.wynime.app.ui.lang.media_source_results_failed
@@ -75,6 +79,7 @@ import org.jetbrains.compose.resources.stringResource
 data class WebSourceChannel(
     val name: String,
     val original: Media,
+    val playability: PlayabilityState? = null,
 )
 
 data class WebSource(
@@ -236,11 +241,23 @@ private fun WebSourceCard(
         ) {
             for (channel in source.channels) {
                 key(channel.name) {
+                    val statusText = when (channel.playability) {
+                        PlayabilityState.Checking -> stringResource(Lang.playability_checking)
+                        is PlayabilityState.Unknown -> stringResource(Lang.playability_unverified)
+                        is PlayabilityState.Failed -> stringResource(Lang.playability_failed)
+                        else -> null
+                    }
+                    val dimmed = channel.playability is PlayabilityState.Unknown ||
+                        channel.playability is PlayabilityState.Failed
                     InputChip(
-                        modifier = Modifier.testTag("line-${source.instanceId}-${channel.name}"),
+                        modifier = Modifier
+                            .testTag("line-${source.instanceId}-${channel.name}")
+                            .ifThen(dimmed) { alpha(0.55f) },
                         selected = channel == selectedChannel(),
                         onClick = { onSelect(channel) },
-                        label = { Text(channel.name) },
+                        label = {
+                            Text(if (statusText == null) channel.name else "${channel.name} · $statusText")
+                        },
                     )
                 }
             }

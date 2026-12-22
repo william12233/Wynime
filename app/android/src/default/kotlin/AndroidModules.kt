@@ -16,6 +16,7 @@ import com.wynime.app.domain.media.resolver.AndroidWebMediaResolver
 import com.wynime.app.domain.media.resolver.HttpStreamingMediaResolver
 import com.wynime.app.domain.media.resolver.LocalFileMediaResolver
 import com.wynime.app.domain.media.resolver.MediaResolver
+import com.wynime.app.domain.media.playability.KtorStreamProber
 import com.wynime.app.domain.sourceplugin.SourcePluginMediaResolver
 import com.wynime.app.domain.mediasource.web.AndroidOnnxImageCaptchaRecognizer
 import com.wynime.app.domain.mediasource.web.captcha.AndroidCaptchaBrowserFactory
@@ -87,7 +88,7 @@ fun getAndroidModules() = module {
         )
         MediaResolver.from(
             listOf<MediaResolver>(LocalFileMediaResolver())
-                .plus(SourcePluginMediaResolver(get(), webResolver))
+                .plus(SourcePluginMediaResolver(get(), webResolver, KtorStreamProber(get())))
                 .plus(HttpStreamingMediaResolver())
                 .plus(webResolver),
         )

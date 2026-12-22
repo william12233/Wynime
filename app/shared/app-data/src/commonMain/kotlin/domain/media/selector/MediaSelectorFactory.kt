@@ -1,6 +1,9 @@
 package com.wynime.app.domain.media.selector
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -9,7 +12,14 @@ import com.wynime.app.data.repository.media.EpisodePreferencesRepository
 import com.wynime.app.data.repository.subject.SubjectCollectionRepository
 import com.wynime.app.data.repository.subject.SubjectRelationsRepository
 import com.wynime.app.data.repository.user.SettingsRepository
+import com.wynime.app.domain.foundation.HttpClientProvider
 import com.wynime.app.domain.media.fetch.MediaSourceManager
+import com.wynime.app.domain.media.playability.KtorStreamProber
+import com.wynime.app.domain.media.playability.MediaResolverPlayabilityResolver
+import com.wynime.app.domain.media.playability.PlayabilityVerifier
+import com.wynime.app.domain.media.resolver.EpisodeMetadata
+import com.wynime.app.domain.media.resolver.MediaResolver
+import com.wynime.app.domain.media.resolver.toEpisodeMetadata
 import com.wynime.app.domain.media.selector.MediaSelectorFactory.Companion.withRepositories
 import com.wynime.datasources.api.Media
 import org.koin.core.Koin
@@ -38,6 +48,8 @@ interface MediaSelectorFactory {
             mediaSourceManager = koin.get(),
             subjectRelationsRepository = koin.get(),
             subjectCollectionRepository = koin.get(),
+            mediaResolver = runCatching { koin.get<MediaResolver>() }.getOrNull(),
+            httpClientProvider = runCatching { koin.get<HttpClientProvider>() }.getOrNull(),
         )
 
         fun withRepositories(
@@ -48,6 +60,8 @@ interface MediaSelectorFactory {
             subjectRelationsRepository: SubjectRelationsRepository,
             subtitlePreferences: MediaSelectorSubtitlePreferences = MediaSelectorSubtitlePreferences.CurrentPlatform,
             subjectCollectionRepository: SubjectCollectionRepository,
+            mediaResolver: MediaResolver? = null,
+            httpClientProvider: HttpClientProvider? = null,
         ): MediaSelectorFactory = object : MediaSelectorFactory {
             override fun create(
                 subjectId: Int,
@@ -64,6 +78,27 @@ interface MediaSelectorFactory {
                         subjectInfo.withFetchRequestSubjectNames(request)
                     }
                 } ?: subjectInfoFlow
+                val episodeInfoFlow = episodeCollectionRepository
+                    .episodeCollectionInfoFlow(subjectId, episodeId).map { it.episodeInfo }
+                var latestEpisodeMetadata: EpisodeMetadata? = null
+                val verifierScope = CoroutineScope(flowCoroutineContext + SupervisorJob())
+                val playabilityVerifier = if (mediaResolver != null && httpClientProvider != null) {
+                    verifierScope.launch {
+                        episodeInfoFlow.collect { latestEpisodeMetadata = it.toEpisodeMetadata() }
+                    }
+                    val resolver = MediaResolverPlayabilityResolver(
+                        mediaResolver = mediaResolver,
+                        cleanupScope = verifierScope,
+                        episodeMetadata = { latestEpisodeMetadata },
+                    )
+                    PlayabilityVerifier(
+                        scope = verifierScope,
+                        resolveStream = resolver::resolve,
+                        prober = KtorStreamProber(httpClientProvider),
+                    )
+                } else {
+                    null
+                }
                 return DefaultMediaSelector(
                     MediaSelectorContextFlowProducer(
                         episodeCollectionRepository.subjectCompletedFlow(subjectId),
@@ -72,7 +107,7 @@ interface MediaSelectorFactory {
                         },
                         subjectRelationsRepository.subjectSeriesInfoFlow(subjectId),
                         subjectInfoWithRequestFlow,
-                        episodeCollectionRepository.episodeCollectionInfoFlow(subjectId, episodeId).map { it.episodeInfo }.let { episodeInfo ->
+                        episodeInfoFlow.let { episodeInfo ->
                             if (fetchRequest == null) episodeInfo else combine(episodeInfo, fetchRequest) { info, request -> info.withRequestedNumbers(request) }
                         },
                         mediaSourceManager.mediaSourceTiersFlow(),
@@ -83,6 +118,8 @@ interface MediaSelectorFactory {
                     savedDefaultPreference = settingsRepository.defaultMediaPreference.flow,
                     mediaSelectorSettings = settingsRepository.mediaSelectorSettings.flow,
                     flowCoroutineContext = flowCoroutineContext,
+                    cachingScope = verifierScope,
+                    playabilityVerifier = playabilityVerifier,
                 )
             }
         }

@@ -31,6 +31,7 @@ import com.wynime.app.domain.media.selector.MaybeExcludedMedia
 import com.wynime.app.domain.media.selector.MediaExclusionReason
 import com.wynime.app.domain.media.selector.MediaPreferenceItem
 import com.wynime.app.domain.media.selector.MediaSelector
+import com.wynime.app.domain.media.playability.PlayabilityState
 import com.wynime.app.domain.media.selector.MediaSelectorContext
 import com.wynime.app.domain.media.selector.isPerfectMatch
 import com.wynime.app.domain.mediasource.web.captcha.SolveOutcome
@@ -134,6 +135,7 @@ class MediaSelectorState(
         val mediaSource: MediaPreferenceItemState.Presentation<String>,
 
         val webSources: List<WebSource>,
+        val playability: Map<String, PlayabilityState> = emptyMap(),
         val isPlaceholder: Boolean = false,
     )
 
@@ -167,7 +169,24 @@ class MediaSelectorState(
     val mediaSource: MediaPreferenceItemState<String> =
         MediaPreferenceItemState(mediaSelector.mediaSourceId, backgroundScope)
 
-    val presentationFlow = com.wynime.utils.coroutines.flows.combine(
+    val presentationFlow = combine(
+        presentationFlowWithoutPlayability(),
+        mediaSelector.playability,
+    ) { presentation, playability -> presentation.copy(playability = playability) }.stateIn(
+        backgroundScope,
+        started = SharingStarted.WhileSubscribed(),
+        Presentation(
+            emptyList(), emptyList(), emptyList(), emptyList(), null,
+            alliance = MediaPreferenceItemState.Presentation.placeholder(),
+            resolution = MediaPreferenceItemState.Presentation.placeholder(),
+            subtitleLanguageId = MediaPreferenceItemState.Presentation.placeholder(),
+            mediaSource = MediaPreferenceItemState.Presentation.placeholder(),
+            webSources = emptyList(),
+            isPlaceholder = true,
+        ),
+    )
+
+    private fun presentationFlowWithoutPlayability() = com.wynime.utils.coroutines.flows.combine(
         mediaSelector.filteredCandidates,
         mediaSelector.preferredCandidates,
         mediaSelector.selected,
@@ -211,13 +230,29 @@ class MediaSelectorState(
             if (webSources.isEmpty()) flowOfEmptyList()
             else combine(webSources.map { source -> source.state.map { source to it } }) { it.toList() }
         }
-        return combine(sourceStates, mediaSelector.filteredCandidates, preferredWebMediaSource, resolvingCaptchaInstanceIds) {
-                sources, candidates, preferred, resolving ->
+        return combine(
+            sourceStates, mediaSelector.filteredCandidates, preferredWebMediaSource,
+            resolvingCaptchaInstanceIds, mediaSelector.playability,
+        ) { sources, candidates, preferred, resolving, playability ->
             sources
                 .mapNotNull { (source, state) ->
                     val channels = visibleSourceMedia(candidates, source.mediaSourceId)
-                        .distinctBy { it.properties.alliance }
-                        .map { WebSourceChannel(it.properties.alliance, original = it) }
+                        .groupBy { it.properties.alliance }
+                        .map { (alliance, group) ->
+                            val representative = group.minByOrNull {
+                                when (playability[it.mediaId]) {
+                                    is PlayabilityState.Verified -> 0
+                                    PlayabilityState.Checking, null -> 1
+                                    is PlayabilityState.Unknown -> 2
+                                    is PlayabilityState.Failed -> 3
+                                }
+                            } ?: group.first()
+                            WebSourceChannel(
+                                alliance,
+                                original = representative,
+                                playability = playability[representative.mediaId],
+                            )
+                        }
                     if (shouldShowSimpleWebSource(state, channels)) {
                         createWebSource(source, state, channels, preferred, source.instanceId in resolving)
                     } else null

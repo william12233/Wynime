@@ -9,9 +9,13 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.TimeSource
 import com.wynime.app.domain.media.hls.HlsPlaybackOptions
+import com.wynime.app.domain.media.hls.HlsProbeOutcome
 import com.wynime.app.domain.media.hls.HlsPlaybackPreparer
 import com.wynime.app.domain.media.hls.HlsPlaybackProxySession
 import com.wynime.app.domain.media.hls.isCandidateHlsUri
@@ -19,7 +23,14 @@ import com.wynime.app.domain.media.player.prefetch.MediaPrefetchController
 import com.wynime.app.domain.media.fetch.MediaFetchSession
 import com.wynime.app.domain.media.resolver.EpisodeMetadata
 import com.wynime.app.domain.media.resolver.MediaResolutionException
+import com.wynime.app.domain.media.playability.PlayabilityCache
+import com.wynime.app.domain.media.playability.PlayabilityFailureReason
+import com.wynime.app.domain.media.playability.PlayabilityState
+import com.wynime.app.domain.media.playability.StreamFormat
+import com.wynime.app.domain.media.resolver.HttpStreamingMediaDataProvider
+import com.wynime.app.domain.media.player.data.MediaDataProvider
 import com.wynime.app.domain.media.resolver.MediaResolver
+import com.wynime.app.domain.media.resolver.toMediampMediaExtraFiles
 import com.wynime.app.domain.media.resolver.MediaSourceOpenException
 import com.wynime.app.domain.media.resolver.OpenFailures
 import com.wynime.app.domain.media.resolver.ResolutionFailures
@@ -39,6 +50,7 @@ import com.wynime.utils.logging.info
 import com.wynime.utils.logging.logger
 import com.wynime.utils.logging.warn
 import org.koin.core.Koin
+import org.openani.mediamp.MediaStatus
 import org.openani.mediamp.MediampPlayer
 import org.openani.mediamp.PlaybackException
 import org.openani.mediamp.source.MediaData
@@ -56,6 +68,8 @@ class PlayerSession(
     backgroundScope: CoroutineScope,
     private val mainDispatcher: CoroutineContext = Dispatchers.Main.immediate,
 ) {
+    private val sessionScope = backgroundScope
+    private var readyWatcher: Job? = null
     val mediaResolver: MediaResolver by koin.inject()
     private val hlsPlaybackPreparer: HlsPlaybackPreparer by koin.inject()
     private val getVideoScaffoldConfigUseCase: GetVideoScaffoldConfigUseCase by koin.inject()
@@ -76,9 +90,13 @@ class PlayerSession(
     private val _videoLoadingStateFlow: MutableStateFlow<VideoLoadingState> =
         MutableStateFlow(VideoLoadingState.Initial)
 
+    @Volatile
+    private var loadGeneration = 0
+
     val videoLoadingState: StateFlow<VideoLoadingState> get() = _videoLoadingStateFlow.asStateFlow()
 
     suspend fun loadMedia(media: Media?, episodeInfo: EpisodeMetadata): Boolean = coroutineScope {
+        val generation = ++loadGeneration
         val backgroundScope = this
         val loadStarted = TimeSource.Monotonic.markNow()
         _videoLoadingStateFlow.value = VideoLoadingState.Initial
@@ -93,7 +111,7 @@ class PlayerSession(
             _videoLoadingStateFlow.value = VideoLoadingState.ResolvingSource
             val resolveStarted = TimeSource.Monotonic.markNow()
             val source = try {
-                mediaResolver.resolve(media, episodeInfo)
+                resolveWithPlayabilityCache(media, episodeInfo)
             } finally {
                 logger.info {
                     "playback_timing phase=media_resolve source=${media.mediaSourceId} " +
@@ -115,9 +133,21 @@ class PlayerSession(
                 }
             }
             val hlsPrepareStarted = TimeSource.Monotonic.markNow()
-            val preparedData = prepareHlsPlaybackIfEnabled(data).also {
-                preparedHlsPlaybackProxySession = it.session
-            }.data
+            val prepared = prepareHlsPlaybackIfEnabled(data, source)
+            preparedHlsPlaybackProxySession = prepared.session
+            if (prepared.probeOutcome is HlsProbeOutcome.DefinitiveFailure) {
+                // Proven dead manifest: classify, negative-cache, and let the
+                // error handler switch to the next verified line.
+                PlayabilityCache.markPlaybackFailed(
+                    media.mediaId, PlayabilityFailureReason.BadManifest,
+                )
+                _videoLoadingStateFlow.value = VideoLoadingState.PlayabilityFailed(
+                    PlayabilityFailureReason.BadManifest,
+                )
+                stopPlayback()
+                return@coroutineScope false
+            }
+            val preparedData = prepared.data
             logger.info {
                 "playback_timing phase=media_prepare source=${media.mediaSourceId} " +
                     "elapsed_ms=${hlsPrepareStarted.elapsedNow().inWholeMilliseconds}"
@@ -138,8 +168,21 @@ class PlayerSession(
             preparedHlsPlaybackProxySession = null
             traceSourcePlaybackResult(media, SourceResultStatus.SUCCESS)
 
-            _videoLoadingStateFlow.value = VideoLoadingState.Succeed
+            // Succeed means the player actually reached Ready (first frame
+            // pipeline), not merely that setMediaData accepted the data.
+            readyWatcher?.cancel()
+            readyWatcher = sessionScope.launch {
+                player.state.first { it.mediaStatus == MediaStatus.Ready }
+                if (generation == loadGeneration &&
+                    _videoLoadingStateFlow.value == VideoLoadingState.DecodingData
+                ) {
+                    _videoLoadingStateFlow.value = VideoLoadingState.Succeed
+                }
+            }
             loaded = true
+        } catch (e: PlayabilityFailedException) {
+            // State already set to the classified failure; error handler switches lines.
+            stopPlayback()
         } catch (e: UnsupportedMediaException) {
             logger.warn { IllegalStateException("Failed to resolve video source, unsupported media", e) }
             _videoLoadingStateFlow.value = VideoLoadingState.UnsupportedMedia
@@ -179,6 +222,7 @@ class PlayerSession(
                 requiresVerification = e.requiresVerification,
                 retryable = e.retryable,
             )
+            PlayabilityCache.markPlaybackFailed(media.mediaId)
             stopPlayback()
         } catch (e: MediaResolutionException) {
             logger.warn {
@@ -279,8 +323,16 @@ class PlayerSession(
         }
     }
 
-    private suspend fun prepareHlsPlaybackIfEnabled(data: MediaData): PreparedMediaData {
-        if (data !is UriMediaData || !data.uri.isCandidateHlsUri()) {
+    private suspend fun prepareHlsPlaybackIfEnabled(
+        data: MediaData,
+        source: MediaDataProvider<*>,
+    ): PreparedMediaData {
+        if (data !is UriMediaData) {
+            return PreparedMediaData(data)
+        }
+        val declaredFormat = (source as? HttpStreamingMediaDataProvider)?.declaredFormat
+        val isDeclaredHls = declaredFormat == StreamFormat.HLS
+        if (!isDeclaredHls && !data.uri.isCandidateHlsUri()) {
             return PreparedMediaData(data)
         }
         val config = getVideoScaffoldConfigUseCase.invoke().first()
@@ -289,10 +341,68 @@ class PlayerSession(
 
             proxySegments = true,
             prefetchSegments = config.autoSkipOpEd,
+            isDeclaredHls = isDeclaredHls,
         )
         val result = hlsPlaybackPreparer.prepare(data, options)
-        return PreparedMediaData(result.data, result.session)
+        return PreparedMediaData(result.data, result.session, result.probeOutcome)
     }
+
+    /**
+     * Reuses a fresh verified stream, or joins in-flight verification
+     * (manual tap on a Checking line) instead of resolving a second time.
+     * A verified-dead result fails classified; unknown falls through to a
+     * normal resolve so the user can still try the line.
+     */
+    private suspend fun resolveWithPlayabilityCache(
+        media: Media,
+        episodeInfo: EpisodeMetadata,
+    ): MediaDataProvider<*> {
+        val cached = PlayabilityCache.getFresh(media.mediaId)
+        if (cached is PlayabilityState.Verified && !cached.stream.isLocal) {
+            return HttpStreamingMediaDataProvider(
+                uri = cached.stream.uri,
+                originalTitle = media.originalTitle,
+                headers = cached.stream.headers,
+                extraFiles = media.extraFiles.toMediampMediaExtraFiles(),
+                declaredFormat = cached.stream.format,
+                expiresAtMillis = cached.stream.expiresAtMillis,
+            )
+        }
+        val inFlight = PlayabilityCache.inFlight(media.mediaId)
+        if (inFlight != null) {
+            val joined = withTimeoutOrNull(PLAYABILITY_JOIN_TIMEOUT_MILLIS) {
+                try {
+                    inFlight.await()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    null
+                }
+            }
+            when (joined) {
+                is PlayabilityState.Verified -> if (!joined.stream.isLocal) {
+                    return HttpStreamingMediaDataProvider(
+                        uri = joined.stream.uri,
+                        originalTitle = media.originalTitle,
+                        headers = joined.stream.headers,
+                        extraFiles = media.extraFiles.toMediampMediaExtraFiles(),
+                        declaredFormat = joined.stream.format,
+                        expiresAtMillis = joined.stream.expiresAtMillis,
+                    )
+                }
+                is PlayabilityState.Failed -> {
+                    _videoLoadingStateFlow.value = VideoLoadingState.PlayabilityFailed(joined.reason)
+                    throw PlayabilityFailedException(joined.reason)
+                }
+                else -> Unit // Unknown/timeout: fall through to normal resolve.
+            }
+        }
+        return mediaResolver.resolve(media, episodeInfo)
+    }
+
+    private class PlayabilityFailedException(
+        val reason: PlayabilityFailureReason,
+    ) : Exception("Playability verification failed: $reason")
 
     private fun closeHlsPlaybackProxySession() {
         hlsPlaybackProxySession?.close()
@@ -334,11 +444,14 @@ class PlayerSession(
 
     companion object {
         private val logger = logger<PlayerSession>()
+        const val PLAYABILITY_JOIN_TIMEOUT_MILLIS = 12_000L
     }
 
     private data class PreparedMediaData(
         val data: MediaData,
         val session: HlsPlaybackProxySession? = null,
+        val probeOutcome: HlsProbeOutcome = HlsProbeOutcome.NotProbed,
     )
+
 }
 

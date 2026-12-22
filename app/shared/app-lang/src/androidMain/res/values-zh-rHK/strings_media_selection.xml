@@ -58,4 +58,15 @@
     <string name="settings_media_concurrent_downloads">同時下載影片上限</string>
     <string name="settings_media_concurrent_downloads_description">限制同時進行的影片快取下載數；每部影片內的分段仍會並行下載。</string>
     <string name="settings_media_concurrent_downloads_value">%d 部</string>
+    <string name="playability_checking">檢查中</string>
+    <string name="playability_unverified">未驗證</string>
+    <string name="playability_failed">已失效</string>
+    <string name="playability_no_verified_lines">沒有已驗證可播的線路，未驗證線路仍可手動嘗試</string>
+    <string name="subject_episode_video_loading_cause_playability_forbidden">來源拒絕請求（403），請換一條線路</string>
+    <string name="subject_episode_video_loading_cause_playability_not_found">這條線路已沒有這一集（404），請換一條線路</string>
+    <string name="subject_episode_video_loading_cause_playability_rate_limited">來源限流中（429），稍後再試或換線路</string>
+    <string name="subject_episode_video_loading_cause_playability_timeout">來源逾時，請換一條線路</string>
+    <string name="subject_episode_video_loading_cause_playability_challenge">來源需要網站驗證</string>
+    <string name="subject_episode_video_loading_cause_playability_unsupported">串流格式不支援</string>
+    <string name="subject_episode_video_loading_cause_playability_no_episode">來源沒有這一集</string>
 </resources>

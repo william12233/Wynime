@@ -1,6 +1,7 @@
 package com.wynime.app.domain.player
 
 import androidx.compose.runtime.Immutable
+import com.wynime.app.domain.media.playability.PlayabilityFailureReason
 import com.wynime.app.domain.media.resolver.MediaResolver
 import com.wynime.app.domain.media.selector.MediaSelector
 import com.wynime.datasources.api.Media
@@ -28,6 +29,9 @@ sealed interface VideoLoadingState {
 
     data object UnsupportedMedia : Failed()
     data object NoMatchingFile : Failed()
+
+    /** Classified playability failure (403/404/429/timeout/challenge/...). */
+    data class PlayabilityFailed(val reason: PlayabilityFailureReason) : Failed()
     data class SourceError(
         val status: SourceResultStatus,
         val diagnostics: SourceDiagnostics,

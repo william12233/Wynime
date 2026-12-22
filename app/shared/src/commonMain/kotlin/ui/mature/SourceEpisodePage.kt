@@ -52,6 +52,12 @@ import com.wynime.app.domain.media.hls.HlsPlaybackOptions
 import com.wynime.app.domain.media.hls.HlsPlaybackPreparer
 import com.wynime.app.domain.media.hls.HlsPlaybackProxySession
 import com.wynime.app.domain.player.CacheProgressProvider
+import com.wynime.app.domain.media.playability.KtorStreamProber
+import com.wynime.app.domain.media.playability.PlayabilityFailureReason
+import com.wynime.app.domain.media.playability.ProbeOutcome
+import com.wynime.app.domain.media.playability.StreamFormat
+import com.wynime.app.domain.media.playability.VerifiedStream
+import com.wynime.app.domain.foundation.HttpClientProvider
 import com.wynime.app.domain.player.VideoLoadingState
 import com.wynime.app.domain.settings.GetVideoScaffoldConfigUseCase
 import com.wynime.app.navigation.NavRoutes
@@ -144,6 +150,8 @@ class MaturePlayerViewModel(
 ) : AbstractViewModel(Dispatchers.Main.immediate), KoinComponent {
     private val playerFactory: MediampPlayerFactory<*> by inject()
     private val hlsPreparer: HlsPlaybackPreparer by inject()
+    private val httpClientProvider: HttpClientProvider by inject()
+    private var failureReason: PlayabilityFailureReason? = null
 
     val player: MediampPlayer = playerFactory.create(context, backgroundScope.coroutineContext)
     val cacheProgressInfoFlow = CacheProgressProvider(player, backgroundScope).cacheProgressInfoFlow
@@ -183,8 +191,11 @@ class MaturePlayerViewModel(
     val videoLoadingState = combine(loadState, player.state) { load, state ->
         when (load) {
             MaturePlayerLoadState.Resolving -> VideoLoadingState.ResolvingSource
-            MaturePlayerLoadState.Failed ->
-                if (downloadOnly) VideoLoadingState.NoMatchingFile else VideoLoadingState.NetworkError
+            MaturePlayerLoadState.Failed -> when {
+                downloadOnly -> VideoLoadingState.NoMatchingFile
+                failureReason != null -> VideoLoadingState.PlayabilityFailed(failureReason!!)
+                else -> VideoLoadingState.NetworkError
+            }
             MaturePlayerLoadState.Playing -> when (state.mediaStatus) {
                 is MediaStatus.Error -> if (downloadOnly) VideoLoadingState.UnsupportedMedia else VideoLoadingState.NetworkError
                 MediaStatus.Ready, MediaStatus.Ended -> VideoLoadingState.Succeed
@@ -244,6 +255,7 @@ class MaturePlayerViewModel(
         val previous = loading
         previous?.cancel()
         current = episode
+        failureReason = null
         _loadState.value = MaturePlayerLoadState.Resolving
         val request = item
         loading = launchInBackground {
@@ -256,6 +268,24 @@ class MaturePlayerViewModel(
                 val media: MediaData = local ?: run {
                     check(!downloadOnly)
                     val resolved = checkNotNull(browseProvider.resolve(ref, channel, episode.id))
+                    // Same L3 verification layer as general mode: a definitive
+                    // failure is classified instead of a generic playback error;
+                    // an inconclusive probe still attempts playback.
+                    val probe = KtorStreamProber(httpClientProvider).probe(
+                        VerifiedStream(
+                            uri = resolved.url,
+                            headers = resolved.headers,
+                            format = when (resolved.format) {
+                                MatureMediaFormat.HLS -> StreamFormat.HLS
+                                MatureMediaFormat.MP4 -> StreamFormat.MP4
+                                else -> StreamFormat.UNKNOWN
+                            },
+                        ),
+                    )
+                    if (probe is ProbeOutcome.Failed) {
+                        failureReason = probe.reason
+                        throw IllegalStateException("stream verification failed: ${probe.reason}")
+                    }
                     val data = UriMediaData(resolved.url, resolved.headers, MediaExtraFiles.EMPTY)
                     if (resolved.format == MatureMediaFormat.MP4) data
                     else hlsPreparer.prepare(

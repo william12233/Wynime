@@ -58,4 +58,15 @@
     <string name="settings_media_concurrent_downloads">同时下载视频上限</string>
     <string name="settings_media_concurrent_downloads_description">限制同时进行的视频缓存下载数；每个视频内的分段仍会并行下载。</string>
     <string name="settings_media_concurrent_downloads_value">%d 个</string>
+    <string name="playability_checking">检查中</string>
+    <string name="playability_unverified">未验证</string>
+    <string name="playability_failed">已失效</string>
+    <string name="playability_no_verified_lines">没有已验证可播的线路，未验证线路仍可手动尝试</string>
+    <string name="subject_episode_video_loading_cause_playability_forbidden">来源拒绝请求（403），请换一条线路</string>
+    <string name="subject_episode_video_loading_cause_playability_not_found">这条线路已没有这一集（404），请换一条线路</string>
+    <string name="subject_episode_video_loading_cause_playability_rate_limited">来源限流中（429），稍后再试或换线路</string>
+    <string name="subject_episode_video_loading_cause_playability_timeout">来源超时，请换一条线路</string>
+    <string name="subject_episode_video_loading_cause_playability_challenge">来源需要网站验证</string>
+    <string name="subject_episode_video_loading_cause_playability_unsupported">串流格式不支持</string>
+    <string name="subject_episode_video_loading_cause_playability_no_episode">来源没有这一集</string>
 </resources>

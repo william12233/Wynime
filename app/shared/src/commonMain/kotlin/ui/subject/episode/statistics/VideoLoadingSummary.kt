@@ -151,6 +151,7 @@ fun VideoLoadingSummary(
                     is VideoLoadingState.SourceError -> Text(
                         if (state.requiresVerification) sourceVerificationText else sourceErrorText,
                     )
+                    is VideoLoadingState.PlayabilityFailed -> Text(sourceErrorText)
                 }
             }
         }

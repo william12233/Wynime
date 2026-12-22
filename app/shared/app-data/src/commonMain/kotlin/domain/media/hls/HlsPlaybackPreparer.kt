@@ -34,7 +34,20 @@ interface HlsPlaybackPreparer {
 data class HlsPlaybackPreparerResult(
     val data: UriMediaData,
     val session: HlsPlaybackProxySession? = null,
+    val probeOutcome: HlsProbeOutcome = HlsProbeOutcome.NotProbed,
 )
+
+/**
+ * Manifest probe evidence. Only [DefinitiveFailure] (404/410, non-playlist
+ * body) proves the stream dead; timeouts and 5xx/403 stay [UnknownFailure]
+ * so playback can still try the original URL instead of being mis-killed.
+ */
+sealed interface HlsProbeOutcome {
+    data object NotProbed : HlsProbeOutcome
+    data object Ok : HlsProbeOutcome
+    data class DefinitiveFailure(val reason: String, val httpStatus: Int? = null) : HlsProbeOutcome
+    data class UnknownFailure(val reason: String, val httpStatus: Int? = null) : HlsProbeOutcome
+}
 
 interface HlsPlaybackProxySession : AutoCloseable {
 

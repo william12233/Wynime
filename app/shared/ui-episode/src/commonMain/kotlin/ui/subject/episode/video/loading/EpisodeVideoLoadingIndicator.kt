@@ -15,6 +15,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
+import com.wynime.app.domain.media.playability.PlayabilityFailureReason
 import com.wynime.app.domain.player.VideoLoadingState
 import com.wynime.app.domain.player.downloadSpeedFlow
 import com.wynime.app.ui.foundation.ProvideCompositionLocalsForPreview
@@ -26,6 +27,13 @@ import com.wynime.app.ui.lang.subject_episode_video_loading_buffering_too_long
 import com.wynime.app.ui.lang.subject_episode_video_loading_cause_cancelled
 import com.wynime.app.ui.lang.subject_episode_video_loading_cause_network_error
 import com.wynime.app.ui.lang.subject_episode_video_loading_cause_no_matching_file
+import com.wynime.app.ui.lang.subject_episode_video_loading_cause_playability_challenge
+import com.wynime.app.ui.lang.subject_episode_video_loading_cause_playability_forbidden
+import com.wynime.app.ui.lang.subject_episode_video_loading_cause_playability_no_episode
+import com.wynime.app.ui.lang.subject_episode_video_loading_cause_playability_not_found
+import com.wynime.app.ui.lang.subject_episode_video_loading_cause_playability_rate_limited
+import com.wynime.app.ui.lang.subject_episode_video_loading_cause_playability_timeout
+import com.wynime.app.ui.lang.subject_episode_video_loading_cause_playability_unsupported
 import com.wynime.app.ui.lang.subject_episode_video_loading_cause_resolution_timed_out
 import com.wynime.app.ui.lang.subject_episode_video_loading_cause_source_error
 import com.wynime.app.ui.lang.subject_episode_video_loading_cause_source_verification
@@ -98,6 +106,13 @@ fun EpisodeVideoLoadingIndicator(
         networkError = stringResource(Lang.subject_episode_video_loading_cause_network_error),
         sourceError = stringResource(Lang.subject_episode_video_loading_cause_source_error),
         sourceVerification = stringResource(Lang.subject_episode_video_loading_cause_source_verification),
+        playabilityForbidden = stringResource(Lang.subject_episode_video_loading_cause_playability_forbidden),
+        playabilityNotFound = stringResource(Lang.subject_episode_video_loading_cause_playability_not_found),
+        playabilityRateLimited = stringResource(Lang.subject_episode_video_loading_cause_playability_rate_limited),
+        playabilityTimeout = stringResource(Lang.subject_episode_video_loading_cause_playability_timeout),
+        playabilityChallenge = stringResource(Lang.subject_episode_video_loading_cause_playability_challenge),
+        playabilityUnsupported = stringResource(Lang.subject_episode_video_loading_cause_playability_unsupported),
+        playabilityNoEpisode = stringResource(Lang.subject_episode_video_loading_cause_playability_no_episode),
     )
     VideoLoadingIndicator(
         showProgress = state is VideoLoadingState.Progressing,
@@ -184,6 +199,13 @@ private data class VideoLoadingCauseLabels(
     val networkError: String,
     val sourceError: String,
     val sourceVerification: String,
+    val playabilityForbidden: String,
+    val playabilityNotFound: String,
+    val playabilityRateLimited: String,
+    val playabilityTimeout: String,
+    val playabilityChallenge: String,
+    val playabilityUnsupported: String,
+    val playabilityNoEpisode: String,
 )
 
 private fun renderCause(cause: VideoLoadingState.Failed, labels: VideoLoadingCauseLabels): String = when (cause) {
@@ -197,6 +219,22 @@ private fun renderCause(cause: VideoLoadingState.Failed, labels: VideoLoadingCau
         labels.sourceVerification
     } else {
         labels.sourceError
+    }
+    is VideoLoadingState.PlayabilityFailed -> when (cause.reason) {
+        PlayabilityFailureReason.HttpForbidden -> labels.playabilityForbidden
+        PlayabilityFailureReason.HttpNotFound,
+        PlayabilityFailureReason.BadManifest,
+        PlayabilityFailureReason.SegmentDead,
+        -> labels.playabilityNotFound
+        PlayabilityFailureReason.RateLimited -> labels.playabilityRateLimited
+        PlayabilityFailureReason.Timeout -> labels.playabilityTimeout
+        PlayabilityFailureReason.Challenge -> labels.playabilityChallenge
+        PlayabilityFailureReason.UnsupportedFormat -> labels.playabilityUnsupported
+        PlayabilityFailureReason.NoEpisode -> labels.playabilityNoEpisode
+        PlayabilityFailureReason.ServerError -> labels.networkError
+        PlayabilityFailureReason.ResolveFailed,
+        PlayabilityFailureReason.Unknown,
+        -> labels.unknownError
     }
 }
 

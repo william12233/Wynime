@@ -18,11 +18,15 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.wynime.app.data.models.preference.MediaPreference
 import com.wynime.app.data.models.preference.MediaPreference.Companion.ANY_FILTER
 import com.wynime.app.data.models.preference.MediaSelectorSettings
 import com.wynime.app.domain.media.DroppedFileMedia
+import com.wynime.app.domain.media.playability.PlayabilityState
+import com.wynime.app.domain.media.playability.PlayabilityVerifier
 import com.wynime.app.domain.media.selector.filter.MediaSelectorFilterSortAlgorithm
 import com.wynime.datasources.api.Media
 import com.wynime.datasources.api.isLocalCache
@@ -50,6 +54,15 @@ interface MediaSelector {
     val preferredCandidatesMedia: Flow<List<Media>>
 
     val selected: StateFlow<Media?>
+
+    /** Per-mediaId playability states; empty when verification is not wired. */
+    val playability: StateFlow<Map<String, PlayabilityState>>
+        get() = MutableStateFlow(emptyMap())
+
+    val playabilityEnabled: Boolean get() = false
+
+    /** Raises verification priority for a manually tapped candidate. */
+    fun prioritizePlayability(candidate: Media) {}
 
     val events: MediaSelectorEvents
 
@@ -119,6 +132,7 @@ class DefaultMediaSelector(
 
     private val cachingScope: CoroutineScope? = null,
     private val playback: EpisodeMediaSelectionSession? = null,
+    private val playabilityVerifier: PlayabilityVerifier? = null,
 ) : MediaSelector {
     private fun <T> Flow<T>.cached(): Flow<T> {
         if (!enableCaching) return this
@@ -248,6 +262,37 @@ class DefaultMediaSelector(
     } ?: independentSelection
     override val events = MutableMediaSelectorEvents()
 
+    override val playability: StateFlow<Map<String, PlayabilityState>>
+        get() = playabilityVerifier?.states ?: MutableStateFlow(emptyMap())
+
+    override val playabilityEnabled: Boolean get() = playabilityVerifier != null
+
+    override fun prioritizePlayability(candidate: Media) {
+        playabilityVerifier?.prioritize(candidate)
+    }
+
+    init {
+        val verifier = playabilityVerifier
+        if (verifier != null) {
+            val scope = cachingScope ?: playback?.scope
+                ?: CoroutineScope(flowCoroutineContext + SupervisorJob())
+            var lastEpisodeId: Int? = null
+            scope.launch {
+                combine(filteredCandidates, mediaSelectorContext) { candidates, context ->
+                    candidates to context
+                }.collect { (candidates, context) ->
+                    val episodeId = context.episodeInfo?.episodeId
+                    if (episodeId != null && lastEpisodeId != null && episodeId != lastEpisodeId) {
+                        verifier.newGeneration()
+                    }
+                    if (episodeId != null) lastEpisodeId = episodeId
+                    // Filtered order already reflects preference/tier/match quality.
+                    verifier.submit(candidates.mapNotNull { it.result })
+                }
+            }
+        }
+    }
+
     override fun autoSelectSnapshots(sources: Flow<List<MediaSourceSelectionSnapshot>>): Flow<MediaAutoSelectSnapshot> =
         combine(sources, savedDefaultPreference, newPreferences, mediaSelectorSettings, mediaSelectorContext) {
                 sourceSnapshots, default, preference, settings, context ->
@@ -273,12 +318,16 @@ class DefaultMediaSelector(
         return candidate
     }
 
-    override fun play(candidate: Media): ManualSelectionResult =
-        requireNotNull(playback).choose(candidate) { previous ->
+    override fun play(candidate: Media): ManualSelectionResult {
+        // Manual intent is committed synchronously; verification joins in
+        // the playback path and never blocks or overrides the tap.
+        prioritizePlayability(candidate)
+        return requireNotNull(playback).choose(candidate) { previous ->
             val event = SelectEvent(candidate, null, previous)
             events.onSelect.emit(event)
             if (!DroppedFileMedia.isDroppedFile(candidate)) rememberSelection(candidate)
         }
+    }
 
     override suspend fun selectForDownload(candidate: Media): Boolean {
         check(playback == null) { "Download requires an independent selector" }

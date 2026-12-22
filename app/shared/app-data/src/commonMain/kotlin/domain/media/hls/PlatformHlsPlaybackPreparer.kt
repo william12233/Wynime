@@ -75,14 +75,23 @@ class PlatformHlsPlaybackPreparer internal constructor(
             return HlsPlaybackPreparerResult(data)
         }
         val manifestProbeStarted = TimeSource.Monotonic.markNow()
+        // Probe outcome is reported to the caller instead of silently falling
+        // back: definitive failures (404/410, non-playlist body) let playback
+        // switch source, unknown failures (timeout, 403, 5xx) still try the URL.
         val manifestResult = try {
             withContext(Dispatchers.IO_) {
                 withTimeoutOrNull(manifestProbeTimeoutMillis) {
                     httpClientProvider.get(ScopedHttpClientUserAgent.BROWSER).use {
                         val response = get(data.uri) {
+                            expectSuccess = false
+                            retry { noRetry() }
                             data.headers.forEach { (name, value) -> header(name, value) }
                         }
-                        response.call.request.url.toString() to response.bodyAsText()
+                        Triple(
+                            response.call.request.url.toString(),
+                            response.bodyAsText(),
+                            response.status.value,
+                        )
                     }
                 }
             }
@@ -93,7 +102,10 @@ class PlatformHlsPlaybackPreparer internal constructor(
                 "HLS manifest probe failed after ${manifestProbeStarted.elapsedNow().inWholeMilliseconds}ms; " +
                     "using the original stream URL"
             }
-            return HlsPlaybackPreparerResult(data)
+            return HlsPlaybackPreparerResult(
+                data,
+                probeOutcome = HlsProbeOutcome.UnknownFailure(error::class.simpleName ?: "probe error"),
+            )
         }
         if (manifestResult == null) {
             logger.warn {
@@ -101,12 +113,29 @@ class PlatformHlsPlaybackPreparer internal constructor(
                     "elapsed_ms=${manifestProbeStarted.elapsedNow().inWholeMilliseconds}; " +
                     "using the original stream URL"
             }
-            return HlsPlaybackPreparerResult(data)
+            return HlsPlaybackPreparerResult(
+                data,
+                probeOutcome = HlsProbeOutcome.UnknownFailure("timeout"),
+            )
         }
-        val (baseUri, manifest) = manifestResult
+        val (baseUri, manifest, httpStatus) = manifestResult
         logger.info {
             "playback_timing phase=hls_manifest_probe elapsed_ms=" +
                 manifestProbeStarted.elapsedNow().inWholeMilliseconds
+        }
+        if (httpStatus !in 200..299) {
+            val outcome = if (httpStatus == 404 || httpStatus == 410) {
+                HlsProbeOutcome.DefinitiveFailure("manifest http $httpStatus", httpStatus)
+            } else {
+                HlsProbeOutcome.UnknownFailure("manifest http $httpStatus", httpStatus)
+            }
+            return HlsPlaybackPreparerResult(data, probeOutcome = outcome)
+        }
+        if (!manifest.trimStart().startsWith("#EXTM3U")) {
+            return HlsPlaybackPreparerResult(
+                data,
+                probeOutcome = HlsProbeOutcome.DefinitiveFailure("manifest is not a playlist", httpStatus),
+            )
         }
 
         val session = try {
@@ -124,11 +153,12 @@ class PlatformHlsPlaybackPreparer internal constructor(
         } catch (e: Throwable) {
             logger.warn(e) { "Failed to prepare HLS playback proxy; falling back to original media data" }
             null
-        } ?: return HlsPlaybackPreparerResult(data)
+        } ?: return HlsPlaybackPreparerResult(data, probeOutcome = HlsProbeOutcome.Ok)
 
         return HlsPlaybackPreparerResult(
             data = UriMediaData(session.playlistUri, data.headers, data.extraFiles),
             session = session,
+            probeOutcome = HlsProbeOutcome.Ok,
         )
     }
 

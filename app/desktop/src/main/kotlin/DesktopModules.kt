@@ -19,6 +19,7 @@ import com.wynime.app.domain.media.resolver.DesktopWebMediaResolver
 import com.wynime.app.domain.media.resolver.HttpStreamingMediaResolver
 import com.wynime.app.domain.media.resolver.LocalFileMediaResolver
 import com.wynime.app.domain.media.resolver.MediaResolver
+import com.wynime.app.domain.media.playability.KtorStreamProber
 import com.wynime.app.domain.sourceplugin.SourcePluginMediaResolver
 import com.wynime.app.domain.mediasource.web.DesktopOnnxImageCaptchaRecognizer
 import com.wynime.app.domain.mediasource.web.captcha.CaptchaBrowserFactory
@@ -111,7 +112,7 @@ fun getDesktopModules(getContext: () -> DesktopContext, scope: CoroutineScope) =
         )
         MediaResolver.from(
             listOf<MediaResolver>(LocalFileMediaResolver())
-                .plus(SourcePluginMediaResolver(get(), webResolver))
+                .plus(SourcePluginMediaResolver(get(), webResolver, KtorStreamProber(get())))
                 .plus(HttpStreamingMediaResolver())
                 .plus(webResolver),
         )

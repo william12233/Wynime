@@ -57,6 +57,7 @@ import com.wynime.app.data.models.preference.MediaPreference
 import com.wynime.app.data.models.preference.MediaSelectorSettings
 import com.wynime.app.domain.media.TestMediaList
 import com.wynime.app.domain.media.download.MediaDownloadManager
+import com.wynime.app.domain.media.playability.PlayabilityState
 import com.wynime.app.domain.media.selector.DefaultMediaSelector
 import com.wynime.app.domain.media.selector.MaybeExcludedMedia
 import com.wynime.app.domain.media.selector.MediaExclusionReason
@@ -76,6 +77,7 @@ import com.wynime.app.ui.lang.media_selector_view_filtered_count
 import com.wynime.app.ui.lang.media_selector_view_show_excluded
 import com.wynime.app.ui.lang.media_selector_view_simple_mode
 import com.wynime.app.ui.lang.media_selector_query_online
+import com.wynime.app.ui.lang.playability_no_verified_lines
 import com.wynime.app.ui.lang.settings_media_source_more
 import com.wynime.app.ui.mediafetch.request.MediaFetchRequestEditorDialog
 import com.wynime.app.ui.mediafetch.request.TestMediaFetchRequest
@@ -97,6 +99,9 @@ internal class PanelSources {
     private val sources = linkedMapOf<String, WebSource>()
     private val details = linkedMapOf<String, MediaSourceResultPresentation>()
     private val groupOrder = mutableMapOf<String, Int>()
+    // Channels already Failed when this panel first renders stay hidden;
+    // channels that fail while the panel is open remain visible, dimmed.
+    private var initiallyFailed: Set<String>? = null
 
     fun groups(incoming: List<MediaGroup>): List<MediaGroup> {
         incoming.forEach { groupOrder.getOrPut(it.groupId) { groupOrder.size } }
@@ -104,9 +109,18 @@ internal class PanelSources {
     }
 
     fun update(incoming: List<WebSource>): List<WebSource> {
+        if (initiallyFailed == null && incoming.any { it.channels.isNotEmpty() }) {
+            initiallyFailed = incoming.flatMap { source ->
+                source.channels
+                    .filter { it.playability is PlayabilityState.Failed }
+                    .map { "${source.instanceId}/${it.name}" }
+            }.toSet()
+        }
         for (source in incoming) {
             val channels = sources[source.instanceId]?.channels.orEmpty().associateByTo(linkedMapOf()) { it.name }
-            source.channels.associateByTo(channels) { it.name }
+            source.channels
+                .filterNot { "${source.instanceId}/${it.name}" in initiallyFailed.orEmpty() }
+                .associateByTo(channels) { it.name }
             sources[source.instanceId] = source.copy(channels = channels.values.toList())
         }
         return sources.values.toList()
@@ -271,6 +285,17 @@ fun MediaSelectorView(
         } else {
             if (presentationState.webSources.isEmpty() && sourceResultsState != null) {
                 Text(stringResource(Lang.media_selector_no_resources), style = MaterialTheme.typography.bodyMedium)
+            }
+            val allChannels = presentationState.webSources.flatMap { it.channels }
+            if (allChannels.isNotEmpty() &&
+                allChannels.none { it.playability is PlayabilityState.Verified } &&
+                allChannels.none { it.playability == PlayabilityState.Checking || it.playability == null }
+            ) {
+                Text(
+                    stringResource(Lang.playability_no_verified_lines),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
             val selectedSource = presentationState.webSources.find { it.mediaSourceId == selected?.mediaSourceId }
             val selectedChannel = selectedSource?.channels?.find { it.original.mediaId == selected?.mediaId }
@@ -455,6 +480,7 @@ private fun MediaSelectorDetailedList(
                 groupState = state.getGroupState(group.groupId),
                 mediaSourceInfoProvider = state.mediaSourceInfoProvider,
                 selected = group.list.any { it.result?.mediaId == presentation.selected?.mediaId },
+                playability = presentation.playability[group.first.original.mediaId],
                 onSelect = onClickItem,
                 modifier = Modifier.fillMaxWidth(),
             )

@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.onEach
 import com.wynime.app.data.models.preference.MediaPreference.Companion.ANY_FILTER
 import com.wynime.app.domain.media.fetch.MediaFetchSession
+import com.wynime.app.domain.media.playability.PlayabilityState
 import com.wynime.app.domain.media.fetch.MediaSourceFetchState
 import com.wynime.app.domain.media.fetch.isFinal
 import com.wynime.app.domain.media.selector.MatchMetadata.SubjectMatchKind
@@ -42,6 +43,8 @@ internal class MediaAutoSelector(private val mediaSelector: MediaSelector) {
         val fuzzyMatchAfter: Duration = 15.seconds,
         val instantTier: MediaSourceTier = MediaSourceTier(0u),
         val waitForPendingSources: Boolean = true,
+        /** Extra wait after fuzzy before an unverified line may auto-select. */
+        val degradedAfter: Duration = 5.seconds,
     ) {
         init {
             require(exactMatchAfter >= Duration.ZERO)
@@ -60,10 +63,13 @@ internal class MediaAutoSelector(private val mediaSelector: MediaSelector) {
         var deadlines: Job? = null
         try {
             combine(
-                mediaSelector.autoSelectSnapshots(sourceSnapshots(session)), stage, mediaSelector.selected,
-            ) { snapshot, phase, currentSelection ->
+                mediaSelector.autoSelectSnapshots(sourceSnapshots(session)),
+                stage,
+                mediaSelector.selected,
+                mediaSelector.playability,
+            ) { snapshot, phase, currentSelection, playability ->
                 if (currentSelection != expectedSelection) Decision.Exhausted
-                else decide(snapshot, config, phase)
+                else decide(snapshot, config, phase, playability)
             }.onEach { decision ->
                 logger.info {
                     "Auto select decision=$decision stage=$stage selected=${mediaSelector.selected.value} " +
@@ -81,6 +87,10 @@ internal class MediaAutoSelector(private val mediaSelector: MediaSelector) {
                                 stage.value = Stage.Exact
                                 delay((web.fuzzyMatchAfter - exactAfter).coerceAtLeast(Duration.ZERO))
                                 stage.value = Stage.Fuzzy
+                                // Degraded deadline: no verified line by now, an
+                                // unverified line may be selected explicitly.
+                                delay(web.degradedAfter)
+                                stage.value = Stage.Degraded
                             }
                         }
                         false
@@ -119,7 +129,7 @@ internal class MediaAutoSelector(private val mediaSelector: MediaSelector) {
         }) { it.toList() }
     }
 
-    private enum class Stage { PreferredSource, Instant, Exact, Fuzzy }
+    private enum class Stage { PreferredSource, Instant, Exact, Fuzzy, Degraded }
 
     private sealed interface Decision {
         data object Wait : Decision
@@ -128,7 +138,12 @@ internal class MediaAutoSelector(private val mediaSelector: MediaSelector) {
         data class Select(val media: Media, val reason: String) : Decision
     }
 
-    private fun decide(snapshot: MediaAutoSelectSnapshot, config: Config, stage: Stage): Decision {
+    private fun decide(
+        snapshot: MediaAutoSelectSnapshot,
+        config: Config,
+        stage: Stage,
+        playability: Map<String, PlayabilityState>,
+    ): Decision {
         val preferredSource = snapshot.sources.firstOrNull {
             it.kind == MediaSourceKind.WEB && it.mediaSourceId == config.preferredSourceId
         }
@@ -150,8 +165,12 @@ internal class MediaAutoSelector(private val mediaSelector: MediaSelector) {
         if (stage == Stage.PreferredSource && preferredSource?.state?.isFinal == true &&
             snapshot.context.allFieldsLoaded()
         ) {
-            findWebCandidate(snapshot, preferred.filter { it.result.mediaSourceId == preferredSource.mediaSourceId })?.let {
-                return Decision.Select(it, "preferred source")
+            findWebCandidate(
+                snapshot,
+                preferred.filter { it.result.mediaSourceId == preferredSource.mediaSourceId }
+                    .filterVerified(playability),
+            )?.let {
+                return Decision.Select(it, "preferred source (verified)")
             }
         }
 
@@ -163,7 +182,7 @@ internal class MediaAutoSelector(private val mediaSelector: MediaSelector) {
             ) return Decision.Wait
             return Decision.StartFallback
         }
-        return decideWeb(snapshot, config, stage, candidates, preferred)
+        return decideWeb(snapshot, config, stage, candidates, preferred, playability)
     }
 
     private fun decideOnCompletion(
@@ -190,6 +209,7 @@ internal class MediaAutoSelector(private val mediaSelector: MediaSelector) {
         stage: Stage,
         candidates: List<MaybeExcludedMedia.Included>,
         preferred: List<MaybeExcludedMedia.Included>,
+        playability: Map<String, PlayabilityState>,
     ): Decision {
         val web = checkNotNull(config.web)
         val webSources = snapshot.sources.filter { it.kind == MediaSourceKind.WEB }
@@ -201,14 +221,15 @@ internal class MediaAutoSelector(private val mediaSelector: MediaSelector) {
 
         val eligible = webCandidates.filter { candidate ->
             val exact = candidate.metadata.subjectMatchKind == SubjectMatchKind.EXACT
-            when (stage) {
+            val matchEligible = when (stage) {
                 Stage.Instant -> exact && web.sourceTiers.get(
                     candidate.result.mediaSourceId, candidate.result.properties.alliance,
                 ) <= web.instantTier
                 Stage.Exact -> exact
-                Stage.Fuzzy -> true
+                Stage.Fuzzy, Stage.Degraded -> true
                 Stage.PreferredSource -> error("Handled before Web fallback")
             }
+            matchEligible && isAutoSelectable(candidate.result, playability, stage)
         }
 
         val groups = eligible.groupBy {
@@ -235,9 +256,54 @@ internal class MediaAutoSelector(private val mediaSelector: MediaSelector) {
                 decideOnCompletion(snapshot, preferred.filter { it.result.kind != MediaSourceKind.WEB })
             } else Decision.Exhausted
         }
-        if (stage == Stage.Fuzzy && (allCompleted || !web.waitForPendingSources)) return Decision.Exhausted
+        if (stage == Stage.Fuzzy && allCompleted &&
+            webCandidates.none { playability[it.result.mediaId] is PlayabilityState.Checking }
+        ) {
+            // Nothing can become verified anymore; degrade to unverified now
+            // instead of waiting for the deadline. Failed lines stay excluded.
+            val unverified = webCandidates.filter {
+                playability[it.result.mediaId] is PlayabilityState.Unknown
+            }
+            findWebCandidate(snapshot, unverified.filter { it.result.mediaId in preferredIds })
+                ?.let { return Decision.Select(it, "degraded unverified (no verified line)") }
+            findWebCandidate(snapshot, unverified, relax = true)
+                ?.let { return Decision.Select(it, "degraded unverified (no verified line)") }
+            return Decision.Exhausted
+        }
+        if (stage == Stage.Degraded && (allCompleted || !web.waitForPendingSources)) {
+            return Decision.Exhausted
+        }
         return Decision.Wait
     }
+
+    /**
+     * With verification wired, auto-select only takes Verified lines (first
+     * one wins, no waiting for the rest). Unknown lines become eligible only
+     * at the degraded deadline; Failed lines never auto-select. Without
+     * verification (tests, unwired selectors) legacy behavior is kept.
+     */
+    private fun isAutoSelectable(
+        media: Media,
+        playability: Map<String, PlayabilityState>,
+        stage: Stage,
+    ): Boolean {
+        if (!mediaSelector.playabilityEnabled) return true
+        return when (playability[media.mediaId]) {
+            is PlayabilityState.Verified -> true
+            is PlayabilityState.Unknown -> stage == Stage.Degraded
+            is PlayabilityState.Failed -> false
+            PlayabilityState.Checking, null -> false
+        }
+    }
+
+    private fun List<MaybeExcludedMedia.Included>.filterVerified(
+        playability: Map<String, PlayabilityState>,
+    ): List<MaybeExcludedMedia.Included> =
+        if (!mediaSelector.playabilityEnabled) {
+            this
+        } else {
+            filter { playability[it.result.mediaId] is PlayabilityState.Verified }
+        }
 
     private fun findWebCandidate(
         snapshot: MediaAutoSelectSnapshot,

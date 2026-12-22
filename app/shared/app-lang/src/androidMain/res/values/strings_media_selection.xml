@@ -58,4 +58,15 @@
     <string name="settings_media_concurrent_downloads">Maximum concurrent video downloads</string>
     <string name="settings_media_concurrent_downloads_description">Limit how many video cache downloads can transfer at the same time. Each video can still download its segments in parallel.</string>
     <string name="settings_media_concurrent_downloads_value">%d videos</string>
+    <string name="playability_checking">Checking</string>
+    <string name="playability_unverified">Unverified</string>
+    <string name="playability_failed">Unavailable</string>
+    <string name="playability_no_verified_lines">No verified playable line; unverified lines can still be tried manually</string>
+    <string name="subject_episode_video_loading_cause_playability_forbidden">Source rejected the request (403), try another line</string>
+    <string name="subject_episode_video_loading_cause_playability_not_found">This line no longer has the episode (404), try another line</string>
+    <string name="subject_episode_video_loading_cause_playability_rate_limited">Source is rate limiting (429), try again later or switch line</string>
+    <string name="subject_episode_video_loading_cause_playability_timeout">Source timed out, try another line</string>
+    <string name="subject_episode_video_loading_cause_playability_challenge">Source requires website verification</string>
+    <string name="subject_episode_video_loading_cause_playability_unsupported">Unsupported stream format</string>
+    <string name="subject_episode_video_loading_cause_playability_no_episode">Source does not have this episode</string>
 </resources>

@@ -42,7 +42,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -354,7 +353,7 @@ fun EpisodeDetails(
                     }
                 } else {
                     val sheetState =
-                        rememberModalBottomSheetState(skipPartiallyExpanded = windowAdaptiveInfo.isWidthAtLeastMedium)
+                        rememberModalBottomSheetState(skipPartiallyExpanded = true)
                     ModalBottomSheet(
                         { showMediaSelector = false },
                         sheetState = sheetState,
@@ -382,7 +381,6 @@ fun EpisodeDetails(
                             allowOnlineQuery = !isCheckingLocalCache,
                             intent = MediaSelectionIntent.Playback({ showMediaSelector = false }, onRefreshSources),
                             onQueryOnlineSources = onQueryOnlineSources,
-                            scrollable = sheetState.targetValue == SheetValue.Expanded,
                         )
                     }
                 }

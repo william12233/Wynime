@@ -1,5 +1,6 @@
 package com.wynime.app.domain.media.playability
 
+import kotlinx.coroutines.flow.first
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CancellationException
@@ -50,7 +51,27 @@ class PlayabilityVerifier(
     private var generation = 0
 
     private val globalSemaphore = Semaphore(MAX_GLOBAL_CONCURRENT)
-    private val webExtractionSemaphore = Semaphore(MAX_WEB_EXTRACTION_CONCURRENT)
+    private data class WebLoad(val panels: Int = 0, val active: Int = 0) {
+        val limit get() = if (panels > 0) 1 else MAX_WEB_EXTRACTION_CONCURRENT
+    }
+
+    private val webLoad = MutableStateFlow(WebLoad())
+
+    fun panelVisibilityChanged(visible: Boolean) {
+        webLoad.update { it.copy(panels = it.panels + if (visible) 1 else -1) }
+    }
+
+    private suspend fun resolveWeb(candidate: Media): VerifiedStream {
+        while (true) {
+            val load = webLoad.first { it.active < it.limit }
+            if (webLoad.compareAndSet(load, load.copy(active = load.active + 1))) break
+        }
+        try {
+            return resolveStream(candidate)
+        } finally {
+            webLoad.update { it.copy(active = it.active - 1) }
+        }
+    }
 
     fun stateOf(mediaId: String): PlayabilityState? = _states.value[mediaId]
 
@@ -59,52 +80,62 @@ class PlayabilityVerifier(
      * preference/tier/match quality). Already-known fresh results are kept.
      */
     fun submit(candidates: List<Media>) {
-        for (candidate in candidates) {
-            ensureVerification(candidate)
+        synchronized(lock) {
+            val pending = candidates.distinctBy { it.mediaId }.filter { it.mediaId !in jobs }
+            val batch = pending.associate { candidate ->
+                candidate.mediaId to (PlayabilityCache.getFresh(candidate.mediaId, clock()) ?: PlayabilityState.Checking)
+            }
+            _states.update { it + batch }
+            pending.filter { batch[it.mediaId] == PlayabilityState.Checking }.forEach { startLocked(it) }
         }
     }
 
     /** Single-flight: concurrent callers share one resolve+probe. */
     fun ensureVerification(candidate: Media): Deferred<PlayabilityState> {
         val mediaId = candidate.mediaId
-        PlayabilityCache.getFresh(mediaId, clock())?.let { cached ->
-            _states.update { it + (mediaId to cached) }
-            return CompletableDeferred(cached)
-        }
         synchronized(lock) {
             jobs[mediaId]?.let { return it }
-            val gen = generation
+            PlayabilityCache.getFresh(mediaId, clock())?.let { cached ->
+                _states.update { it + (mediaId to cached) }
+                return CompletableDeferred(cached)
+            }
             _states.update { it + (mediaId to PlayabilityState.Checking) }
-            val deferred = scope.async {
-                try {
-                    verify(candidate, gen)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Throwable) {
-                    PlayabilityState.Unknown(PlayabilityFailureReason.Unknown)
-                }
-            }
-            jobs[mediaId] = deferred
-            PlayabilityCache.registerInFlight(mediaId, deferred)
-            scope.launch {
-                try {
-                    val result = deferred.await()
-                    synchronized(lock) {
-                        if (gen == generation) {
-                            _states.update { it + (mediaId to result) }
-                        }
-                    }
-                } catch (_: CancellationException) {
-                    // Generation bump or session end: drop silently.
-                } finally {
-                    synchronized(lock) {
-                        if (jobs[mediaId] === deferred) jobs.remove(mediaId)
-                    }
-                    PlayabilityCache.unregisterInFlight(mediaId, deferred)
-                }
-            }
-            return deferred
+            return startLocked(candidate)
         }
+    }
+
+    private fun startLocked(candidate: Media): Deferred<PlayabilityState> {
+        val mediaId = candidate.mediaId
+        val gen = generation
+        val deferred = scope.async {
+            try {
+                verify(candidate, gen)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                PlayabilityState.Unknown(PlayabilityFailureReason.Unknown)
+            }
+        }
+        jobs[mediaId] = deferred
+        PlayabilityCache.registerInFlight(mediaId, deferred)
+        scope.launch {
+            try {
+                val result = deferred.await()
+                synchronized(lock) {
+                    if (gen == generation) {
+                        _states.update { it + (mediaId to result) }
+                    }
+                }
+            } catch (_: CancellationException) {
+                // Generation bump or session end: drop silently.
+            } finally {
+                synchronized(lock) {
+                    if (jobs[mediaId] === deferred) jobs.remove(mediaId)
+                }
+                PlayabilityCache.unregisterInFlight(mediaId, deferred)
+            }
+        }
+        return deferred
     }
 
     suspend fun awaitState(candidate: Media): PlayabilityState = ensureVerification(candidate).await()
@@ -181,7 +212,7 @@ class PlayabilityVerifier(
             attempt++
             val stream = try {
                 if (isWebExtraction) {
-                    webExtractionSemaphore.withPermit { resolveStream(candidate) }
+                    resolveWeb(candidate)
                 } else {
                     resolveStream(candidate)
                 }

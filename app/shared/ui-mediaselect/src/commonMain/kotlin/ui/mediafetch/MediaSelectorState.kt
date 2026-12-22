@@ -1,5 +1,9 @@
 package com.wynime.app.ui.mediafetch
 
+import com.wynime.utils.coroutines.flows.combine as combinePreferences
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.transform
 import com.wynime.app.domain.episode.ManualSelectionResult
 import com.wynime.app.domain.episode.EpisodeMediaSelectionSession
 import androidx.compose.runtime.Composable
@@ -169,24 +173,7 @@ class MediaSelectorState(
     val mediaSource: MediaPreferenceItemState<String> =
         MediaPreferenceItemState(mediaSelector.mediaSourceId, backgroundScope)
 
-    val presentationFlow = combine(
-        presentationFlowWithoutPlayability(),
-        mediaSelector.playability,
-    ) { presentation, playability -> presentation.copy(playability = playability) }.stateIn(
-        backgroundScope,
-        started = SharingStarted.WhileSubscribed(),
-        Presentation(
-            emptyList(), emptyList(), emptyList(), emptyList(), null,
-            alliance = MediaPreferenceItemState.Presentation.placeholder(),
-            resolution = MediaPreferenceItemState.Presentation.placeholder(),
-            subtitleLanguageId = MediaPreferenceItemState.Presentation.placeholder(),
-            mediaSource = MediaPreferenceItemState.Presentation.placeholder(),
-            webSources = emptyList(),
-            isPlaceholder = true,
-        ),
-    )
-
-    private fun presentationFlowWithoutPlayability() = com.wynime.utils.coroutines.flows.combine(
+    private val groupedPresentation = combinePreferences(
         mediaSelector.filteredCandidates,
         mediaSelector.preferredCandidates,
         mediaSelector.selected,
@@ -194,8 +181,7 @@ class MediaSelectorState(
         resolution.presentationFlow,
         subtitleLanguageId.presentationFlow,
         mediaSource.presentationFlow,
-        createWebSourcesFlow(),
-    ) { filteredCandidates, preferredCandidates, selected, alliance, resolution, subtitleLanguageId, mediaSource, webSources ->
+    ) { filteredCandidates, preferredCandidates, selected, alliance, resolution, subtitleLanguageId, mediaSource ->
 
         val visibleCandidates = filteredCandidates.filterNot { it.exclusionReason is MediaExclusionReason.EpisodeMismatch }
         val visiblePreferred = preferredCandidates.filterNot { it.exclusionReason is MediaExclusionReason.EpisodeMismatch }
@@ -208,8 +194,12 @@ class MediaSelectorState(
             groupsExcluded,
             selected,
             alliance, resolution, subtitleLanguageId, mediaSource,
-            webSources,
+            webSources = emptyList(),
         )
+    }
+
+    val presentationFlow = combine(groupedPresentation, createWebSourcesFlow()) { presentation, web ->
+        presentation.copy(webSources = web.sources, playability = web.states)
     }.stateIn(
         backgroundScope,
         started = SharingStarted.WhileSubscribed(),
@@ -224,7 +214,9 @@ class MediaSelectorState(
         ),
     )
 
-    private fun createWebSourcesFlow(): Flow<List<WebSource>> {
+    private data class WebSnapshot(val sources: List<WebSource>, val states: Map<String, PlayabilityState>)
+
+    private fun createWebSourcesFlow(): Flow<WebSnapshot> {
         val sourceStates = mediaSourceFetchResults.flatMapLatest { results ->
             val webSources = results.filter { it.kind == MediaSourceKind.WEB }
             if (webSources.isEmpty()) flowOfEmptyList()
@@ -232,9 +224,14 @@ class MediaSelectorState(
         }
         return combine(
             sourceStates, mediaSelector.filteredCandidates, preferredWebMediaSource,
-            resolvingCaptchaInstanceIds, mediaSelector.playability,
+            resolvingCaptchaInstanceIds,
+            // Deliver the first snapshot immediately and keep the latest during each sampling interval.
+            mediaSelector.playability.map { it }.conflate().transform { states ->
+                emit(states)
+                delay(300)
+            },
         ) { sources, candidates, preferred, resolving, playability ->
-            sources
+            val visibleSources = sources
                 .mapNotNull { (source, state) ->
                     val channels = visibleSourceMedia(candidates, source.mediaSourceId)
                         .groupBy { it.properties.alliance }
@@ -257,6 +254,7 @@ class MediaSelectorState(
                         createWebSource(source, state, channels, preferred, source.instanceId in resolving)
                     } else null
                 }
+            WebSnapshot(visibleSources, playability)
         }
     }
 
@@ -293,6 +291,8 @@ class MediaSelectorState(
             },
         )
     }
+
+    fun panelVisibilityChanged(visible: Boolean) = mediaSelector.panelVisibilityChanged(visible)
 
     fun play(candidate: Media): ManualSelectionResult = mediaSelector.play(candidate)
 

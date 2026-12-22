@@ -16,7 +16,6 @@ import kotlinx.coroutines.test.runTest
 import com.wynime.app.domain.media.createTestDefaultMedia
 import com.wynime.app.domain.media.createTestMediaProperties
 import com.wynime.datasources.api.EpisodeSort
-import com.wynime.datasources.api.Media
 import com.wynime.datasources.api.source.MediaSourceKind
 import com.wynime.datasources.api.source.MediaSourceLocation
 import com.wynime.datasources.api.topic.EpisodeRange
@@ -34,7 +33,7 @@ class PlayabilityTest {
     @BeforeTest
     fun clearCache() = PlayabilityCache.clear()
 
-    private fun media(id: String, source: String = "src-$id"): Media = createTestDefaultMedia(
+    private fun media(id: String, source: String = "src-$id") = createTestDefaultMedia(
         mediaId = id,
         mediaSourceId = source,
         originalUrl = "https://example.com/$id",
@@ -46,6 +45,38 @@ class PlayabilityTest {
         location = MediaSourceLocation.Online,
         kind = MediaSourceKind.WEB,
     )
+
+    @Test
+    fun panelLimitsWebExtractionUntilClosed() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        var started = 0
+        val verifier = PlayabilityVerifier(
+            scope = backgroundScope,
+            resolveStream = {
+                started++
+                gate.await()
+                VerifiedStream("https://cdn.example.com/a.m3u8", format = StreamFormat.HLS)
+            },
+            prober = object : StreamProber {
+                override suspend fun probe(stream: VerifiedStream) = ProbeOutcome.Verified()
+            },
+            jitterMillis = { 0 },
+        )
+        val candidates = listOf("a", "b", "c").map {
+            media(it).copy(download = ResourceLocation.WebVideo("https://example.com/$it"))
+        }
+        verifier.panelVisibilityChanged(true)
+        verifier.submit(candidates)
+        assertEquals(candidates.associate { it.mediaId to PlayabilityState.Checking }, verifier.states.value)
+        runCurrent()
+        assertEquals(1, started)
+        verifier.panelVisibilityChanged(false)
+        runCurrent()
+        assertEquals(2, started)
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(3, started)
+    }
 
     private fun tsSegment(): ByteArray {
         val bytes = ByteArray(564)

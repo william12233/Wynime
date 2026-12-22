@@ -63,6 +63,7 @@ interface MediaSelector {
 
     /** Raises verification priority for a manually tapped candidate. */
     fun prioritizePlayability(candidate: Media) {}
+    fun panelVisibilityChanged(visible: Boolean) {}
 
     val events: MediaSelectorEvents
 
@@ -267,6 +268,10 @@ class DefaultMediaSelector(
 
     override val playabilityEnabled: Boolean get() = playabilityVerifier != null
 
+    override fun panelVisibilityChanged(visible: Boolean) {
+        playabilityVerifier?.panelVisibilityChanged(visible)
+    }
+
     override fun prioritizePlayability(candidate: Media) {
         playabilityVerifier?.prioritize(candidate)
     }
@@ -287,7 +292,7 @@ class DefaultMediaSelector(
                     }
                     if (episodeId != null) lastEpisodeId = episodeId
                     // Filtered order already reflects preference/tier/match quality.
-                    verifier.submit(candidates.mapNotNull { it.result })
+                    verifier.submit(candidates.asSequence().mapNotNull { it.result }.distinctBy { it.mediaId }.take(8).toList())
                 }
             }
         }

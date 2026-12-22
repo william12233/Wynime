@@ -1,5 +1,9 @@
 package com.wynime.app.ui.mediaselect.selector
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import com.wynime.app.ui.lang.playability_no_verified_lines
 import com.wynime.app.domain.media.TestMediaList
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.horizontalScroll
@@ -8,7 +12,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -118,7 +121,8 @@ fun MediaSelectorWebSourcesColumn(
     onResolveCaptcha: (WebSource) -> Unit,
     onRequestQueryEdit: () -> Unit,
     modifier: Modifier = Modifier,
-    preferredSourceContainerColor: Color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.33f)
+    preferredSourceContainerColor: Color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.33f),
+    noVerifiedLines: Boolean = false,
 ) {
     val editQueryPromptText = stringResource(Lang.media_selector_web_edit_query_prompt)
     val editQueryActionText = stringResource(Lang.media_selector_web_edit_query_action)
@@ -143,32 +147,35 @@ fun MediaSelectorWebSourcesColumn(
         )
     }
 
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-
-        list.forEach { source ->
-            key(source.instanceId) {
-                card(source)
+    LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        items(list, key = { it.instanceId }) { source -> card(source) }
+        if (noVerifiedLines) {
+            item {
+                Text(
+                    stringResource(Lang.playability_no_verified_lines),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
         }
-
-        TextButton(
-            onRequestQueryEdit,
-            Modifier
-                .align(Alignment.CenterHorizontally),
-        ) {
-            Text(
-                buildAnnotatedString {
-                    append(editQueryPromptText)
-                    pushStyle(
-                        SpanStyle(
-                            textDecoration = TextDecoration.Underline,
-                        ),
-                    )
-                    append(editQueryActionText)
-                },
-                color = MaterialTheme.colorScheme.outline,
-                textAlign = TextAlign.Center,
-            )
+        item {
+            TextButton(
+                onRequestQueryEdit,
+            ) {
+                Text(
+                    buildAnnotatedString {
+                        append(editQueryPromptText)
+                        pushStyle(
+                            SpanStyle(
+                                textDecoration = TextDecoration.Underline,
+                            ),
+                        )
+                        append(editQueryActionText)
+                    },
+                    color = MaterialTheme.colorScheme.outline,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
     }
 }
@@ -239,12 +246,15 @@ private fun WebSourceCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val checking = stringResource(Lang.playability_checking)
+            val unknown = stringResource(Lang.playability_unverified)
+            val failed = stringResource(Lang.playability_failed)
             for (channel in source.channels) {
                 key(channel.name) {
                     val statusText = when (channel.playability) {
-                        PlayabilityState.Checking -> stringResource(Lang.playability_checking)
-                        is PlayabilityState.Unknown -> stringResource(Lang.playability_unverified)
-                        is PlayabilityState.Failed -> stringResource(Lang.playability_failed)
+                        PlayabilityState.Checking -> checking
+                        is PlayabilityState.Unknown -> unknown
+                        is PlayabilityState.Failed -> failed
                         else -> null
                     }
                     val dimmed = channel.playability is PlayabilityState.Unknown ||
@@ -256,7 +266,12 @@ private fun WebSourceCard(
                         selected = channel == selectedChannel(),
                         onClick = { onSelect(channel) },
                         label = {
-                            Text(if (statusText == null) channel.name else "${channel.name} · $statusText")
+                            Box {
+                                for (status in listOf(checking, unknown, failed)) {
+                                    Text("${channel.name} · $status", Modifier.alpha(0f).clearAndSetSemantics { }, maxLines = 1)
+                                }
+                                Text(if (statusText == null) channel.name else "${channel.name} · $statusText", maxLines = 1)
+                            }
                         },
                     )
                 }

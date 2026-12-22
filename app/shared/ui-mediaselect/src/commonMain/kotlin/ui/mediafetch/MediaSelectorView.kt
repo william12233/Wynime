@@ -1,5 +1,6 @@
 package com.wynime.app.ui.mediafetch
 
+import androidx.compose.runtime.DisposableEffect
 import com.wynime.app.domain.episode.EpisodeMediaSelectionSession
 import com.wynime.app.domain.episode.ManualSelectionResult
 import com.wynime.app.ui.foundation.widgets.LocalToaster
@@ -77,7 +78,6 @@ import com.wynime.app.ui.lang.media_selector_view_filtered_count
 import com.wynime.app.ui.lang.media_selector_view_show_excluded
 import com.wynime.app.ui.lang.media_selector_view_simple_mode
 import com.wynime.app.ui.lang.media_selector_query_online
-import com.wynime.app.ui.lang.playability_no_verified_lines
 import com.wynime.app.ui.lang.settings_media_source_more
 import com.wynime.app.ui.mediafetch.request.MediaFetchRequestEditorDialog
 import com.wynime.app.ui.mediafetch.request.TestMediaFetchRequest
@@ -108,7 +108,7 @@ internal class PanelSources {
         return incoming.sortedBy { groupOrder.getValue(it.groupId) }
     }
 
-    fun update(incoming: List<WebSource>): List<WebSource> {
+    fun update(incoming: List<WebSource>, states: Map<String, PlayabilityState> = emptyMap()): List<WebSource> {
         if (initiallyFailed == null && incoming.any { it.channels.isNotEmpty() }) {
             initiallyFailed = incoming.flatMap { source ->
                 source.channels
@@ -120,7 +120,13 @@ internal class PanelSources {
             val channels = sources[source.instanceId]?.channels.orEmpty().associateByTo(linkedMapOf()) { it.name }
             source.channels
                 .filterNot { "${source.instanceId}/${it.name}" in initiallyFailed.orEmpty() }
-                .associateByTo(channels) { it.name }
+                .forEach { channel ->
+                    val pinned = channels[channel.name] ?: channel
+                    channels[channel.name] = pinned.copy(
+                        playability = states[pinned.original.mediaId]
+                            ?: channel.playability.takeIf { pinned.original.mediaId == channel.original.mediaId },
+                    )
+                }
             sources[source.instanceId] = source.copy(channels = channels.values.toList())
         }
         return sources.values.toList()
@@ -179,33 +185,37 @@ fun MediaSelectorView(
             is MediaSelectionIntent.Playback -> finish(requireNotNull(selectorState).play(candidate))
         }
     }
-    val presentationFlow: Flow<MediaSelectorState.Presentation?> =
-        selectorState?.presentationFlow ?: flowOf(null)
-    val sourceResultsFlow: Flow<MediaSourceResultListPresentation?> = remember(selectorState) {
-        selectorState?.sourceResultsPresentationFlow?.map { it.takeUnless { result -> result.isPlaceholder } }
-            ?: flowOf(null)
+    DisposableEffect(selectorState) {
+        selectorState?.panelVisibilityChanged(true)
+        onDispose { selectorState?.panelVisibilityChanged(false) }
+    }
+    val panel = remember(selectorState, fetchRequest?.episodeId) { PanelSources() }
+    val presentationFlow: Flow<MediaSelectorState.Presentation?> = remember(panel) {
+        selectorState?.presentationFlow?.map { snapshot ->
+            snapshot.copy(
+                webSources = panel.update(snapshot.webSources, snapshot.playability),
+                groupedMediaListIncluded = panel.groups(snapshot.groupedMediaListIncluded),
+                groupedMediaListExcluded = panel.groups(snapshot.groupedMediaListExcluded),
+            )
+        } ?: flowOf(null)
+    }
+    val sourceResultsFlow: Flow<MediaSourceResultListPresentation?> = remember(panel) {
+        selectorState?.sourceResultsPresentationFlow?.map { results ->
+            if (results.isPlaceholder) null else results.copy(list = panel.details(results.list))
+        } ?: flowOf(null)
     }
     val selected by key(selectorState) {
         (selectorState?.selected ?: flowOf(null)).collectAsStateWithLifecycle(initialValue = selectorState?.selected?.value)
     }
-    val presentation by key(selectorState) { presentationFlow.collectAsStateWithLifecycle(initialValue = null) }
-    val sourceResults by key(selectorState) { sourceResultsFlow.collectAsStateWithLifecycle(initialValue = null) }
+    val presentation by key(panel) { presentationFlow.collectAsStateWithLifecycle(initialValue = null) }
+    val sourceResults by key(panel) { sourceResultsFlow.collectAsStateWithLifecycle(initialValue = null) }
     val scope = rememberCoroutineScope()
     val showOnlinePicker = onlineQueryEnabled || onQueryOnlineSources == null
     val showLocalCacheChoices = localCacheOptions.isNotEmpty() ||
         (!onlineQueryEnabled && allowOnlineQuery && onQueryOnlineSources != null)
-    val panel = remember(selectorState, fetchRequest?.episodeId) { PanelSources() }
-    val presentationState = presentation?.let { snapshot ->
-        val sources = panel.update(snapshot.webSources)
-        snapshot.copy(
-            selected = selected,
-            webSources = sources,
-            groupedMediaListIncluded = panel.groups(snapshot.groupedMediaListIncluded),
-            groupedMediaListExcluded = panel.groups(snapshot.groupedMediaListExcluded),
-        )
-    }
+    val presentationState = presentation?.copy(selected = selected)
     val sourceResultsState = sourceResults?.let { results ->
-        results.copy(list = panel.details(results.list).map { item ->
+        results.copy(list = results.list.map { item ->
             val candidate = presentationState?.let { snapshot ->
                 visibleSourceMedia(snapshot.filteredCandidates, item.mediaSourceId).firstOrNull()
                     ?: snapshot.webSources.find { it.instanceId == item.instanceId }?.channels?.firstOrNull()?.original
@@ -287,15 +297,8 @@ fun MediaSelectorView(
                 Text(stringResource(Lang.media_selector_no_resources), style = MaterialTheme.typography.bodyMedium)
             }
             val allChannels = presentationState.webSources.flatMap { it.channels }
-            if (allChannels.isNotEmpty() &&
-                allChannels.none { it.playability is PlayabilityState.Verified } &&
-                allChannels.none { it.playability == PlayabilityState.Checking || it.playability == null }
-            ) {
-                Text(
-                    stringResource(Lang.playability_no_verified_lines),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
+            val noVerifiedLines = allChannels.isNotEmpty() && allChannels.all {
+                it.playability is PlayabilityState.Unknown || it.playability is PlayabilityState.Failed
             }
             val selectedSource = presentationState.webSources.find { it.mediaSourceId == selected?.mediaSourceId }
             val selectedChannel = selectedSource?.channels?.find { it.original.mediaId == selected?.mediaId }
@@ -317,8 +320,8 @@ fun MediaSelectorView(
                 onRequestQueryEdit = { showEditRequest = true },
                 Modifier.padding(bottom = WINDOW_VERTICAL_PADDING)
                     .weight(1f, fill = scrollable)
-                    .fillMaxWidth()
-                    .ifThen(scrollable) { verticalScroll(rememberScrollState()) },
+                    .fillMaxWidth(),
+                noVerifiedLines = noVerifiedLines,
             )
         }
     }

@@ -1,5 +1,8 @@
 package com.wynime.app.ui.mediafetch
 
+import com.wynime.app.domain.media.selector.MediaSelector
+import com.wynime.app.domain.media.playability.PlayabilityState
+import kotlinx.coroutines.flow.StateFlow
 import com.wynime.app.domain.episode.EpisodeMediaSelectionSession
 import com.wynime.app.domain.episode.ManualSelectionResult
 import kotlinx.coroutines.CoroutineScope
@@ -184,16 +187,21 @@ internal fun createSelectorFixture(
     backgroundScope: CoroutineScope,
     mediaList: List<Media> = emptyList(),
     context: MediaSelectorContext = MediaSelectorContext.EmptyForPreview,
+    verifierStates: StateFlow<Map<String, PlayabilityState>>? = null,
 ): MediaSelectorState {
+    val selector = DefaultMediaSelector(
+        playback = EpisodeMediaSelectionSession(backgroundScope),
+        mediaSelectorContextNotCached = flowOf(context),
+        mediaListNotCached = MutableStateFlow(mediaList),
+        savedUserPreference = flowOf(MediaPreference.Empty),
+        savedDefaultPreference = flowOf(MediaPreference.Empty),
+        mediaSelectorSettings = flowOf(MediaSelectorSettings.Default),
+    )
     return MediaSelectorState(
-        mediaSelector = DefaultMediaSelector(
-            playback = EpisodeMediaSelectionSession(backgroundScope),
-            mediaSelectorContextNotCached = flowOf(context),
-            mediaListNotCached = MutableStateFlow(mediaList),
-            savedUserPreference = flowOf(MediaPreference.Empty),
-            savedDefaultPreference = flowOf(MediaPreference.Empty),
-            mediaSelectorSettings = flowOf(MediaSelectorSettings.Default),
-        ),
+        mediaSelector = if (verifierStates == null) selector else object : MediaSelector by selector {
+            override val playability = verifierStates
+            override val playabilityEnabled = true
+        },
         mediaSourceFetchResults = flowOf(sourceResults),
         mediaSourceInfoProvider = createTestMediaSourceInfoProvider(),
         preferredWebMediaSource = flowOf(null),

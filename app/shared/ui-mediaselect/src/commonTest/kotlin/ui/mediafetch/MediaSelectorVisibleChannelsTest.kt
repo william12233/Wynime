@@ -1,5 +1,7 @@
 package com.wynime.app.ui.mediafetch
 
+import com.wynime.app.domain.media.playability.PlayabilityState
+import com.wynime.app.domain.media.playability.PlayabilityFailureReason
 import com.wynime.app.ui.mediaselect.selector.WebSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -19,6 +21,21 @@ import com.wynime.source.plugin.api.SourceDiagnostics
 import com.wynime.source.plugin.api.SourceResultStatus
 
 class MediaSelectorVisibleChannelsTest {
+    @Test
+    fun openPanelKeepsOriginalAndTracksItsOwnStatus() {
+        val panel = PanelSources()
+        val line = WebSourceChannel("one", TestMediaList.first())
+        val source = WebSource("a", "a", "", "A", listOf(line), false, false, false)
+        panel.update(listOf(source))
+        val replacement = line.copy(original = TestMediaList[1], playability = PlayabilityState.Checking)
+        val failed = PlayabilityState.Failed(PlayabilityFailureReason.SegmentDead)
+        val updated = panel.update(
+            listOf(source.copy(channels = listOf(replacement))),
+            mapOf(line.original.mediaId to failed),
+        )
+        assertEquals(line.copy(playability = failed), updated.single().channels.single())
+    }
+
     @Test
     fun openPanelRetainsSourcesAndLinesAcrossCompletionAndQueryChanges() {
         val panel = PanelSources()

@@ -23,6 +23,10 @@ class WynimeMpvMediampPlayerFactory(
 }
 
 internal fun mpvStartupOptions(policy: PlayerBufferPolicy = PlayerBufferPolicy): Map<String, String> = linkedMapOf(
+    // Explicit instead of relying on mpv defaults: cache on, readahead
+    // aligned with the forward buffer policy.
+    "cache" to "yes",
+    "demuxer-readahead-secs" to policy.forward.inWholeSeconds.toString(),
     "cache-secs" to policy.forward.inWholeSeconds.toString(),
     "demuxer-max-bytes" to PlayerBufferPolicy.MPV_MAX_BYTES_PER_DIRECTION.toString(),
     "demuxer-max-back-bytes" to PlayerBufferPolicy.MPV_MAX_BYTES_PER_DIRECTION.toString(),

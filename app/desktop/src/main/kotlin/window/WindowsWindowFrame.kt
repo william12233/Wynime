@@ -27,7 +27,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -254,7 +254,7 @@ internal class WindowsWindowFrameState(
     fun collectWindowIsActive(): State<Boolean> {
         return remember(platformWindow) {
             WindowsWindowUtils.instance.windowIsActive(platformWindow).map { it != false }
-        }.collectAsState(false)
+        }.collectAsStateWithLifecycle(false)
     }
 
 }
@@ -274,9 +274,9 @@ private fun ExtendToTitleBar(frameState: WindowsWindowFrameState) {
 private fun WindowsWindowFrameState.collectCaptionButtonColors(): CaptionButtonColors {
     val isAccentColorFrameEnabled = remember(platformWindow) {
         WindowsWindowUtils.instance.frameIsColorful(platformWindow)
-    }.collectAsState(false)
+    }.collectAsStateWithLifecycle(false)
     return if (isAccentColorFrameEnabled.value) {
-        val accentColor = LocalPlatformWindow.current.accentColor.collectAsState(Color.Unspecified)
+        val accentColor = LocalPlatformWindow.current.accentColor.collectAsStateWithLifecycle(Color.Unspecified)
         if (accentColor.value != Color.Unspecified) {
             CaptionButtonDefaults.accentColors(seedColor = accentColor.value)
         } else {

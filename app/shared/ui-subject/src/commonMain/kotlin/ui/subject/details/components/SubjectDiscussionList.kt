@@ -34,6 +34,8 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.paging.LoadState
 import androidx.paging.PagingData
 import androidx.paging.compose.collectAsLazyPagingItemsWithLifecycle
+import androidx.paging.compose.itemContentType
+import androidx.paging.compose.itemKey
 import kotlinx.coroutines.flow.Flow
 import com.wynime.app.data.models.subject.SubjectDiscussion
 import com.wynime.app.domain.foundation.LoadError
@@ -103,7 +105,11 @@ internal fun SubjectDiscussionList(
     val items = discussions.collectAsLazyPagingItemsWithLifecycle()
 
     LazyColumn(modifier.fillMaxSize(), state = listState, contentPadding = contentPadding) {
-        items(items.itemCount) { index ->
+        items(
+            items.itemCount,
+            key = items.itemKey { "discussion-${it.id}" },
+            contentType = items.itemContentType { "subject-discussion" },
+        ) { index ->
             val discussion = items[index] ?: return@items
             SubjectDiscussionItem(discussion, onClickUrl, onClickImage)
             if (index < items.itemCount - 1) HorizontalDivider()

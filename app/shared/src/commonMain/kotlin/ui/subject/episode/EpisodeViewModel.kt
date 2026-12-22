@@ -50,7 +50,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -297,7 +296,12 @@ open class EpisodeViewModel(
         .apply {
             if (!isMpv()) return@apply
 
-            runBlocking { applyCustomOptions() }
+            // Non-blocking: this ViewModel is created on the UI thread and
+            // applyCustomOptions waits on DataStore. Media fetch/resolve
+            // takes far longer than that read, so options still land before
+            // playback starts in practice; worst case they apply moments
+            // after load instead of janking/ANR-ing the first frame.
+            launchInBackground { applyCustomOptions() }
         }
 
     val videoEnhancement = createVideoEnhancementController(

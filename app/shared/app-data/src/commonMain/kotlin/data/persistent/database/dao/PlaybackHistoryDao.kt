@@ -66,11 +66,11 @@ data class PlaybackHistoryPendingOpEntity(
 
 @Dao
 interface PlaybackHistoryDao {
-    @Query("SELECT * FROM playback_history_record WHERE deletedAtMillis IS NULL ORDER BY updatedAtMillis DESC")
-    fun activeRecordsFlow(): Flow<List<PlaybackHistoryRecordEntity>>
+    @Query("SELECT * FROM playback_history_record WHERE deletedAtMillis IS NULL ORDER BY updatedAtMillis DESC LIMIT :limit")
+    fun activeRecordsFlow(limit: Int = Int.MAX_VALUE): Flow<List<PlaybackHistoryRecordEntity>>
 
-    @Query("SELECT * FROM playback_history_record ORDER BY max(updatedAtMillis, coalesce(deletedAtMillis, 0)) DESC")
-    fun allRecordsFlow(): Flow<List<PlaybackHistoryRecordEntity>>
+    @Query("SELECT * FROM playback_history_record ORDER BY max(updatedAtMillis, coalesce(deletedAtMillis, 0)) DESC LIMIT :limit")
+    fun allRecordsFlow(limit: Int = Int.MAX_VALUE): Flow<List<PlaybackHistoryRecordEntity>>
 
     @Query("SELECT * FROM playback_history_record WHERE episodeId = :episodeId LIMIT 1")
     suspend fun getRecordByEpisodeId(episodeId: Int): PlaybackHistoryRecordEntity?
@@ -78,8 +78,8 @@ interface PlaybackHistoryDao {
     @Query("SELECT * FROM playback_history_record WHERE episodeId IN (:episodeIds) AND deletedAtMillis IS NULL")
     fun activeRecordsFlowByEpisodeIds(episodeIds: Collection<Int>): Flow<List<PlaybackHistoryRecordEntity>>
 
-    @Query("SELECT * FROM playback_history_record WHERE deletedAtMillis IS NULL")
-    suspend fun getActiveRecords(): List<PlaybackHistoryRecordEntity>
+    @Query("SELECT * FROM playback_history_record WHERE deletedAtMillis IS NULL LIMIT :limit")
+    suspend fun getActiveRecords(limit: Int = Int.MAX_VALUE): List<PlaybackHistoryRecordEntity>
 
     @Upsert
     suspend fun upsertRecord(record: PlaybackHistoryRecordEntity)
@@ -248,15 +248,15 @@ fun createMemoryPlaybackHistoryDao(): PlaybackHistoryDao {
         private val pendingOpsStore = MutableStateFlow(emptyList<PlaybackHistoryPendingOpEntity>())
         private var nextPendingOpId = 1L
 
-        override fun activeRecordsFlow(): Flow<List<PlaybackHistoryRecordEntity>> {
+        override fun activeRecordsFlow(limit: Int): Flow<List<PlaybackHistoryRecordEntity>> {
             return recordsStore.map { records ->
-                records.filter { it.deletedAtMillis == null }.sortedByDescending { it.updatedAtMillis }
+                records.filter { it.deletedAtMillis == null }.sortedByDescending { it.updatedAtMillis }.take(limit)
             }
         }
 
-        override fun allRecordsFlow(): Flow<List<PlaybackHistoryRecordEntity>> {
+        override fun allRecordsFlow(limit: Int): Flow<List<PlaybackHistoryRecordEntity>> {
             return recordsStore.map { records ->
-                records.sortedByDescending { maxOf(it.updatedAtMillis, it.deletedAtMillis ?: 0) }
+                records.sortedByDescending { maxOf(it.updatedAtMillis, it.deletedAtMillis ?: 0) }.take(limit)
             }
         }
 
@@ -271,8 +271,8 @@ fun createMemoryPlaybackHistoryDao(): PlaybackHistoryDao {
             }
         }
 
-        override suspend fun getActiveRecords(): List<PlaybackHistoryRecordEntity> {
-            return recordsStore.value.filter { it.deletedAtMillis == null }
+        override suspend fun getActiveRecords(limit: Int): List<PlaybackHistoryRecordEntity> {
+            return recordsStore.value.filter { it.deletedAtMillis == null }.take(limit)
         }
 
         override suspend fun upsertRecord(record: PlaybackHistoryRecordEntity) {

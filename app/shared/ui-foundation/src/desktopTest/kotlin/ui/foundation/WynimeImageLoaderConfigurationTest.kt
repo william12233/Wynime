@@ -56,7 +56,8 @@ class WynimeImageLoaderConfigurationTest {
         )
 
         try {
-            assertEquals(64L * 1024L * 1024L, sketch.memoryCache.maxSize, "sketch=$sketch")
+            assertEquals(platformImageMemoryCacheSizeBytes(), sketch.memoryCache.maxSize, "sketch=$sketch")
+            assertTrue(sketch.memoryCache.maxSize in (64L * 1024 * 1024)..(256L * 1024 * 1024))
             assertEquals(0L, sketch.memoryCache.size)
             assertEquals(100L * 1024L * 1024L, sketch.downloadCache.maxSize)
             assertEquals(cacheDirectory.resolve("download"), sketch.downloadCache.directory)
@@ -66,7 +67,8 @@ class WynimeImageLoaderConfigurationTest {
             assertEquals(CachePolicy.ENABLED, options.downloadCachePolicy)
             assertEquals(CachePolicy.ENABLED, options.memoryCachePolicy)
             assertEquals(CachePolicy.DISABLED, options.resultCachePolicy)
-            assertIs<CrossfadeTransition.Factory>(options.transitionFactory)
+            // Crossfade is opt-in per request (detail pages); the global default is off for lists/grids.
+            assertTrue(options.transitionFactory !is CrossfadeTransition.Factory)
 
             assertTrue(
                 sketch.components.registry.fetchers.any { it is ScopedHttpClientHttpUriFetcherFactory },
@@ -91,7 +93,7 @@ class WynimeImageLoaderConfigurationTest {
         })
         val sketch = createDefaultSketch(PlatformContext.INSTANCE, client.asScopedHttpClient())
         try {
-            for (crossfade in listOf(null, false)) {
+            for (crossfade in listOf(true, false)) {
                 val success = assertIs<ImageResult.Success>(sketch.execute(
                     ImageRequest(PlatformContext.INSTANCE, "https://example.com/crossfade-$crossfade.png") {
                         size(7, 5)

@@ -224,8 +224,8 @@ interface SubjectCollectionDao {
     )
     suspend fun hasCachedCollections(type: UnifiedCollectionType?): Boolean
 
-    @Query("SELECT * FROM subject_collection")
-    suspend fun listAll(): List<SubjectCollectionEntity>
+    @Query("SELECT * FROM subject_collection LIMIT :limit")
+    suspend fun listAll(limit: Int = Int.MAX_VALUE): List<SubjectCollectionEntity>
 
     @Query(
         """

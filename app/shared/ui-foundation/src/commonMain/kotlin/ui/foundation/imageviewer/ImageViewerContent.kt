@@ -21,7 +21,6 @@ import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -66,6 +65,7 @@ import com.wynime.app.platform.ContextMP
 import com.wynime.app.platform.LocalContext
 import com.wynime.app.platform.files
 import com.wynime.app.ui.foundation.IMAGE_VIEWER_TEST_TAG
+import com.wynime.app.ui.foundation.IconButton
 import com.wynime.app.ui.foundation.LocalSketch
 import com.wynime.app.ui.foundation.widgets.LocalToaster
 import com.wynime.app.ui.lang.Lang

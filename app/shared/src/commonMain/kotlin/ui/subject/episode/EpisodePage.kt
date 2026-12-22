@@ -107,7 +107,7 @@ import com.wynime.app.ui.foundation.pagerTabIndicatorOffset
 import com.wynime.app.ui.foundation.rememberImageViewerHandler
 import com.wynime.app.ui.foundation.theme.WynimeTheme
 import com.wynime.app.ui.foundation.theme.LocalThemeSettings
-import com.wynime.app.ui.foundation.theme.isSystemInDarkThemeDetected
+import com.wynime.app.ui.foundation.theme.isDark
 import com.wynime.app.ui.foundation.theme.weaken
 import com.wynime.app.ui.foundation.widgets.LocalToaster
 import com.wynime.app.ui.foundation.widgets.showLoadError
@@ -387,11 +387,8 @@ private fun EpisodeScreenTabletVeryWide(
             ) {
 
                 val themeSettings = LocalThemeSettings.current
-                val isEpPageDarkTheme = when {
-                    themeSettings.alwaysDarkInEpisodePage -> true
-                    themeSettings.darkMode == DarkMode.AUTO -> isSystemInDarkThemeDetected()
-                    else -> themeSettings.darkMode == DarkMode.DARK
-                }
+                val isEpPageDarkTheme =
+                    themeSettings.alwaysDarkInEpisodePage || themeSettings.darkMode.isDark()
 
                 val needShadeBackground = !isEpPageDarkTheme && LocalPlatform.current.isAndroid()
 

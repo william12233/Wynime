@@ -32,7 +32,7 @@ import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,7 +45,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -318,7 +317,7 @@ fun EpisodeVideoImpl(
                 ) {
                     playerState.skip(it * 1000L)
                 }
-                val videoPropertiesState by playerState.mediaProperties.collectAsState(null)
+                val videoPropertiesState by playerState.mediaProperties.collectAsStateWithLifecycle(null)
                 val enableSwipeToSeek by remember {
                     derivedStateOf {
                         videoPropertiesState?.let { it.durationMillis != 0L } == true
@@ -452,8 +451,8 @@ fun EpisodeVideoImpl(
                             LocalActiveInputSource.current.hasSeenMouse,
                         )
                         if (expanded && audioLevelController != null && hasMouse) {
-                            val level by audioLevelController.levelFlow.collectAsState()
-                            val isMute by audioLevelController.muteFlow.collectAsState()
+                            val level by audioLevelController.levelFlow.collectAsStateWithLifecycle()
+                            val isMute by audioLevelController.muteFlow.collectAsStateWithLifecycle()
 
                             PlayerControllerDefaults.AudioIcon(
                                 level,
@@ -648,7 +647,7 @@ private fun EpisodeVideoTopBarActions(
     if (expanded) {
         if (videoEnhancement != null) {
             Box {
-                val mode by videoEnhancement.mode.collectAsState()
+                val mode by videoEnhancement.mode.collectAsStateWithLifecycle()
                 IconButton(
                     onClick = { showVideoEnhancementDropdown = true },
                     modifier = Modifier.testTag(TAG_VIDEO_ENHANCEMENT),
@@ -707,7 +706,7 @@ private fun EpisodeVideoTopBarActions(
             onDismissRequest = { showMoreDropdown = false },
         ) {
             if (!expanded && videoEnhancement != null) {
-                val mode by videoEnhancement.mode.collectAsState()
+                val mode by videoEnhancement.mode.collectAsStateWithLifecycle()
                 DropdownMenuItem(
                     text = { Text(videoEnhancementTitleText) },
                     onClick = {

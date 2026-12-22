@@ -34,8 +34,6 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import androidx.paging.compose.LazyPagingItems
-import kotlinx.coroutines.DelicateCoroutinesApi
-import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.launch
 import com.wynime.app.domain.foundation.LoadError
 import com.wynime.app.navigation.LocalNavigator
@@ -193,9 +191,6 @@ fun LoadErrorCard(
                                             clipboard.setClipEntryText(
                                                 e?.stackTraceToString() ?: "null",
                                             )
-                                        }
-                                        @OptIn(DelicateCoroutinesApi::class)
-                                        GlobalScope.launch {
                                             logger<LoadError>().error(e) {
                                                 "<User clicked copy, I'm just printing the stack trace>"
                                             }

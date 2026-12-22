@@ -378,7 +378,7 @@ internal fun SubjectDetailsMultiColumnPlaceholder(
                 .clip(RoundedCornerShape(16.dp))
             val coverUrl = subjectInfo?.imageLarge
             if (!coverUrl.isNullOrBlank()) {
-                AsyncImage(coverUrl, contentDescription = null, coverModifier, contentScale = ContentScale.Crop)
+                AsyncImage(coverUrl, contentDescription = null, coverModifier, contentScale = ContentScale.Crop, crossfade = true)
             } else {
                 Spacer(coverModifier.placeholder(true))
             }
@@ -455,6 +455,7 @@ private fun SubjectSidebar(
                 .ifThen(onClickCover != null) { clickable(onClick = checkNotNull(onClickCover)) }
                 .testTag(SUBJECT_COVER_IMAGE_TEST_TAG),
             contentScale = ContentScale.Crop,
+            crossfade = true,
             onSuccess = onCoverImageSuccess,
         )
 

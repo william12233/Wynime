@@ -26,6 +26,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItemsWithLifecycle
+import androidx.paging.compose.itemContentType
+import androidx.paging.compose.itemKey
 import com.wynime.app.data.models.subject.RelatedSubjectInfo
 import com.wynime.app.data.models.subject.SubjectRelation
 import com.wynime.app.navigation.LocalNavigator
@@ -80,7 +82,11 @@ fun RelatedSubjectsLazyRow(
         horizontalArrangement = Arrangement.spacedBy(spacing),
         contentPadding = contentPadding,
     ) {
-        items(items.itemCount) { i ->
+        items(
+            items.itemCount,
+            key = items.itemKey { "related-${it.subjectId}-${it.relation}" },
+            contentType = items.itemContentType { "related-subject" },
+        ) { i ->
             items[i]?.let { item ->
                 RelatedSubjectCard(item, onClick = { onClick(item) }, Modifier.width(itemWidth))
             }

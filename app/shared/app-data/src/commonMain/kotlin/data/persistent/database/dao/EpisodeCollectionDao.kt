@@ -157,8 +157,8 @@ interface EpisodeCollectionDao {
         type: UnifiedCollectionType = UnifiedCollectionType.DONE,
     )
 
-    @Query("""select * from episode_collection ORDER BY sortNumber ASC, sort ASC""")
-    fun all(): Flow<List<EpisodeCollectionEntity>>
+    @Query("""select * from episode_collection ORDER BY sortNumber ASC, sort ASC LIMIT :limit""")
+    fun all(limit: Int = Int.MAX_VALUE): Flow<List<EpisodeCollectionEntity>>
 
     @Query(
         """

@@ -15,8 +15,6 @@ import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItemsWithLifecycle
 import androidx.paging.compose.launchAsLazyPagingItemsIn
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.DelicateCoroutinesApi
-import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,16 +43,22 @@ fun <T : Any> SearchState<T>.collectItemsWithLifecycle(): LazyPagingItems<T> {
     val pager by pagerFlow.collectAsStateWithLifecycle(
         initialValue = pagerFlow.value,
     )
+    // Fresh empty pager per composition: PagingData instances must not be
+    // re-collected, and remember keeps the flow identity stable here.
+    val empty = remember { emptyPager() }
     @Suppress("UNCHECKED_CAST")
-    return (pager ?: emptyPager as Flow<PagingData<T>>).collectAsLazyPagingItemsWithLifecycle()
+    return (pager ?: empty as Flow<PagingData<T>>).collectAsLazyPagingItemsWithLifecycle()
 }
 
 fun <T : Any> SearchState<T>.launchAsItemsIn(
     scope: CoroutineScope,
-): LazyPagingItems<T> = pagerFlow.flatMapLatest { pager ->
+): LazyPagingItems<T> {
+    // cachedIn(scope) binds replay of the empty pager to the caller's scope.
     @Suppress("UNCHECKED_CAST")
-    pager ?: emptyPager as Flow<PagingData<T>>
-}.launchAsLazyPagingItemsIn(scope)
+    val empty = emptyPager().cachedIn(scope) as Flow<PagingData<T>>
+    return pagerFlow.flatMapLatest { pager -> pager ?: empty }
+        .launchAsLazyPagingItemsIn(scope)
+}
 
 @Composable
 fun <T : Any> SearchState<T>.collectHasQueryAsState(): State<Boolean> {
@@ -69,9 +73,7 @@ fun <T : Any> SearchState<T>.collectHasQueryAsState(): State<Boolean> {
     }
 }
 
-@OptIn(DelicateCoroutinesApi::class)
-@Stable
-private val emptyPager: Flow<PagingData<Any>> = flowOf(
+private fun emptyPager(): Flow<PagingData<Any>> = flowOf(
     PagingData.from(
         emptyList(),
         sourceLoadStates = LoadStates(
@@ -80,7 +82,7 @@ private val emptyPager: Flow<PagingData<Any>> = flowOf(
             LoadState.NotLoading(endOfPaginationReached = true),
         ),
     ),
-).cachedIn(GlobalScope)
+)
 
 @Stable
 class PagingSearchState<T : Any>(

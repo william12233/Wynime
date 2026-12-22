@@ -17,7 +17,6 @@ import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -31,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.wynime.app.ui.foundation.IconButton
 import com.wynime.app.ui.lang.Lang
 import com.wynime.app.ui.lang.foundation_paginated_list_next_group
 import com.wynime.app.ui.lang.foundation_paginated_list_previous_group

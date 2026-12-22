@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.RemoveRedEye
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -24,6 +23,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.wynime.app.data.models.preference.NsfwMode
+import com.wynime.app.ui.foundation.IconButton
 import com.wynime.app.ui.foundation.effects.blurEffect
 import com.wynime.app.ui.lang.Lang
 import com.wynime.app.ui.lang.foundation_nsfw_hidden

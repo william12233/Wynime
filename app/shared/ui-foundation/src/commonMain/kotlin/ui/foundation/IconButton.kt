@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -42,6 +43,9 @@ fun IconButton(
             .size(40.dp                                     )
             .clip(CircleShape)
             .background(color = Color.Transparent)
+            // Merge the icon's contentDescription into the button node so
+            // assistive tech announces one labelled button, not two nodes.
+            .semantics(mergeDescendants = true) {}
             .clickable(
                 onClick = onClick,
                 enabled = enabled,

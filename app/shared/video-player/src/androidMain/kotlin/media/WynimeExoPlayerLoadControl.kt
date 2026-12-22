@@ -18,5 +18,6 @@ internal fun wynimeExoPlayerLoadControl(): LoadControl {
                                                      DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
         )
         .setBackBuffer(backwardMs,                                      true)
+        .setTargetBufferBytes(PlayerBufferPolicy.EXO_TARGET_BUFFER_BYTES)
         .build()
 }

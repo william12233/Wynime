@@ -27,7 +27,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -84,7 +84,7 @@ fun PersonDetailsScreen(
     navigationIcon: @Composable () -> Unit = {},
     windowInsets: WindowInsets = TopAppBarDefaults.windowInsets,
 ) {
-    val details by vm.details.collectAsState()
+    val details by vm.details.collectAsStateWithLifecycle()
     val casts = vm.castsPager.collectAsLazyPagingItems()
     val works = vm.worksPager.collectAsLazyPagingItems()
 
@@ -123,7 +123,7 @@ fun CharacterDetailsScreen(
     navigationIcon: @Composable () -> Unit = {},
     windowInsets: WindowInsets = TopAppBarDefaults.windowInsets,
 ) {
-    val details by vm.details.collectAsState()
+    val details by vm.details.collectAsStateWithLifecycle()
     val subjects = vm.subjectsPager.collectAsLazyPagingItems()
 
     PeopleDetailsScaffold(
@@ -293,6 +293,7 @@ private fun PeopleDetailsScaffold(
                                     contentDescription = null,
                                     modifier = Modifier.matchParentSize(),
                                     contentScale = ContentScale.Fit,
+                                    crossfade = true,
                                     onSuccess = { result ->
                                         if (result.width > 0 && result.height > 0) {
                                             coverAspect = result.width.toFloat() / result.height
@@ -413,6 +414,7 @@ private fun PersonStrips(
         stringResource(Lang.person_details_casts),
         casts,
         onViewAll = { showAllCasts = true },
+        itemKey = { "cast-${it.subject.subjectId}-${it.character.id}" },
     ) { cast ->
         PeoplePortraitCard(
             imageUrl = cast.character.imageMedium,
@@ -425,6 +427,7 @@ private fun PersonStrips(
         stringResource(Lang.person_details_works),
         works,
         onViewAll = { showAllWorks = true },
+        itemKey = { work -> "work-${work.subject.subjectId}-" + work.positions.joinToString(",") { it.id.toString() } },
     ) { work ->
         PeopleSubjectCard(
             subject = work.subject,
@@ -534,6 +537,7 @@ private fun CharacterStrips(
         stringResource(Lang.person_details_character_subjects),
         subjects,
         onViewAll = { showAllSubjects = true },
+        itemKey = { "character-subject-${it.subject.subjectId}-${it.role.id}" },
     ) { item ->
         PeopleSubjectCard(
             subject = item.subject,

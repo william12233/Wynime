@@ -5,10 +5,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.wynime.app.ui.foundation.IconButton
+import com.wynime.app.ui.lang.Lang
+import com.wynime.app.ui.lang.downloads_episode_picker_back
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun BackNavigationIconButton(
@@ -21,7 +24,7 @@ fun BackNavigationIconButton(
     ) {
         Icon(
             Icons.AutoMirrored.Outlined.ArrowBack,
-            null,
+            stringResource(Lang.downloads_episode_picker_back),
         )
     }
 }

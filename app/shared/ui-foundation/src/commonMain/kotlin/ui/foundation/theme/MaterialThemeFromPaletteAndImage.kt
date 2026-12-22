@@ -16,7 +16,6 @@ import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamicColorScheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import com.wynime.app.data.models.preference.DarkMode
 import com.wynime.app.ui.foundation.resize
 import com.wynime.app.ui.foundation.themeColor
 
@@ -27,11 +26,7 @@ fun MaterialThemeFromPaletteAndImage(
     content: @Composable () -> Unit
 ) {
     val themeSettings = LocalThemeSettings.current
-    val isDark = when (themeSettings.darkMode) {
-        DarkMode.LIGHT -> false
-        DarkMode.DARK -> true
-        DarkMode.AUTO -> isSystemInDarkThemeDetected()
-    }
+    val isDark = themeSettings.darkMode.isDark()
     val useBlackBackground = themeSettings.useBlackBackground
 
     var colorScheme by remember { mutableStateOf<ColorScheme?>(null) }

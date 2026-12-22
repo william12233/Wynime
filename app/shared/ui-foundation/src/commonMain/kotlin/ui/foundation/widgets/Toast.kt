@@ -23,9 +23,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -42,6 +43,7 @@ import com.wynime.app.ui.lang.foundation_load_error_request_error
 import com.wynime.app.ui.lang.foundation_load_error_requires_login
 import com.wynime.app.ui.lang.foundation_load_error_service_unavailable
 import com.wynime.app.ui.lang.foundation_load_error_unknown_feedback
+import com.wynime.utils.logging.error
 import com.wynime.utils.logging.logger
 import com.wynime.utils.logging.warn
 import com.wynime.utils.platform.annotations.TestOnly
@@ -65,9 +67,24 @@ interface Toaster {
 
 private val logger = logger<Toaster>()
 
-@OptIn(DelicateCoroutinesApi::class)
+/**
+ * App-lifetime scope for rendering toast text: a [Toaster] outlives any one
+ * screen, and resolving the localized message must not be cancelled just
+ * because the caller left composition. Callers that own a suitable scope
+ * (e.g. a ViewModel) should pass it to [showLoadError] instead.
+ */
+private val toastScope = CoroutineScope(
+    SupervisorJob() + Dispatchers.Main + CoroutineExceptionHandler { _, throwable ->
+        logger.error(throwable) { "Failed to render load-error toast" }
+    },
+)
+
 fun Toaster.showLoadError(error: LoadError) {
-    GlobalScope.launch(Dispatchers.Main) {
+    showLoadError(error, toastScope)
+}
+
+fun Toaster.showLoadError(error: LoadError, scope: CoroutineScope) {
+    scope.launch {
         show(renderLoadErrorToastMessage(error))
     }
 

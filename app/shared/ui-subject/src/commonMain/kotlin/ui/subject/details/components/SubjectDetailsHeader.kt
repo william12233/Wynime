@@ -151,6 +151,7 @@ fun SubjectDetailsHeaderCompact(
                         .width(imageWidth)
                         .height(imageWidth / COVER_WIDTH_TO_HEIGHT_RATIO),
                     contentScale = ContentScale.Crop,
+                    crossfade = true,
                     crossfadeDurationMillis = 300,
                     onSuccess = onSuccess,
                 )
@@ -246,6 +247,7 @@ fun SubjectDetailsHeaderWide(
                         .width(imageWidth)
                         .height(imageWidth / COVER_WIDTH_TO_HEIGHT_RATIO),
                     contentScale = ContentScale.Crop,
+                    crossfade = true,
                     crossfadeDurationMillis = 300,
                     onSuccess = onCoverImageSuccess,
                 )

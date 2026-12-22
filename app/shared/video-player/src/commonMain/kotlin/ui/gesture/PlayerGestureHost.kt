@@ -60,7 +60,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -579,7 +581,45 @@ fun PlayerGestureHost(
         val useMediaAudioController = LocalPlatform.current.isDesktop()
         val playerFocusState = controllerState.focusState
 
+        val onVolumeUp: (Boolean) -> Unit = { fineAdjustment ->
+            if (useMediaAudioController) {
+                checkNotNull(audioLevelController)
+                if (fineAdjustment) audioLevelController.volumeUp(0.01f) else audioLevelController.volumeUp()
+                audioLevelController.setMute(false)
+                indicatorTasker.launch {
+                    indicatorState.showVolumeRange(audioLevelController.volume.value / audioLevelController.maxVolume)
+                }
+            } else {
+                audioController.increaseLevel(if (fineAdjustment) audioController.levelStep else 0.10f)
+                indicatorTasker.launch {
+                    indicatorState.showVolumeRange(audioController.level)
+                }
+            }
+        }
+        val onVolumeDown: (Boolean) -> Unit = { fineAdjustment ->
+            if (useMediaAudioController) {
+                checkNotNull(audioLevelController)
+                if (fineAdjustment) audioLevelController.volumeDown(0.01f) else audioLevelController.volumeDown()
+                audioLevelController.setMute(false)
+                indicatorTasker.launch {
+                    indicatorState.showVolumeRange(audioLevelController.volume.value / audioLevelController.maxVolume)
+                }
+            } else {
+                audioController.decreaseLevel(if (fineAdjustment) audioController.levelStep else 0.10f)
+                indicatorTasker.launch {
+                    indicatorState.showVolumeRange(audioController.level)
+                }
+            }
+        }
+        val volumeEnabled = !useMediaAudioController || audioLevelController != null
         val keyboardModifier = modifier
+            // Mouse-wheel volume (desktop): scroll up = louder. Initial pass so
+            // it does not fight seek-bar / list scrolling inside the player.
+            .onPointerEvent(PointerEventType.Scroll, PointerEventPass.Initial) { event ->
+                if (!volumeEnabled) return@onPointerEvent
+                val delta = event.changes.firstOrNull()?.scrollDelta?.y ?: 0f
+                if (delta < 0f) onVolumeUp(false) else if (delta > 0f) onVolumeDown(false)
+            }
             .testTag("VideoGestureHost")
             .playerKeyboardShortcuts(
                 seekerState = seekerState,
@@ -591,37 +631,9 @@ fun PlayerGestureHost(
                     playbackSpeedControllerState?.commitSpeed(it)
                     indicatorTasker.launch { indicatorState.showPlaybackSpeed(it) }
                 },
-                volumeEnabled = !useMediaAudioController || audioLevelController != null,
-                onVolumeUp = { fineAdjustment ->
-                    if (useMediaAudioController) {
-                        checkNotNull(audioLevelController)
-                        if (fineAdjustment) audioLevelController.volumeUp(0.01f) else audioLevelController.volumeUp()
-                        audioLevelController.setMute(false)
-                        indicatorTasker.launch {
-                            indicatorState.showVolumeRange(audioLevelController.volume.value / audioLevelController.maxVolume)
-                        }
-                    } else {
-                        audioController.increaseLevel(if (fineAdjustment) audioController.levelStep else 0.10f)
-                        indicatorTasker.launch {
-                            indicatorState.showVolumeRange(audioController.level)
-                        }
-                    }
-                },
-                onVolumeDown = { fineAdjustment ->
-                    if (useMediaAudioController) {
-                        checkNotNull(audioLevelController)
-                        if (fineAdjustment) audioLevelController.volumeDown(0.01f) else audioLevelController.volumeDown()
-                        audioLevelController.setMute(false)
-                        indicatorTasker.launch {
-                            indicatorState.showVolumeRange(audioLevelController.volume.value / audioLevelController.maxVolume)
-                        }
-                    } else {
-                        audioController.decreaseLevel(if (fineAdjustment) audioController.levelStep else 0.10f)
-                        indicatorTasker.launch {
-                            indicatorState.showVolumeRange(audioController.level)
-                        }
-                    }
-                },
+                volumeEnabled = volumeEnabled,
+                onVolumeUp = onVolumeUp,
+                onVolumeDown = onVolumeDown,
                 onTogglePauseResume = onTogglePauseResumeState,
                 onToggleFullscreen = remember(fullscreenState) { { fullscreenState.toggle() } },
                 onTogglePlayerStats = onTogglePlayerStats,

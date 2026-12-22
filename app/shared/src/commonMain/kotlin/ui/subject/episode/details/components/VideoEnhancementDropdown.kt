@@ -6,7 +6,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -25,7 +25,7 @@ fun VideoEnhancementDropdown(
     showDropdown: Boolean,
     onDismissRequest: () -> Unit,
 ) {
-    val mode by videoEnhancement.mode.collectAsState()
+    val mode by videoEnhancement.mode.collectAsStateWithLifecycle()
     val title = stringResource(Lang.video_player_video_enhancement)
     val performanceText = stringResource(Lang.video_player_performance)
     val qualityText = stringResource(Lang.video_player_quality)

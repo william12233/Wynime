@@ -7,7 +7,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
@@ -102,7 +102,7 @@ sealed class VideoSideSheetsController<P : PageTypeUpperBound<P>> {
 
 @Composable
 fun <P : PageTypeUpperBound<P>> VideoSideSheetsController<P>.hasPageAsState(): State<Boolean> {
-    return hasPageFlow.collectAsState(initial = false)
+    return hasPageFlow.collectAsStateWithLifecycle(initial = false)
 }
 
 @Composable

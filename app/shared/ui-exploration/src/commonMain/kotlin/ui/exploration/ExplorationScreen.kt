@@ -37,7 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -153,8 +153,8 @@ fun ExplorationScreen(
 
         TopAppBarDefaults.enterAlwaysScrollBehavior()
     }
-    val todayUpdatesState by state.todayUpdatesState.collectAsState()
-    val followedSubjectsState by state.followedSubjectsState.collectAsState()
+    val todayUpdatesState by state.todayUpdatesState.collectAsStateWithLifecycle()
+    val followedSubjectsState by state.followedSubjectsState.collectAsStateWithLifecycle()
     var showRecommendations by remember(state) { mutableStateOf(false) }
     val recommendationPager = if (showRecommendations) {
         state.recommendationPager.collectAsLazyPagingItemsWithLifecycle()
@@ -213,7 +213,7 @@ fun ExplorationScreen(
 
         val navigator = LocalNavigator.current
         val density = LocalDensity.current
-        val showHorizontalNavigateTip by state.horizontalScrollTipFlow.collectAsState(false)
+        val showHorizontalNavigateTip by state.horizontalScrollTipFlow.collectAsStateWithLifecycle(false)
         val toaster = LocalToaster.current
         val scope = rememberCoroutineScope()
         val horizontalScrollTip = stringResource(Lang.exploration_horizontal_scroll_tip)

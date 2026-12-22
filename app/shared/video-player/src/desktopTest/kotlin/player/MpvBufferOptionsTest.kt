@@ -7,6 +7,8 @@ class MpvBufferOptionsTest {
     @Test
     fun `forward buffer is expressed in seconds`() {
         assertEquals("120", mpvStartupOptions()["cache-secs"])
+        assertEquals("yes", mpvStartupOptions()["cache"])
+        assertEquals("120", mpvStartupOptions()["demuxer-readahead-secs"])
     }
 
     @Test

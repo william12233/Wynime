@@ -55,6 +55,7 @@ import com.github.panpf.sketch.transform.Transformation
 import com.github.panpf.sketch.transition.Transition
 import com.github.panpf.sketch.util.Size
 import com.github.panpf.sketch.util.asComposeImageBitmap
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import com.wynime.app.platform.LocalContext
@@ -71,8 +72,8 @@ import com.github.panpf.sketch.AsyncImage as SketchAsyncImage
 private const val MEBIBYTE = 1024L * 1024L
 private const val IMAGE_DOWNLOAD_CACHE_SIZE = 100L * MEBIBYTE
 
-private const val IMAGE_MEMORY_CACHE_SIZE = 64L * MEBIBYTE
 private const val ANI_IMAGE_CACHE_DIRECTORY = "image-cache"
+private const val IMAGE_REQUEST_SIZE_DEBOUNCE_MILLIS = 150L
 
 val LocalSketch = staticCompositionLocalOf<Sketch> {
     error("No Ani image loader provided")
@@ -132,7 +133,7 @@ fun AsyncImage(
     colorFilter: ColorFilter? = null,
     filterQuality: FilterQuality = defaultFilterQuality,
     clipToBounds: Boolean = true,
-    crossfade: Boolean? = null,
+    crossfade: Boolean = false,
     crossfadeDurationMillis: Int? = null,
     sizeToDisplay: Boolean = false,
 ) {
@@ -178,14 +179,25 @@ internal fun WynimeAsyncImage(
     colorFilter: ColorFilter? = null,
     filterQuality: FilterQuality = defaultFilterQuality,
     clipToBounds: Boolean = true,
-    crossfade: Boolean? = null,
+    crossfade: Boolean = false,
     crossfadeDurationMillis: Int? = null,
     sizeToDisplay: Boolean = false,
 ) {
     var requestSize by remember { mutableStateOf<IntSize?>(null) }
+    var pendingRequestSize by remember { mutableStateOf<IntSize?>(null) }
+    // Bucketed sizes (toWynimeImageRequestSize) already collapse small changes;
+    // debounce the rest so dragging a desktop window does not refetch per frame.
+    // The first measurement applies immediately so sizeToDisplay can start loading.
+    LaunchedEffect(pendingRequestSize) {
+        val pending = pendingRequestSize ?: return@LaunchedEffect
+        if (pending == requestSize) return@LaunchedEffect
+        delay(IMAGE_REQUEST_SIZE_DEBOUNCE_MILLIS)
+        requestSize = pending
+    }
     val measuredModifier = modifier.onSizeChanged { size ->
         if (!sizeToDisplay || (size.width > 0 && size.height > 0)) {
-            requestSize = size.toWynimeImageRequestSize()
+            val bucketed = size.toWynimeImageRequestSize()
+            if (requestSize == null) requestSize = bucketed else pendingRequestSize = bucketed
         }
     }
     if (sizeToDisplay && requestSize == null) {
@@ -229,14 +241,15 @@ internal fun WynimeAsyncImage(
 }
 
 internal fun ImageRequest.Builder.configureWynimeImageCrossfade(
-    crossfade: Boolean?,
+    crossfade: Boolean,
     crossfadeDurationMillis: Int? = null,
 ) {
+    // Default off: lists/grids scrolling fast should not pay a fade per item.
+    // Detail/hero callers opt in explicitly with crossfade = true.
     when {
-
-        crossfade == false -> transitionFactory(NoImageTransitionFactory)
+        !crossfade -> transitionFactory(NoImageTransitionFactory)
         crossfadeDurationMillis != null -> crossfade(crossfadeDurationMillis)
-        crossfade == true -> crossfade(true)
+        else -> crossfade(true)
     }
 }
 
@@ -410,6 +423,20 @@ private data class WynimeAlignmentScaleDecider(
     }
 }
 
+/**
+ * Image memory cache budget as a fraction of the process heap limit, clamped so
+ * low-RAM phones stay lean and desktops can actually use their RAM.
+ * Android: heap/8 within 32..128 MiB. Desktop: heap/8 within 64..256 MiB.
+ */
+internal fun imageMemoryCacheSizeBytes(maxMemoryBytes: Long, isDesktop: Boolean): Long {
+    val min = (if (isDesktop) 64L else 32L) * MEBIBYTE
+    val max = (if (isDesktop) 256L else 128L) * MEBIBYTE
+    if (maxMemoryBytes <= 0L) return min
+    return (maxMemoryBytes / 8L).coerceIn(min, max)
+}
+
+internal expect fun platformImageMemoryCacheSizeBytes(): Long
+
 internal fun IntSize.toWynimeImageRequestSize(): IntSize = IntSize(
     width = width.roundUpImageRequestDimension(),
     height = height.roundUpImageRequestDimension(),
@@ -432,7 +459,7 @@ internal fun createDefaultSketch(
 ): Sketch = Sketch.Builder(context).apply {
     componentLoaderEnabled(false)
 
-    memoryCache(LruMemoryCache(IMAGE_MEMORY_CACHE_SIZE))
+    memoryCache(LruMemoryCache(platformImageMemoryCacheSizeBytes()))
     downloadCacheOptions(
         DiskCache.Options(
             directory = cacheDirectory?.resolve("download"),
@@ -450,7 +477,7 @@ internal fun createDefaultSketch(
             memoryCachePolicy(CachePolicy.ENABLED)
 
             resultCachePolicy(CachePolicy.DISABLED)
-            crossfade(true)
+            crossfade(false)
         },
     )
     addComponents {

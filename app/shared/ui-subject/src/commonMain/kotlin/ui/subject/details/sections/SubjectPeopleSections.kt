@@ -32,6 +32,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.paging.compose.LazyPagingItems
+import androidx.paging.compose.itemContentType
+import androidx.paging.compose.itemKey
 import com.wynime.app.data.models.subject.RatingInfo
 import com.wynime.app.data.models.subject.RelatedCharacterInfo
 import com.wynime.app.data.models.subject.RelatedPersonInfo
@@ -160,7 +162,11 @@ fun CharactersSection(
             horizontalArrangement = Arrangement.spacedBy(itemSpacing),
             contentPadding = contentPadding,
         ) {
-            items(exposedCharacters.itemCount) { i ->
+            items(
+                exposedCharacters.itemCount,
+                key = exposedCharacters.itemKey { "character-${it.character.id}-${it.role.id}" },
+                contentType = exposedCharacters.itemContentType { "related-character" },
+            ) { i ->
                 val item = exposedCharacters[i] ?: return@items
                 CharacterAvatarCell(
                     item, itemWidth, avatarSize,

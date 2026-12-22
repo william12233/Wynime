@@ -18,7 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -127,7 +127,7 @@ private fun PersonPreviewContent(
     onDismissRequest: () -> Unit,
 ) {
     val vm = viewModel<PersonDetailsViewModel>(key = "person-preview-$personId") { PersonDetailsViewModel(personId) }
-    val details by vm.details.collectAsState()
+    val details by vm.details.collectAsStateWithLifecycle()
     Column {
         PreviewSheetHeader(details?.person?.displayName ?: "", onOpenFullPage, onDismissRequest)
         Column(
@@ -157,7 +157,7 @@ private fun CharacterPreviewContent(
     val vm = viewModel<CharacterDetailsViewModel>(key = "character-preview-$characterId") {
         CharacterDetailsViewModel(characterId)
     }
-    val details by vm.details.collectAsState()
+    val details by vm.details.collectAsStateWithLifecycle()
     Column {
         PreviewSheetHeader(details?.character?.displayName ?: "", onOpenFullPage, onDismissRequest)
         Column(

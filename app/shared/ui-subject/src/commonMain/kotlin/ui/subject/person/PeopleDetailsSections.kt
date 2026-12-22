@@ -42,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItemsWithLifecycle
+import androidx.paging.compose.itemContentType
+import androidx.paging.compose.itemKey
 import com.wynime.app.data.models.person.InfoboxRowInfo
 import com.wynime.app.data.models.person.PersonSubjectSummary
 import com.wynime.app.navigation.LocalNavigator
@@ -377,6 +379,8 @@ internal fun <T : Any> PeopleStripSection(
     modifier: Modifier = Modifier,
     onViewAll: (() -> Unit)? = null,
     itemSpacing: Dp = 12.dp,
+    // Stable unique key per item (id-based; composite where no single id exists).
+    itemKey: (T) -> Any,
     itemContent: @Composable (T) -> Unit,
 ) {
     if (items.itemCount == 0) return
@@ -387,7 +391,11 @@ internal fun <T : Any> PeopleStripSection(
             SectionHeader(title)
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(itemSpacing)) {
-            items(items.itemCount) { i ->
+            items(
+                items.itemCount,
+                key = items.itemKey(itemKey),
+                contentType = items.itemContentType { "people-strip-item" },
+            ) { i ->
                 val item = items[i] ?: return@items
                 itemContent(item)
             }

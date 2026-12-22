@@ -38,11 +38,7 @@ expect fun appColorScheme(
     seedColor: Color = LocalThemeSettings.current.seedColor,
     useDynamicTheme: Boolean = LocalThemeSettings.current.useDynamicTheme,
     useBlackBackground: Boolean = LocalThemeSettings.current.useBlackBackground,
-    isDark: Boolean = when (LocalThemeSettings.current.darkMode) {
-        DarkMode.LIGHT -> false
-        DarkMode.DARK -> true
-        DarkMode.AUTO -> isSystemInDarkThemeDetected()
-    },
+    isDark: Boolean = LocalThemeSettings.current.darkMode.isDark(),
 ): ColorScheme
 
 @Composable
@@ -56,11 +52,7 @@ fun WynimeTheme(
     content: @Composable () -> Unit,
 ) {
     val platformFontFamily = LocalPlatformFontFamily.current
-    val isDark = when (darkModeOverride ?: LocalThemeSettings.current.darkMode) {
-        DarkMode.LIGHT -> false
-        DarkMode.DARK -> true
-        DarkMode.AUTO -> isSystemInDarkThemeDetected()
-    }
+    val isDark = (darkModeOverride ?: LocalThemeSettings.current.darkMode).isDark()
     val colorScheme = appColorScheme(isDark = isDark)
 
     val darkOnSurface = if (isDark) colorScheme.onSurface else appColorScheme(isDark = true).onSurface

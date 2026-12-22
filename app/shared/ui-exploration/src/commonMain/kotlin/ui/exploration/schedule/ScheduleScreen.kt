@@ -275,7 +275,7 @@ fun ScheduleScreenContent(
                     horizontalArrangement = Arrangement.spacedBy(layoutParams.pageSpacing),
                     state = state.lazyListState,
                 ) {
-                    items(state.days) { day ->
+                    items(state.days, key = { it.date.toString() }, contentType = { "schedule-day" }) { day ->
                         val widthModifier = when (val pageSize = layoutParams.pageSize) {
                             PageSize.Fill -> Modifier.fillMaxWidth()
                             is PageSize.Fixed -> Modifier.width(pageSize.pageSize)

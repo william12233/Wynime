@@ -1,5 +1,8 @@
 package com.wynime.utils.httpdownloader
 
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.timeout
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.HttpStatement
@@ -852,6 +855,7 @@ open class KtorHttpDownloader(
             client.use {
                 prepareGet(url) {
                     rangeOptions.headers.forEach { (k, v) -> header(k, v) }
+                    downloadTimeout(rangeOptions)
                 }.execute { response ->
                     when (response.status.value) {
                         206 -> {
@@ -1358,6 +1362,7 @@ open class KtorHttpDownloader(
         return client.use {
             prepareGet(url) {
                 options.headers.forEach { (k, v) -> header(k, v) }
+                downloadTimeout(options)
             }.let { statement -> block(statement) }
         }
     }
@@ -1502,3 +1507,17 @@ private fun SegmentInfo.localPlaylistPath(): String =
 
 private fun String.stablePathId(): String =
     hashCode().toUInt().toString(16)
+
+/**
+ * Long-transfer tier: a segment/range download may legitimately run far
+ * longer than the general client's 60s request timeout, so the total
+ * request timeout is unbounded here and liveness is governed by the
+ * connect/socket (read) timeouts from [DownloadOptions] instead.
+ */
+private fun HttpRequestBuilder.downloadTimeout(options: DownloadOptions) {
+    timeout {
+        requestTimeoutMillis = HttpTimeout.INFINITE_TIMEOUT_MS
+        connectTimeoutMillis = options.connectTimeoutMs
+        socketTimeoutMillis = options.readTimeoutMs
+    }
+}

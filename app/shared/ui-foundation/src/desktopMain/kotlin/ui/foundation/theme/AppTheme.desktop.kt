@@ -2,7 +2,7 @@ package com.wynime.app.ui.foundation.theme
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
@@ -21,7 +21,7 @@ actual fun appColorScheme(
     isDark: Boolean,
 ): ColorScheme {
     val actualSeedColor = if (useDynamicTheme && isPlatformSupportDynamicTheme()) {
-        val currentWindowColor by LocalPlatformWindow.current.accentColor.collectAsState(Color.Unspecified)
+        val currentWindowColor by LocalPlatformWindow.current.accentColor.collectAsStateWithLifecycle(Color.Unspecified)
 
         currentWindowColor.takeOrElse { seedColor }
     } else {

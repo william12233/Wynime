@@ -15,7 +15,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamicColorScheme
-import com.wynime.app.data.models.preference.DarkMode
 import com.wynime.app.platform.findActivity
 
 @Composable
@@ -56,11 +55,7 @@ actual fun appColorScheme(
 
 @Composable
 fun SystemBarColorEffect(
-    isDark: Boolean = when (LocalThemeSettings.current.darkMode) {
-        DarkMode.LIGHT -> false
-        DarkMode.DARK -> true
-        DarkMode.AUTO -> isSystemInDarkThemeDetected()
-    },
+    isDark: Boolean = LocalThemeSettings.current.darkMode.isDark(),
 ) {
 
     val activity = LocalContext.current.findActivity() as? ComponentActivity

@@ -12,7 +12,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,7 +31,6 @@ import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.sun.jna.platform.win32.Advapi32Util
 import com.sun.jna.platform.win32.WinReg
@@ -49,7 +48,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import com.wynime.app.data.models.preference.DarkMode
 import com.wynime.app.data.models.preference.DebugSettings
 import com.wynime.app.data.models.preference.UISettings
 import com.wynime.app.data.repository.SavedWindowState
@@ -101,6 +99,7 @@ import com.wynime.app.ui.foundation.navigation.BackKeyEventHandler
 import com.wynime.app.ui.foundation.theme.WynimeThemeDefaults
 import com.wynime.app.ui.foundation.theme.LocalSystemDarkThemeOverride
 import com.wynime.app.ui.foundation.theme.LocalThemeSettings
+import com.wynime.app.ui.foundation.theme.isDark
 import com.wynime.app.ui.foundation.theme.isSystemInDarkThemeDetected
 import com.wynime.app.ui.foundation.widgets.LocalToaster
 import com.wynime.app.ui.foundation.widgets.Toast
@@ -443,7 +442,7 @@ object WynimeDesktop {
                 }
             }
 
-            val uiSettings by settingsRepository.uiSettings.flow.collectAsState(UISettings.Default)
+            val uiSettings by settingsRepository.uiSettings.flow.collectAsStateWithLifecycle(UISettings.Default)
 
             val alwaysOnTopState = remember { mutableStateOf(false) }
             val trayState = rememberWynimeTrayState()
@@ -632,11 +631,7 @@ private fun FrameWindowScope.MainWindowContent(
         val navContainerColor = WynimeThemeDefaults.navigationContainerColor
 
         val isTitleBarDark = remember(themeSettings, systemIsDark) {
-            when (themeSettings.darkMode) {
-                DarkMode.AUTO -> systemIsDark
-                DarkMode.LIGHT -> false
-                DarkMode.DARK -> true
-            }
+            themeSettings.darkMode.isDark(systemIsDark)
         }
         DisposableEffect(isTitleBarDark, navContainerColor, titleBarThemeController) {
             window.setTitleBar(navContainerColor, isTitleBarDark)

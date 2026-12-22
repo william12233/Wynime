@@ -43,16 +43,27 @@ fun createDefaultHttpClient(
             request.method in RETRYABLE_METHODS &&
                 (cause is IOException || cause is ServerResponseException)
         }
+        // 429 is deliberately not retried: the server asked us to slow down
+        // (Retry-After), and blind retries only amplify the rate limiting.
+        // The 429 surfaces to the caller, which can back off / show it.
         retryIf { request, response ->
             request.method in RETRYABLE_METHODS &&
                 (response.status == HttpStatusCode.RequestTimeout ||
-                    response.status == HttpStatusCode.TooManyRequests ||
                     response.status.value in 500..599)
         }
     }
     install(HttpCookies)
+    // NOTE: HttpCache is intentionally not installed. Ktor's default public
+    // (shared) storage keys by URL/Vary only, while these clients are pooled
+    // by feature set -- not by account -- and carry Authorization/cookies.
+    // Caching here could serve one account's authorized response to another.
+    // Revisit only with per-account private storage or a dedicated
+    // unauthenticated static-resource client with a platform cache directory.
     install(HttpTimeout) {
-        requestTimeoutMillis = 300_000
+        // General API tier. Long transfers (episode downloads, SSE, app
+        // update) override per-request / per-client with a long or infinite
+        // request timeout; see KtorHttpDownloader and SseFeatureHandler.
+        requestTimeoutMillis = 60_000
         connectTimeoutMillis = 30_000
         socketTimeoutMillis = 30_000
     }

@@ -18,7 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -26,13 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import com.wynime.app.data.network.CollectionRemovalService
-import com.wynime.app.data.repository.RepositoryRequestError
 import com.wynime.app.domain.foundation.LoadError
-import com.wynime.app.navigation.OpenBrowserResult
-import com.wynime.app.platform.LocalContext
-import com.wynime.app.platform.navigation.LocalBrowserNavigator
 import com.wynime.app.tools.MonoTasker
 import com.wynime.app.ui.external.placeholder.placeholder
 import com.wynime.app.ui.lang.*
@@ -41,7 +34,6 @@ import com.wynime.app.ui.foundation.widgets.showLoadError
 import com.wynime.datasources.api.topic.UnifiedCollectionType
 import com.wynime.utils.platform.annotations.TestOnly
 import org.jetbrains.compose.resources.*
-import org.koin.mp.KoinPlatform
 import kotlin.coroutines.cancellation.CancellationException
 
 interface SubjectCollectionTypeEditActions {
@@ -184,16 +176,12 @@ fun EditableSubjectCollectionTypeButton(
 
     val scope = rememberCoroutineScope()
     val toaster = LocalToaster.current
-    val prepareRemoval = rememberSubjectCollectionRemovalPreparation(subjectId)
+    // 取消收藏只寫本機 + cloud 佇列，Bangumi 真刪由後端 removal job 代行，不跳瀏覽器。
     val setSelfCollectionType: suspend (UnifiedCollectionType) -> LoadError? = remember(
         onSetSelfCollectionType,
-        prepareRemoval,
     ) {
         { newType: UnifiedCollectionType ->
             try {
-                if (newType == UnifiedCollectionType.NOT_COLLECTED) {
-                    prepareRemoval()
-                }
                 onSetSelfCollectionType(newType)
             } catch (e: CancellationException) {
                 throw e
@@ -220,41 +208,9 @@ fun EditableSubjectCollectionTypeButton(
 fun rememberSubjectCollectionTypeSetter(
     state: EditableSubjectCollectionTypeState,
 ): suspend (UnifiedCollectionType) -> LoadError? {
-    val prepareRemoval = rememberSubjectCollectionRemovalPreparation(state.subjectId)
-
-    return remember(state, prepareRemoval) {
+    return remember(state) {
         { newType ->
-            state.setSelfCollectionType(newType) {
-                if (newType == UnifiedCollectionType.NOT_COLLECTED) {
-                    prepareRemoval()
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun rememberSubjectCollectionRemovalPreparation(
-    subjectId: Int?,
-): suspend () -> Unit {
-    val context = LocalContext.current
-    val browserNavigator = LocalBrowserNavigator.current
-
-    return remember(subjectId, context, browserNavigator) {
-        {
-            if (subjectId != null) {
-                val removalService = KoinPlatform.getKoin().get<CollectionRemovalService>()
-                val url = removalService.start(subjectId)
-                val result = withContext(Dispatchers.Main.immediate) {
-                    browserNavigator.openBrowser(context, url)
-                }
-                if (result is OpenBrowserResult.Failure) {
-                    throw RepositoryRequestError(
-                        "無法開啟 Bangumi 網頁，取消收藏尚未送出",
-                        cause = result.throwable,
-                    )
-                }
-            }
+            state.setSelfCollectionType(newType)
         }
     }
 }

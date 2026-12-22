@@ -1,12 +1,20 @@
 package com.wynime.app.ui.settings.account
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,7 +71,106 @@ fun SettingsScope.ProfileGroup(
     val accountError by accountVm.error.collectAsStateWithLifecycle()
     val waiting by accountVm.waiting.collectAsStateWithLifecycle()
     val accountBusy by accountVm.busy.collectAsStateWithLifecycle()
+    val webSessionStatus by accountVm.webSessionStatus.collectAsStateWithLifecycle()
+    val removalJobs by accountVm.removalJobs.collectAsStateWithLifecycle()
+    val webLoginBrowser by accountVm.webLoginBrowser.collectAsStateWithLifecycle()
     var confirmDeletion by remember(account?.accountId) { mutableStateOf(false) }
+    var confirmLogout by remember { mutableStateOf(false) }
+    var confirmUnlink by remember { mutableStateOf(false) }
+    var webSessionConsent by remember { mutableStateOf(false) }
+    LaunchedEffect(account?.accountId, account?.bangumiLinked) {
+        if (account?.bangumiLinked == true) accountVm.refreshWebSessionAndJobs()
+    }
+    if (confirmLogout) {
+        AlertDialog(
+            onDismissRequest = { confirmLogout = false },
+            title = { Text("登出 Wynime 帳號？") },
+            text = {
+                Text(
+                    "將清除此裝置的 Wynime session、legacy Bangumi session、本機收藏狀態、" +
+                        "播放歷史、搜尋紀錄與未同步的變更。雲端資料保留，重新登入同一帳號可同步回來。",
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmLogout = false }) { Text("取消") }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmLogout = false
+                    scope.launch { accountVm.logout() }
+                }) { Text("登出並清除本機資料") }
+            },
+        )
+    }
+    if (confirmUnlink) {
+        AlertDialog(
+            onDismissRequest = { confirmUnlink = false },
+            title = { Text("解除綁定 Bangumi？") },
+            text = {
+                Text(
+                    "Wynime 帳號的收藏與進度保留；尚未同步到 Bangumi 的變更將被隔離，" +
+                        "不會推向之後改綁的 Bangumi 帳號，可在同步詳情確認後重送或捨棄。" +
+                        "伺服器保存的 Bangumi 網頁授權也會失效。",
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmUnlink = false }) { Text("取消") }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmUnlink = false
+                    scope.launch { accountVm.unlinkBangumi() }
+                }) { Text("解除綁定") }
+            },
+        )
+    }
+    if (webSessionConsent) {
+        AlertDialog(
+            onDismissRequest = { webSessionConsent = false },
+            title = { Text("授權 Bangumi 網頁登入？") },
+            text = {
+                Text(
+                    "用途：Bangumi 公開 API 無法刪除收藏。授權後，Wynime 伺服器會加密保存" +
+                        "你的 Bangumi 網頁登入 cookie（chii_*），在你取消收藏時代替你到 bgm.tv 真正刪除。\n\n" +
+                        "風險：持有此 cookie 的人可冒用你的 Bangumi 網頁登入。伺服器以加密方式保存、" +
+                        "不提供讀回，你可隨時在本頁撤銷並銷毀；解除綁定或刪除帳號也會清除。" +
+                        "不授權也可以用，只是取消收藏不會同步刪除 Bangumi 端。",
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { webSessionConsent = false }) { Text("不授權") }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    webSessionConsent = false
+                    scope.launch { accountVm.startBangumiWebLogin() }
+                }) { Text("同意並登入") }
+            },
+        )
+    }
+    webLoginBrowser?.let { browser ->
+        Dialog(
+            onDismissRequest = { accountVm.cancelBangumiWebLogin() },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxWidth()) {
+                    TextButton(onClick = { accountVm.cancelBangumiWebLogin() }) { Text("取消") }
+                    Text(
+                        "登入 Bangumi 後按「完成授權」",
+                        modifier = Modifier.weight(1f).padding(top = 12.dp),
+                    )
+                    Button(
+                        onClick = { scope.launch { accountVm.finishBangumiWebLogin() } },
+                        enabled = !accountBusy,
+                    ) { Text("完成授權") }
+                }
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    browser.View(Modifier.fillMaxSize())
+                }
+            }
+        }
+    }
     if (confirmDeletion) {
         account?.email?.takeIf { it.isNotBlank() }?.let { email ->
             DeleteWynimeAccountDialog(
@@ -173,8 +280,8 @@ fun SettingsScope.ProfileGroup(
                 }
                 TextItem(
                     title = { Text("登出 Wynime 帳號") },
-                    description = { Text("清除此裝置的 Wynime 帳號 session。") },
-                    onClick = { scope.launch { accountVm.logout() } },
+                    description = { Text("清除此裝置的 session 與本機帳號資料；雲端資料保留。") },
+                    onClick = { confirmLogout = true },
                     modifier = Modifier.testTag("wynime-logout"),
                 )
                 account?.email?.takeIf { it.isNotBlank() }?.let {
@@ -198,6 +305,88 @@ fun SettingsScope.ProfileGroup(
                         modifier = Modifier.testTag("bangumi-tracking-sync-entry"),
                     )
                     TextItem(
+                        title = { Text("同步詳情") },
+                        description = { Text("同步狀態、上次同步時間、待傳與隔離佇列。") },
+                        onClick = onNavigateToBangumiSync,
+                        modifier = Modifier.testTag("wynime-sync-details-entry"),
+                    )
+                    TextItem(
+                        title = {
+                            Text(
+                                when (webSessionStatus?.status) {
+                                    "active" -> "Bangumi 網頁授權：已授權"
+                                    "invalid" -> "Bangumi 網頁授權：已失效，請重新登入"
+                                    else -> "Bangumi 網頁授權：未授權"
+                                },
+                            )
+                        },
+                        description = {
+                            Text(
+                                if (!accountVm.webLoginSupported) {
+                                    "此平台不支援 app 內網頁登入，取消收藏不會自動真刪 Bangumi 端。"
+                                } else if (webSessionStatus?.authorized == true) {
+                                    "取消收藏會自動在 Bangumi 真刪。點按可撤銷並銷毀授權。"
+                                } else {
+                                    "授權後取消收藏會自動在 Bangumi 真刪，不需跳瀏覽器手刪。"
+                                },
+                            )
+                        },
+                        onClick = if (accountBusy || !accountVm.webLoginSupported) null else {
+                            {
+                                if (webSessionStatus?.authorized == true) {
+                                    scope.launch { accountVm.revokeBangumiWebSession() }
+                                } else {
+                                    webSessionConsent = true
+                                }
+                            }
+                        },
+                        modifier = Modifier.testTag("wynime-bangumi-web-session"),
+                    )
+                    run {
+                        val pendingJobs = removalJobs.filter {
+                            it.status in listOf("queued", "running", "awaiting_auth", "failed")
+                        }
+                        if (pendingJobs.isNotEmpty()) {
+                            TextItem(
+                                title = { Text("待刪收藏 ${pendingJobs.size} 筆") },
+                                description = {
+                                    Text(
+                                        "等待中 ${pendingJobs.count { it.status == "queued" || it.status == "running" }} · " +
+                                            "需重新授權 ${pendingJobs.count { it.status == "awaiting_auth" }} · " +
+                                            "失敗 ${pendingJobs.count { it.status == "failed" }}",
+                                    )
+                                },
+                                onClick = { scope.launch { accountVm.refreshWebSessionAndJobs() } },
+                                modifier = Modifier.testTag("wynime-removal-jobs-summary"),
+                            )
+                            for (job in pendingJobs.filter { it.status == "failed" || it.status == "awaiting_auth" }) {
+                                TextItem(
+                                    title = { Text("條目 ${job.subjectId} 刪除${if (job.status == "failed") "失敗" else "等待授權"}") },
+                                    description = {
+                                        Text(
+                                            job.lastError
+                                                ?: if (job.status == "awaiting_auth") {
+                                                    "請先完成 Bangumi 網頁授權，待刪會自動繼續。"
+                                                } else {
+                                                    "點按重試刪除。"
+                                                },
+                                        )
+                                    },
+                                    onClick = if (accountBusy) null else {
+                                        {
+                                            if (job.status == "awaiting_auth") {
+                                                webSessionConsent = true
+                                            } else {
+                                                scope.launch { accountVm.retryRemovalJob(job.subjectId) }
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("wynime-removal-job-" + job.subjectId),
+                                )
+                            }
+                        }
+                    }
+                    TextItem(
                         title = { Text("重新授權 Bangumi") },
                         description = { Text("僅在授權失效時使用。Wynime 帳號會保持登入。") },
                         onClick = if (accountBusy) null else { {
@@ -208,7 +397,7 @@ fun SettingsScope.ProfileGroup(
                     TextItem(
                         title = { Text("解除綁定 Bangumi") },
                         description = { Text("保留 Wynime 帳號的收藏與進度。") },
-                        onClick = if (accountBusy) null else { { scope.launch { accountVm.unlinkBangumi() } } },
+                        onClick = if (accountBusy) null else { { confirmUnlink = true } },
                         modifier = Modifier.testTag("wynime-bangumi-unlink"),
                     )
                 }

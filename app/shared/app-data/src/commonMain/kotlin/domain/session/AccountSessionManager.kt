@@ -6,6 +6,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import com.wynime.app.data.network.BangumiRemovalJobResponse
+import com.wynime.app.data.network.BangumiWebSessionCookieInput
+import com.wynime.app.data.network.BangumiWebSessionStatusResponse
+import com.wynime.app.data.network.BangumiWebSessionUploadRequest
 import com.wynime.app.data.network.WynimeCloudClient
 import com.wynime.app.data.repository.user.TokenRepository
 import com.wynime.app.data.repository.user.TokenSave
@@ -208,6 +212,48 @@ class AccountSessionManager(
         val status = cloudClient.getBangumiLinkStatus(token)
         tokenRepository.updateAccountSave { it.copy(bangumiLinked = status.bangumiLinked) }
         return status.bangumiLinked
+    }
+
+    suspend fun bangumiWebSessionStatus(): BangumiWebSessionStatusResponse? {
+        val token = validAccessToken() ?: return null
+        return cloudClient.getBangumiWebSessionStatus(token)
+    }
+
+    suspend fun uploadBangumiWebSession(
+        cookies: List<BangumiWebSessionCookieInput>,
+        userAgent: String?,
+        expiresAtMillis: Long?,
+    ): BangumiWebSessionStatusResponse? {
+        val token = validAccessToken() ?: return null
+        return cloudClient.uploadBangumiWebSession(
+            token,
+            BangumiWebSessionUploadRequest(
+                cookies = cookies,
+                userAgent = userAgent,
+                expiresAt = expiresAtMillis,
+            ),
+        )
+    }
+
+    /** 撤銷並銷毀伺服器保存的 Bangumi web session；待刪 job 會暫停。 */
+    suspend fun revokeBangumiWebSession(): Int? {
+        val token = validAccessToken() ?: return null
+        return cloudClient.deleteBangumiWebSession(token).pausedJobs
+    }
+
+    suspend fun bangumiRemovalJobs(): List<BangumiRemovalJobResponse> {
+        val token = validAccessToken() ?: return emptyList()
+        return cloudClient.listBangumiRemovalJobs(token).jobs
+    }
+
+    suspend fun retryBangumiRemovalJob(subjectId: Int) {
+        val token = validAccessToken() ?: return
+        cloudClient.retryBangumiRemovalJob(token, subjectId)
+    }
+
+    suspend fun cancelBangumiRemovalJob(subjectId: Int) {
+        val token = validAccessToken() ?: return
+        cloudClient.cancelBangumiRemovalJob(token, subjectId)
     }
 
     private suspend fun currentDeviceId(): String {

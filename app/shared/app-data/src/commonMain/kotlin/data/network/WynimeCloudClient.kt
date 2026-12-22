@@ -21,6 +21,7 @@ import com.wynime.cloud.models.RevokeDeviceRequest
 import io.ktor.client.call.body
 import io.ktor.client.plugins.ClientRequestException
 import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
@@ -158,6 +159,55 @@ class WynimeCloudClient(
         }.body()
     }
 
+    // 以下 web-session / removal-jobs 為手寫包裝：cloud-client 生成碼尚未包含
+    // 第三期後端 endpoint。Codex 需跑 ./gradlew generateOpenApiForAnimeko
+    // 重生成後改用生成 client，勿手寫生成碼。
+    suspend fun uploadBangumiWebSession(
+        accessToken: String,
+        request: BangumiWebSessionUploadRequest,
+    ): BangumiWebSessionStatusResponse = use { httpClient ->
+        httpClient.post("$BASE_URL/api/v1/account/bangumi/web-session") {
+            bearerAuth(accessToken)
+            contentType(ContentType.Application.Json)
+            setBody(request)
+        }.body()
+    }
+
+    suspend fun getBangumiWebSessionStatus(accessToken: String): BangumiWebSessionStatusResponse =
+        use { httpClient ->
+            httpClient.get("$BASE_URL/api/v1/account/bangumi/web-session") {
+                bearerAuth(accessToken)
+            }.body()
+        }
+
+    suspend fun deleteBangumiWebSession(accessToken: String): BangumiWebSessionDeleteResponse =
+        use { httpClient ->
+            httpClient.delete("$BASE_URL/api/v1/account/bangumi/web-session") {
+                bearerAuth(accessToken)
+            }.body()
+        }
+
+    suspend fun listBangumiRemovalJobs(accessToken: String): BangumiRemovalJobListResponse =
+        use { httpClient ->
+            httpClient.get("$BASE_URL/api/v1/account/bangumi/removal-jobs") {
+                bearerAuth(accessToken)
+            }.body()
+        }
+
+    suspend fun retryBangumiRemovalJob(accessToken: String, subjectId: Int): BangumiRemovalJobResponse =
+        use { httpClient ->
+            httpClient.post("$BASE_URL/api/v1/account/bangumi/removal-jobs/$subjectId/retry") {
+                bearerAuth(accessToken)
+            }.body()
+        }
+
+    suspend fun cancelBangumiRemovalJob(accessToken: String, subjectId: Int): BangumiRemovalJobResponse =
+        use { httpClient ->
+            httpClient.post("$BASE_URL/api/v1/account/bangumi/removal-jobs/$subjectId/cancel") {
+                bearerAuth(accessToken)
+            }.body()
+        }
+
     suspend fun syncPlayback(
         sessionToken: String,
         request: WynimePlaybackSyncRequest,
@@ -262,4 +312,57 @@ data class WynimePlaybackAcceptedChange(
     val subjectId: Int,
     val episodeId: Int,
     val revision: Long,
+)
+
+
+@Serializable
+data class BangumiWebSessionCookieInput(
+    val name: String,
+    val value: String,
+)
+
+@Serializable
+data class BangumiWebSessionUploadRequest(
+    val cookies: List<BangumiWebSessionCookieInput>,
+    val userAgent: String? = null,
+    val expiresAt: Long? = null,
+)
+
+@Serializable
+data class BangumiWebSessionStatusResponse(
+    val authorized: Boolean = false,
+    val status: String = "missing",
+    val cookieNames: List<String> = emptyList(),
+    val userAgent: String? = null,
+    val expiresAtMillis: Long? = null,
+    val lastVerifiedAtMillis: Long? = null,
+    val updatedAtMillis: Long? = null,
+    val resumedJobs: Int = 0,
+)
+
+@Serializable
+data class BangumiWebSessionDeleteResponse(
+    val ok: Boolean = false,
+    val deleted: Boolean = false,
+    val pausedJobs: Int = 0,
+)
+
+@Serializable
+data class BangumiRemovalJobResponse(
+    val jobId: String = "",
+    val subjectId: Int = 0,
+    val mutationId: String? = null,
+    val status: String = "queued",
+    val attempts: Int = 0,
+    val nextAttemptAtMillis: Long = 0,
+    val createdAtMillis: Long = 0,
+    val updatedAtMillis: Long = 0,
+    val lastError: String? = null,
+    val confirmedAtMillis: Long? = null,
+    val webUrl: String = "",
+)
+
+@Serializable
+data class BangumiRemovalJobListResponse(
+    val jobs: List<BangumiRemovalJobResponse> = emptyList(),
 )

@@ -1,6 +1,11 @@
 package com.wynime.app.ui.settings.account
 
+import com.wynime.app.data.network.BangumiRemovalJobResponse
+import com.wynime.app.data.network.BangumiWebSessionCookieInput
+import com.wynime.app.data.network.BangumiWebSessionStatusResponse
 import com.wynime.app.data.repository.subject.BangumiCollectionSyncCoordinator
+import com.wynime.app.domain.mediasource.web.captcha.CaptchaBrowser
+import com.wynime.app.domain.mediasource.web.captcha.CaptchaBrowserFactory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,6 +27,83 @@ class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
 
     val account = accountManager.account
     private val collectionSync: BangumiCollectionSyncCoordinator by inject()
+    private val browserFactory: CaptchaBrowserFactory by inject()
+
+    private val _webSessionStatus = MutableStateFlow<BangumiWebSessionStatusResponse?>(null)
+    val webSessionStatus = _webSessionStatus.asStateFlow()
+    private val _removalJobs = MutableStateFlow<List<BangumiRemovalJobResponse>>(emptyList())
+    val removalJobs = _removalJobs.asStateFlow()
+    private val _webLoginBrowser = MutableStateFlow<CaptchaBrowser?>(null)
+    val webLoginBrowser = _webLoginBrowser.asStateFlow()
+    val webLoginSupported: Boolean get() = browserFactory.isSupported
+
+    suspend fun refreshWebSessionAndJobs() {
+        runCatching { accountManager.bangumiWebSessionStatus() }
+            .onSuccess { _webSessionStatus.value = it }
+        runCatching { accountManager.bangumiRemovalJobs() }
+            .onSuccess { _removalJobs.value = it }
+    }
+
+    /** 開啟 app 內 WebView/CEF 登入 bgm.tv；登入完成後由使用者按「完成授權」擷取 cookie。 */
+    suspend fun startBangumiWebLogin() {
+        if (_webLoginBrowser.value != null) return
+        val browser = browserFactory.create()
+        _webLoginBrowser.value = browser
+        browser.navigate(BANGUMI_WEB_LOGIN_URL)
+    }
+
+    fun cancelBangumiWebLogin() {
+        _webLoginBrowser.value?.close()
+        _webLoginBrowser.value = null
+    }
+
+    suspend fun finishBangumiWebLogin() {
+        val browser = _webLoginBrowser.value ?: return
+        runBusy {
+            val cookies = browser.collectCookies(
+                listOf("https://bgm.tv/", "https://bgm.tv/login"),
+            ).filter { it.name.startsWith("chii_") && it.value.isNotBlank() }
+                .distinctBy { it.name }
+            check(cookies.isNotEmpty()) {
+                "尚未偵測到 Bangumi 登入狀態，請先在網頁完成登入再按完成授權。"
+            }
+            val status = accountManager.uploadBangumiWebSession(
+                cookies = cookies.map { BangumiWebSessionCookieInput(it.name, it.value) },
+                userAgent = browser.userAgent,
+                expiresAtMillis = cookies.mapNotNull { it.expiresEpochMillis }.minOrNull(),
+            )
+            _webSessionStatus.value = status
+            cancelBangumiWebLogin()
+            refreshWebSessionAndJobs()
+            _syncMessage.value = "Bangumi 網頁授權完成，取消收藏將自動在 Bangumi 真刪。"
+        }
+    }
+
+    suspend fun revokeBangumiWebSession() {
+        runBusy {
+            val paused = accountManager.revokeBangumiWebSession()
+            refreshWebSessionAndJobs()
+            _syncMessage.value = if (paused != null && paused > 0) {
+                "已撤銷並銷毀網頁授權，$paused 筆待刪已暫停。"
+            } else {
+                "已撤銷並銷毀網頁授權。"
+            }
+        }
+    }
+
+    suspend fun retryRemovalJob(subjectId: Int) {
+        runBusy {
+            accountManager.retryBangumiRemovalJob(subjectId)
+            refreshWebSessionAndJobs()
+        }
+    }
+
+    suspend fun cancelRemovalJob(subjectId: Int) {
+        runBusy {
+            accountManager.cancelBangumiRemovalJob(subjectId)
+            refreshWebSessionAndJobs()
+        }
+    }
     private val _syncMessage = MutableStateFlow<String?>(null)
     val syncMessage = _syncMessage.asStateFlow()
 
@@ -159,3 +241,6 @@ class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
         }
     }
 }
+
+
+private const val BANGUMI_WEB_LOGIN_URL = "https://bgm.tv/login"

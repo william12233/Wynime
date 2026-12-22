@@ -75,6 +75,8 @@ import com.wynime.app.domain.foundation.VersionExpiryService
 import com.wynime.app.domain.foundation.get
 import com.wynime.app.domain.foundation.withValue
 import com.wynime.app.domain.mature.DataStoreMatureLibraryRepository
+import com.wynime.app.domain.mature.MatureAccountIdentity
+import com.wynime.app.domain.mature.MatureSyncer
 import com.wynime.app.domain.mature.SourcePluginMatureBrowseProvider
 import com.wynime.app.domain.mature.MatureBrowseProvider
 import com.wynime.app.domain.mature.SourceDownloads
@@ -330,8 +332,13 @@ private fun KoinApplication.otherModules(
             scope = coroutineScope,
             signedInFlow = get<TokenRepository>().syncIdentity.map { !it.isNullOrBlank() },
             networkAvailableFlow = get<NetworkAvailabilityMonitor>().isAvailableFlow,
-            // Bangumi 網頁改動定期回拉（內部節流 5 分鐘）共用同一排程。
-            initialParticipants = listOf(get<BangumiTrackingSyncRepository>()),
+            // Bangumi 網頁改動定期回拉（內部節流 5 分鐘）共用同一排程；
+            // 成熟模式同步共用前景 30 秒 pull 與網路恢復觸發，
+            // 但不計入一般模式聚合同步狀態。
+            initialParticipants = listOf(
+                get<BangumiTrackingSyncRepository>(),
+                get<MatureSyncer>(),
+            ),
         )
     }
     single<BangumiCollectionSyncEnqueuer> { get<BangumiCollectionSyncer>() }
@@ -415,7 +422,33 @@ private fun KoinApplication.otherModules(
     single<MatureLibraryRepository> {
         DataStoreMatureLibraryRepository(
             store = getContext().dataStores.matureLibraryStore,
+            onLocalChange = { get<MatureSyncer>().requestSync() },
         )
+    }
+
+    single {
+        MatureSyncer(
+            store = getContext().dataStores.matureLibraryStore,
+            cloud = get<WynimeCloudClient>(),
+            accountFlow = get<AccountSessionManager>().account.map { save ->
+                save?.let {
+                    MatureAccountIdentity(
+                        accountId = it.accountId,
+                        email = it.email,
+                        displayName = it.displayName,
+                    )
+                }
+            },
+            // 成熟同步只用 Wynime 帳號 access token，不用 legacy session token。
+            accessTokenProvider = { get<AccountSessionManager>().validAccessToken() },
+            deviceIdProvider = {
+                get<SettingsRepository>().deviceIdentitySettings.flow.first().deviceId
+            },
+            scope = coroutineScope,
+            legacySessionFlow = get<TokenRepository>().syncIdentity.map { identity ->
+                identity != null && !identity.startsWith("account:")
+            },
+        ).also { it.start() }
     }
 
     single<SourcePluginRegistry> {

@@ -34,8 +34,20 @@ data class CloudSyncParticipantStatus(
 interface PeriodicSyncParticipant {
     val syncStatus: StateFlow<CloudSyncParticipantStatus>
 
+    /**
+     * 是否計入一般模式的聚合同步狀態。成熟模式參與者回傳 false：
+     * 共用前景排程與網路恢復觸發，但待傳筆數與失敗不進一般模式 UI。
+     */
+    val includeInAggregateStatus: Boolean get() = true
+
     /** 請求一次輕量 cursor pull/push；實作自行做冷卻合併與登入檢查。 */
     fun requestSync()
+
+    /** 離開 app 時推送待傳變更；預設不做事（一般模式 syncer 由 lifecycle 直接呼叫）。 */
+    suspend fun flushPending() {}
+
+    /** app 前景狀態變化通知；回前景時可觸發 pull。 */
+    fun onForegroundChanged(active: Boolean) {}
 }
 
 data class CloudSyncStatus(

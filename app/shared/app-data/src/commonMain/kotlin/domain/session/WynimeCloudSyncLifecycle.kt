@@ -45,6 +45,8 @@ class WynimeCloudSyncLifecycle(
     private val participants = MutableStateFlow<List<PeriodicSyncParticipant>>(
         listOf<PeriodicSyncParticipant>(collections, playback) + initialParticipants,
     )
+    /** 額外註冊的參與者（成熟模式等）；flush 與前景通知只送給這批。 */
+    private val extraParticipants = MutableStateFlow(initialParticipants)
     private val _status = MutableStateFlow(CloudSyncStatus())
     val status: StateFlow<CloudSyncStatus> = _status.asStateFlow()
 
@@ -55,8 +57,14 @@ class WynimeCloudSyncLifecycle(
         scope?.launch(CoroutineName("WynimeCloudSyncLifecycle.status")) {
             combine(participants, signedIn) { list, isSignedIn -> list to isSignedIn }
                 .flatMapLatest { (list, isSignedIn) ->
-                    combine(list.map { it.syncStatus }) { statuses ->
-                        CloudSyncStatus.aggregate(statuses.toList(), isSignedIn)
+                    // 不計入聚合的參與者（成熟模式）不影響一般模式同步指示。
+                    val aggregated = list.filter { it.includeInAggregateStatus }
+                    if (aggregated.isEmpty()) {
+                        flowOf(CloudSyncStatus(signedIn = isSignedIn))
+                    } else {
+                        combine(aggregated.map { it.syncStatus }) { statuses ->
+                            CloudSyncStatus.aggregate(statuses.toList(), isSignedIn)
+                        }
                     }
                 }
                 .collect { _status.value = it }
@@ -83,13 +91,18 @@ class WynimeCloudSyncLifecycle(
     /** 成熟模式等額外 syncer 的接入點；回傳取消註冊函數。 */
     fun registerParticipant(participant: PeriodicSyncParticipant): () -> Unit {
         participants.value = participants.value + participant
-        return { participants.value = participants.value - participant }
+        extraParticipants.value = extraParticipants.value + participant
+        return {
+            participants.value = participants.value - participant
+            extraParticipants.value = extraParticipants.value - participant
+        }
     }
 
     fun setForeground(active: Boolean) {
         foreground.value = active
         playback.setForeground(active)
         collections.setForeground(active)
+        extraParticipants.value.forEach { it.onForegroundChanged(active) }
     }
 
     fun requestCollectionPull() {
@@ -113,6 +126,9 @@ class WynimeCloudSyncLifecycle(
             coroutineScope {
                 launch { playback.flushPending() }
                 launch { collections.flushPending() }
+                extraParticipants.value.forEach { participant ->
+                    launch { participant.flushPending() }
+                }
             }
         }
     }

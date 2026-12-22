@@ -102,7 +102,7 @@ sealed class VideoSideSheetsController<P : PageTypeUpperBound<P>> {
 
 @Composable
 fun <P : PageTypeUpperBound<P>> VideoSideSheetsController<P>.hasPageAsState(): State<Boolean> {
-    return hasPageFlow.collectAsStateWithLifecycle(initial = false)
+    return hasPageFlow.collectAsStateWithLifecycle(initialValue = false)
 }
 
 @Composable

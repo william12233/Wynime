@@ -79,7 +79,7 @@ class MatureLibraryRepositoryTest {
     @Test
     fun `history progress saves coalesce pending ops per subject`() = runTest {
         val store = InMemoryDataStore(MatureLibraryData.Empty)
-        val repository = repository(store) { 100L }
+        val repository = repository(store, now = { 100L })
 
         repeat(3) { index ->
             repository.recordHistory(
@@ -105,7 +105,7 @@ class MatureLibraryRepositoryTest {
     @Test
     fun `search history is stored locally and never queued for sync`() = runTest {
         val store = InMemoryDataStore(MatureLibraryData.Empty)
-        val repository = repository(store) { 100L }
+        val repository = repository(store, now = { 100L })
 
         repository.addSearchHistory(" 關鍵字 ")
         repository.addSearchHistory("關鍵字")

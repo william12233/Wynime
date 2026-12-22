@@ -62,7 +62,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -612,13 +612,21 @@ fun PlayerGestureHost(
             }
         }
         val volumeEnabled = !useMediaAudioController || audioLevelController != null
+        val wheelUp by rememberUpdatedState(onVolumeUp)
+        val wheelDown by rememberUpdatedState(onVolumeDown)
         val keyboardModifier = modifier
             // Mouse-wheel volume (desktop): scroll up = louder. Initial pass so
             // it does not fight seek-bar / list scrolling inside the player.
-            .onPointerEvent(PointerEventType.Scroll, PointerEventPass.Initial) { event ->
-                if (!volumeEnabled) return@onPointerEvent
-                val delta = event.changes.firstOrNull()?.scrollDelta?.y ?: 0f
-                if (delta < 0f) onVolumeUp(false) else if (delta > 0f) onVolumeDown(false)
+            .pointerInput(volumeEnabled) {
+                if (!volumeEnabled) return@pointerInput
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.type != PointerEventType.Scroll) continue
+                        val delta = event.changes.firstOrNull()?.scrollDelta?.y ?: continue
+                        if (delta < 0f) wheelUp(false) else if (delta > 0f) wheelDown(false)
+                    }
+                }
             }
             .testTag("VideoGestureHost")
             .playerKeyboardShortcuts(

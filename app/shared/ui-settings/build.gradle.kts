@@ -19,6 +19,7 @@ kotlin {
         }
     }
     sourceSets.commonMain.dependencies {
+        implementation(projects.cloudClient)
         api(projects.app.shared.uiFoundation)
         api(projects.app.shared.uiAdaptive)
         implementation(libs.compose.components.resources)

@@ -51,7 +51,7 @@ class SourcePluginInstallerTest {
         val installer = createInstaller(repository, entry, artifact)
         var validated = false
 
-        val installed = installer.install(entry) { candidate ->
+        val installed = installer.install(entry, validateLoaded = { candidate ->
             validated = true
             assertTrue(File(candidate.artifactPath).isFile)
             val loaded = createSourcePluginLoader(object : Context() {}).load(
@@ -64,7 +64,7 @@ class SourcePluginInstallerTest {
             } finally {
                 loaded.close()
             }
-        }
+        })
 
         assertTrue(validated)
         assertEquals("fixture", repository.snapshot().plugins.single().id)
@@ -134,14 +134,14 @@ class SourcePluginInstallerTest {
         val first = createInstaller(repository, entry, artifact).install(entry)
         var validationCalls = 0
 
-        val repaired = createInstaller(repository, entry, artifact).install(entry) { candidate ->
+        val repaired = createInstaller(repository, entry, artifact).install(entry, validateLoaded = { candidate ->
             validationCalls++
             if (validationCalls == 1) {
                 assertEquals(first.artifactPath, candidate.artifactPath)
                 error("fixture load validation failed")
             }
             assertTrue(candidate.artifactPath.contains("staging"))
-        }
+        })
 
         assertEquals(2, validationCalls)
         assertEquals("1.0.0", repaired.version)
@@ -160,7 +160,7 @@ class SourcePluginInstallerTest {
         val updateInstaller = createInstaller(repository, update, artifact)
 
         assertFailsWith<IllegalStateException> {
-            updateInstaller.install(update) { error("fixture load validation failed") }
+            updateInstaller.install(update, validateLoaded = { error("fixture load validation failed") })
         }
 
         val current = repository.snapshot().plugins.single()
@@ -248,7 +248,7 @@ class SourcePluginInstallerTest {
                 installedRepository = InstalledSourcePluginRepository(MemoryDataStore(InstalledSourcePlugins.Empty)),
                 storage = SourcePluginStorage(root),
                 platform = platform,
-                hostVersion = "2.2.3",
+                hostVersion = "3.0.4",
             )
             val downloaded = store.install(PreviewCatalog.entry)
             assertTrue(downloaded.manifest.mature)
@@ -327,7 +327,7 @@ class SourcePluginInstallerTest {
             installedRepository = repository,
             storage = SourcePluginStorage(root),
             platform = SourcePluginPlatform.DESKTOP,
-            hostVersion = "1.0.0",
+            hostVersion = "3.0.4",
         )
     }
 
@@ -377,7 +377,7 @@ class SourcePluginInstallerTest {
 
     private fun fixtureContext(id: String = "fixture") = object : SourcePluginContext {
         override val pluginId = id
-        override val hostVersion = "1.0.0"
+        override val hostVersion = "3.0.4"
         override val platform = SourcePluginPlatform.DESKTOP
         override val http: SourceHttpClient = object : SourceHttpClient {
             override suspend fun execute(request: SourceHttpRequest): SourceHttpResponse =

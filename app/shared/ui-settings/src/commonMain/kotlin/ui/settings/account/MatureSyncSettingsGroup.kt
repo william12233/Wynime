@@ -58,7 +58,8 @@ fun SettingsScope.MatureSyncSettingsGroup() {
         }
     }
 
-    val lastSyncText = state.lastSyncAtMillis?.let { formatDateTime(it) }
+    val lastSyncAtMillis = state.lastSyncAtMillis
+    val lastSyncText = if (lastSyncAtMillis != null) formatDateTime(lastSyncAtMillis) else null
     val statusText = when (state.phase) {
         MatureSyncPhase.SYNCED ->
             if (lastSyncText != null) "已同步 · $lastSyncText" else "已同步"

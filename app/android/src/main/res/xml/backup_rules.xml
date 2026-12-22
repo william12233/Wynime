@@ -13,4 +13,5 @@
     <exclude domain="file" path="datastore/staging-matureDownloads.preferences_pb" />
     <exclude domain="file" path="datastore/installedMaturePlugins.preferences_pb" />
     <exclude domain="file" path="datastore/staging-installedMaturePlugins.preferences_pb" />
+    <exclude domain="file" path="mature/" />
 </full-backup-content>

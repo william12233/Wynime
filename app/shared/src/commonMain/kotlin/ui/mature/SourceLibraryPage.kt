@@ -232,6 +232,7 @@ fun MatureMainContent(
                     MainScreenPage.Collection -> PullToRefreshBox(
                         isRefreshing = state.syncState.phase == MatureSyncPhase.SYNCING,
                         onRefresh = refresh,
+                        modifier = Modifier.fillMaxSize(),
                     ) {
                         MatureFavoritesPage(
                             state = state,

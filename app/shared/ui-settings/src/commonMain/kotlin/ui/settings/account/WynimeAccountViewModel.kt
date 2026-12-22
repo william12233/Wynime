@@ -7,20 +7,23 @@ import com.wynime.app.data.repository.subject.BangumiCollectionSyncCoordinator
 import com.wynime.app.domain.mediasource.web.captcha.CaptchaBrowser
 import com.wynime.app.domain.mediasource.web.captcha.CaptchaBrowserFactory
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import com.wynime.app.domain.session.AccountError
+import com.wynime.app.domain.session.AccountErrorKind
+import com.wynime.app.domain.session.AccountFlowException
 import com.wynime.app.domain.session.AccountSessionManager
 import com.wynime.app.domain.session.GoogleAccountConfig
+import com.wynime.app.domain.session.Pkce
+import com.wynime.app.domain.session.classifyAccountError
 import com.wynime.app.domain.session.auth.OAuthCallbackRegistry
 import com.wynime.app.ui.foundation.AbstractViewModel
 import com.wynime.app.domain.session.AccountDeviceInfo
 import com.wynime.utils.platform.Uuid
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
-import kotlin.time.Clock
-import kotlin.time.Duration.Companion.minutes
 
 class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
     private val accountManager: AccountSessionManager by inject()
@@ -59,7 +62,7 @@ class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
 
     suspend fun finishBangumiWebLogin() {
         val browser = _webLoginBrowser.value ?: return
-        runBusy {
+        runBusy(retry = { finishBangumiWebLogin() }) {
             val cookies = browser.collectCookies(
                 listOf("https://bgm.tv/", "https://bgm.tv/login"),
             ).filter { it.name.startsWith("chii_") && it.value.isNotBlank() }
@@ -80,7 +83,7 @@ class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
     }
 
     suspend fun revokeBangumiWebSession() {
-        runBusy {
+        runBusy(retry = { revokeBangumiWebSession() }) {
             val paused = accountManager.revokeBangumiWebSession()
             refreshWebSessionAndJobs()
             _syncMessage.value = if (paused != null && paused > 0) {
@@ -92,14 +95,14 @@ class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
     }
 
     suspend fun retryRemovalJob(subjectId: Int) {
-        runBusy {
+        runBusy(retry = { retryRemovalJob(subjectId) }) {
             accountManager.retryBangumiRemovalJob(subjectId)
             refreshWebSessionAndJobs()
         }
     }
 
     suspend fun cancelRemovalJob(subjectId: Int) {
-        runBusy {
+        runBusy(retry = { cancelRemovalJob(subjectId) }) {
             accountManager.cancelBangumiRemovalJob(subjectId)
             refreshWebSessionAndJobs()
         }
@@ -108,7 +111,7 @@ class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
     val syncMessage = _syncMessage.asStateFlow()
 
     suspend fun syncCollections() {
-        runBusy {
+        runBusy(retry = { syncCollections() }) {
             val result = collectionSync.syncNow(reconcile = true)
             _syncMessage.value = when {
                 !result.cloudSynced -> "雲端同步未完成，請檢查網路後重試。"
@@ -125,21 +128,17 @@ class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
 
-    private val _error = MutableStateFlow<String?>(null)
-    val error: StateFlow<String?> = _error.asStateFlow()
+    private val _accountError = MutableStateFlow<AccountError?>(null)
+    val accountError: StateFlow<AccountError?> = _accountError.asStateFlow()
+
+    private val _hasLegacySession = MutableStateFlow(false)
+    val hasLegacySession: StateFlow<Boolean> = _hasLegacySession.asStateFlow()
 
     private val _waiting = MutableStateFlow(false)
     val waiting = _waiting.asStateFlow()
     private var cancelled = false
-    private var pendingState: String? = null
-    private var pastedCallback: OAuthCallbackRegistry.Callback? = null
-
-    fun pasteAuthorization(url: String?) {
-        val state = pendingState ?: return
-        if (cancelled || pastedCallback != null) return
-        pastedCallback = GoogleAccountConfig.parseBrowserCallback(url.orEmpty(), state)
-        _error.value = if (pastedCallback == null) "網址無效，請複製這次授權後的完整網址。" else null
-    }
+    private var retryAction: (suspend () -> Unit)? = null
+    private var refreshing = false
 
     fun cancelAuthorization() {
         if (_waiting.value) cancelled = true
@@ -147,95 +146,182 @@ class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
 
     val googleConfigured: Boolean get() = GoogleAccountConfig.isConfigured
 
+    /** Re-runs the last failed account operation, when it is retryable. */
+    suspend fun retryLast() {
+        val action = retryAction ?: return
+        if (_accountError.value?.retryable != true) return
+        action()
+    }
+
     suspend fun loginWithGoogle(onOpenUrl: suspend (String) -> Unit) {
         if (!googleConfigured) {
-            _error.value = "Google 登入尚未設定完成。"
+            _accountError.value = AccountError(
+                AccountErrorKind.ServerNotConfigured,
+                "Google 登入尚未設定完成。",
+            )
+            retryAction = null
             return
         }
-        runBusy {
+        runBusy(retry = { loginWithGoogle(onOpenUrl) }) {
             val state = Uuid.randomString()
-            onOpenUrl(GoogleAccountConfig.authorizeUrl(state))
-            val callback = awaitCallback(state)
-            val code = callback.ticket ?: error(callback.error ?: "Google 登入已取消。")
-            accountManager.loginWithGoogleAuthorizationCode(code, GoogleAccountConfig.redirectUri)
-            refreshDevices()
+            val pkce = Pkce.generate()
+            onOpenUrl(GoogleAccountConfig.authorizeUrl(state, pkce.codeChallenge))
+            awaitAuthorization {
+                accountManager.loginWithGoogleTicket(
+                    state = state,
+                    codeVerifier = pkce.codeVerifier,
+                    isCancelled = { cancelled },
+                    wakeup = { googleCallbackWakeup(state) },
+                )
+            }
+            refreshAccountPage()
         }
     }
 
     suspend fun linkBangumi(onOpenUrl: suspend (String) -> Unit) {
-        runBusy {
+        runBusy(retry = { linkBangumi(onOpenUrl) }) {
             val state = Uuid.randomString()
-            val url = accountManager.startBangumiLink(state)
-                ?: error("請先登入 Wynime 帳號。")
+            val pkce = Pkce.generate()
+            val url = accountManager.startBangumiLink(state, pkce.codeChallenge)
+                ?: throw AccountFlowException(
+                    AccountErrorKind.Denied,
+                    "請先登入 Wynime 帳號。",
+                )
             onOpenUrl(url)
-            val callback = awaitCallback(state)
-            val ticket = callback.ticket ?: error(callback.error ?: "Bangumi 綁定已取消。")
-            check(accountManager.completeBangumiLink(ticket) == true) { "綁定未完成，請重新登入。" }
+            val linked = awaitAuthorization {
+                accountManager.linkBangumiWithTicketPolling(
+                    state = state,
+                    codeVerifier = pkce.codeVerifier,
+                    isCancelled = { cancelled },
+                    wakeup = { bangumiCallbackWakeup(state) },
+                )
+            }
+            check(linked == true) { "綁定未完成，請重新登入。" }
         }
     }
 
     suspend fun unlinkBangumi() {
-        runBusy { check(accountManager.unlinkBangumi() == false) { "解除綁定未完成，請重試。" } }
+        runBusy(retry = { unlinkBangumi() }) {
+            check(accountManager.unlinkBangumi() == false) { "解除綁定未完成，請重試。" }
+        }
     }
 
-    suspend fun refreshDevices() {
-        runCatching { accountManager.listDevices() }
-            .onSuccess { _devices.value = it }
+    /**
+     * Refreshes profile, binding state, device list, and legacy-session
+     * presence for the account settings page. Failures stay visible in
+     * [accountError] with a retry action; stale data remains on screen.
+     */
+    suspend fun refreshAccountPage() {
+        if (refreshing) return
+        refreshing = true
+        try {
+            _hasLegacySession.value = accountManager.hasLegacySession()
+            if (accountManager.account.first() == null) {
+                _devices.value = emptyList()
+                if (!_busy.value) {
+                    _accountError.value = null
+                    retryAction = null
+                }
+                return
+            }
+            accountManager.refreshProfile()
+            _devices.value = accountManager.listDevices()
+            if (!_busy.value) {
+                _accountError.value = null
+                retryAction = null
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _accountError.value = classifyAccountError(e)
+            retryAction = { refreshAccountPage() }
+        } finally {
+            refreshing = false
+        }
     }
 
     suspend fun revokeDevice(deviceId: String) {
-        runBusy {
+        runBusy(retry = { revokeDevice(deviceId) }) {
             accountManager.revokeDevice(deviceId)
-            refreshDevices()
+            refreshAccountPage()
         }
     }
 
     suspend fun logout() {
-        runBusy {
+        runBusy(retry = { logout() }) {
             accountManager.logout()
             _devices.value = emptyList()
+            _hasLegacySession.value = accountManager.hasLegacySession()
         }
     }
 
     suspend fun deleteAccount(emailConfirmation: String) {
-        runBusy {
+        runBusy(retry = { deleteAccount(emailConfirmation) }) {
             accountManager.deleteAccount(emailConfirmation)
             _devices.value = emptyList()
+            _hasLegacySession.value = accountManager.hasLegacySession()
         }
     }
 
-    private suspend fun awaitCallback(state: String): OAuthCallbackRegistry.Callback {
+    /**
+     * Android App Link delivery for the Google flow carries the
+     * authorization code; forwarding it to the broker lets polling collect
+     * the ticket. Other platforms simply keep polling.
+     */
+    private suspend fun googleCallbackWakeup(state: String): Boolean {
+        val callback = OAuthCallbackRegistry.take(state) ?: return false
+        callback.error?.let {
+            throw AccountFlowException(
+                AccountErrorKind.Denied,
+                "授權被拒絕或已取消，請重新嘗試並完成授權。",
+            )
+        }
+        callback.ticket?.let { code ->
+            accountManager.forwardGoogleAuthorizationCode(state, code)
+        }
+        return true
+    }
+
+    /** The binding callback only wakes polling; the ticket comes from the broker. */
+    private suspend fun bangumiCallbackWakeup(state: String): Boolean {
+        val callback = OAuthCallbackRegistry.take(state) ?: return false
+        callback.error?.let {
+            throw AccountFlowException(
+                AccountErrorKind.Denied,
+                "授權被拒絕或已取消，請重新嘗試並完成授權。",
+            )
+        }
+        return true
+    }
+
+    private suspend fun <T> awaitAuthorization(block: suspend () -> T): T {
         cancelled = false
-        pendingState = state
         _waiting.value = true
         try {
-            val deadline = Clock.System.now() + 5.minutes
-            while (Clock.System.now() < deadline) {
-                check(!cancelled) { "已取消授權，可重新嘗試。" }
-                (pastedCallback ?: OAuthCallbackRegistry.take(state))?.let {
-                    check(it.error == null) { "授權未完成，請重試。" }
-                    return it
-                }
-                delay(250)
-            }
-            error("等待授權結果逾時，請重試。")
+            return block()
         } finally {
-            pendingState = null
-            pastedCallback = null
             _waiting.value = false
         }
     }
 
-    private suspend fun runBusy(block: suspend () -> Unit) {
+    private suspend fun runBusy(
+        retry: (suspend () -> Unit)? = null,
+        block: suspend () -> Unit,
+    ) {
         if (_busy.value) return
         _busy.value = true
-        _error.value = null
+        _accountError.value = null
         _syncMessage.value = null
         try {
             block()
+            // A refresh inside the block may have left a visible error
+            // with its own retry action; keep that pair intact.
+            if (_accountError.value == null) retryAction = null
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            _error.value = if (e is IllegalStateException) e.message else "操作失敗，請稍後再試。"
+            _accountError.value = classifyAccountError(e)
+            retryAction = retry
         } finally {
             _busy.value = false
         }

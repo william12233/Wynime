@@ -24,15 +24,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.testTag
-import com.wynime.app.ui.foundation.LocalPlatform
-import com.wynime.app.ui.foundation.getClipEntryText
-import com.wynime.utils.platform.isDesktop
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.wynime.app.domain.session.AccountDeviceInfo
+import com.wynime.app.domain.session.AccountErrorKind
 import com.wynime.app.domain.session.auth.OAuthPlatform
+import com.wynime.app.tools.formatDateTime
 import com.wynime.app.platform.LocalContext
 import com.wynime.app.platform.navigation.rememberAsyncBrowserNavigator
 import kotlinx.coroutines.launch
@@ -68,7 +67,8 @@ fun SettingsScope.ProfileGroup(
     val account by accountVm.account.collectAsStateWithLifecycle(initialValue = null)
     val devices by accountVm.devices.collectAsStateWithLifecycle()
     val syncMessage by accountVm.syncMessage.collectAsStateWithLifecycle()
-    val accountError by accountVm.error.collectAsStateWithLifecycle()
+    val accountError by accountVm.accountError.collectAsStateWithLifecycle()
+    val hasLegacySession by accountVm.hasLegacySession.collectAsStateWithLifecycle()
     val waiting by accountVm.waiting.collectAsStateWithLifecycle()
     val accountBusy by accountVm.busy.collectAsStateWithLifecycle()
     val webSessionStatus by accountVm.webSessionStatus.collectAsStateWithLifecycle()
@@ -78,6 +78,7 @@ fun SettingsScope.ProfileGroup(
     var confirmLogout by remember { mutableStateOf(false) }
     var confirmUnlink by remember { mutableStateOf(false) }
     var webSessionConsent by remember { mutableStateOf(false) }
+    var revokeTarget by remember { mutableStateOf<AccountDeviceInfo?>(null) }
     LaunchedEffect(account?.accountId, account?.bangumiLinked) {
         if (account?.bangumiLinked == true) accountVm.refreshWebSessionAndJobs()
     }
@@ -171,6 +172,28 @@ fun SettingsScope.ProfileGroup(
             }
         }
     }
+    revokeTarget?.let { device ->
+        AlertDialog(
+            onDismissRequest = { revokeTarget = null },
+            title = { Text("撤銷此裝置的登入？") },
+            text = {
+                Text(
+                    "裝置：${device.deviceName ?: "未知裝置"}\n" +
+                        "最後使用：${formatDateTime(device.lastUsedAtMillis)}\n\n" +
+                        "撤銷後，該裝置需要重新登入 Wynime 帳號。",
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { revokeTarget = null }) { Text("取消") }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    revokeTarget = null
+                    scope.launch { accountVm.revokeDevice(device.deviceId) }
+                }) { Text("撤銷登入") }
+            },
+        )
+    }
     if (confirmDeletion) {
         account?.email?.takeIf { it.isNotBlank() }?.let { email ->
             DeleteWynimeAccountDialog(
@@ -184,8 +207,11 @@ fun SettingsScope.ProfileGroup(
             )
         }
     }
+    // Entering the account page refreshes profile/binding state and the
+    // device list, so renames, avatar changes, and unlinks or revocations
+    // from other devices show up here.
     LaunchedEffect(account?.accountId) {
-        if (account != null) accountVm.refreshDevices()
+        accountVm.refreshAccountPage()
     }
     val selfInfo = state.selfInfo.selfInfo
     val isLoggedIn = state.selfInfo.isSessionValid == true
@@ -198,24 +224,66 @@ fun SettingsScope.ProfileGroup(
 
         Group({ Text("Wynime 帳號") }) {
             if (waiting) {
-                if (LocalPlatform.current.isDesktop()) {
-                    val clipboard = LocalClipboard.current
-                    TextItem(
-                        title = { Text("貼上授權網址") },
-                        description = {
-                            Text(accountError ?: "授權後，即使網頁顯示錯誤，請複製網址列的完整網址，再點此貼上。請勿分享網址。")
-                        },
-                        onClick = {
-                            scope.launch { accountVm.pasteAuthorization(clipboard.getClipEntryText()) }
-                        },
-                        modifier = Modifier.testTag("wynime-paste-authorization"),
-                    )
-                }
+                TextItem(
+                    title = { Text("等待瀏覽器授權") },
+                    description = {
+                        Text("請在瀏覽器完成授權，完成後會自動回到 Wynime，不需要複製或貼上網址。")
+                    },
+                    modifier = Modifier.testTag("wynime-waiting-authorization"),
+                )
                 TextItem(
                     title = { Text("取消授權") },
-                    description = { Text("正在等待瀏覽器完成授權。") },
+                    description = { Text("取消這次授權，可重新嘗試。") },
                     onClick = { accountVm.cancelAuthorization() },
                     modifier = Modifier.testTag("wynime-cancel-authorization"),
+                )
+            }
+            accountError?.let { error ->
+                TextItem(
+                    title = {
+                        Text(
+                            when (error.kind) {
+                                AccountErrorKind.Network -> "網路錯誤"
+                                AccountErrorKind.Denied -> "授權被拒絕"
+                                AccountErrorKind.Timeout -> "授權逾時"
+                                AccountErrorKind.ServerNotConfigured -> "伺服器未設定"
+                                AccountErrorKind.Cancelled -> "已取消"
+                                AccountErrorKind.Server -> "伺服器錯誤"
+                                AccountErrorKind.Unknown -> "操作失敗"
+                            },
+                        )
+                    },
+                    description = {
+                        Text(
+                            if (error.retryable) {
+                                error.message + "點按重試。"
+                            } else {
+                                error.message
+                            },
+                        )
+                    },
+                    onClick = if (error.retryable && !accountBusy) {
+                        { scope.launch { accountVm.retryLast() } }
+                    } else {
+                        null
+                    },
+                    modifier = Modifier.testTag("wynime-account-error"),
+                )
+            }
+            if (hasLegacySession && account?.bangumiLinked != true) {
+                TextItem(
+                    title = { Text("偵測到舊版 Bangumi 登入") },
+                    description = {
+                        Text(
+                            if (account == null) {
+                                "舊版登入方式將逐步停用。請先使用 Google 登入 Wynime 帳號，" +
+                                    "再綁定同一個 Bangumi 帳號，收藏與進度會接續同步。"
+                            } else {
+                                "請綁定同一個 Bangumi 帳號，舊版登入的收藏與進度會接續同步到 Wynime 帳號。"
+                            },
+                        )
+                    },
+                    modifier = Modifier.testTag("wynime-legacy-migration"),
                 )
             }
             if (account == null) {
@@ -223,12 +291,11 @@ fun SettingsScope.ProfileGroup(
                     title = { Text("使用 Google 登入") },
                     description = {
                         Text(
-                            accountError
-                                ?: if (accountVm.googleConfigured) {
-                                    "登入後可在不同裝置同步收藏、歷史與播放進度。"
-                                } else {
-                                    "Google 登入尚未設定完成。"
-                                },
+                            if (accountVm.googleConfigured) {
+                                "登入後可在不同裝置同步收藏、歷史與播放進度。"
+                            } else {
+                                "Google 登入尚未設定完成。"
+                            },
                         )
                     },
                     onClick = if (accountVm.googleConfigured && !accountBusy) {
@@ -247,7 +314,7 @@ fun SettingsScope.ProfileGroup(
             } else {
                 TextItem(
                     title = { Text(account?.displayName ?: "Wynime 帳號") },
-                    description = { Text(accountError ?: account?.email ?: "") },
+                    description = { Text(account?.email ?: "") },
                     modifier = Modifier.testTag("wynime-account"),
                 )
                 TextItem(
@@ -267,13 +334,20 @@ fun SettingsScope.ProfileGroup(
                     modifier = Modifier.testTag("wynime-bangumi-link"),
                 )
                 for (device in devices) {
+                    val lastUsed = formatDateTime(device.lastUsedAtMillis)
                     TextItem(
-                        title = { Text(device.deviceName ?: device.deviceId) },
+                        title = { Text(device.deviceName ?: "未知裝置") },
                         description = {
-                            Text(if (device.current) "目前裝置" else "點按撤銷此裝置的登入。")
+                            Text(
+                                if (device.current) {
+                                    "目前裝置 · 最後使用 $lastUsed"
+                                } else {
+                                    "最後使用 $lastUsed · 點按撤銷此裝置的登入"
+                                },
+                            )
                         },
-                        onClick = if (device.current) null else {
-                            { scope.launch { accountVm.revokeDevice(device.deviceId) } }
+                        onClick = if (device.current || accountBusy) null else {
+                            { revokeTarget = device }
                         },
                         modifier = Modifier.testTag("wynime-device-" + device.deviceId),
                     )

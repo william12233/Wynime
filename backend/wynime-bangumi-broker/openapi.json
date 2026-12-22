@@ -453,6 +453,71 @@
           }
         }
       }
+    },
+    "/api/v1/mature/sync": {
+      "post": {
+        "operationId": "syncMatureLibrary",
+        "responses": {
+          "200": {
+            "description": "Merged mature library state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatureSyncResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid mature sync request"
+          },
+          "401": {
+            "description": "Session requires refresh"
+          },
+          "403": {
+            "description": "Wynime account session required"
+          },
+          "503": {
+            "description": "Mature storage unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatureSyncRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mature/clear": {
+      "post": {
+        "operationId": "clearMatureLibrary",
+        "responses": {
+          "200": {
+            "description": "Cloud mature library cleared",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatureClearResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session requires refresh"
+          },
+          "403": {
+            "description": "Wynime account session required"
+          },
+          "503": {
+            "description": "Mature storage unavailable"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1149,6 +1214,266 @@
             "type": "string",
             "nullable": true,
             "maxLength": 128
+          }
+        }
+      },
+      "MatureCoverTransform": {
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "keyBase64": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 512
+          },
+          "ivBase64": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 512
+          }
+        }
+      },
+      "MaturePayload": {
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "coverUrl": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 2048
+          },
+          "coverTransform": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MatureCoverTransform"
+              }
+            ],
+            "nullable": true
+          },
+          "addedAt": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "episodeId": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 256
+          },
+          "episodeTitle": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 512
+          },
+          "positionMs": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "durationMs": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "MatureChange": {
+        "type": "object",
+        "required": [
+          "mutationId",
+          "kind",
+          "pluginId",
+          "subjectId",
+          "modifiedAt",
+          "deleted"
+        ],
+        "properties": {
+          "mutationId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "favorite",
+              "history"
+            ]
+          },
+          "pluginId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "subjectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "modifiedAt": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "payload": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MaturePayload"
+              }
+            ],
+            "nullable": true
+          }
+        }
+      },
+      "MatureSyncRequest": {
+        "type": "object",
+        "required": [
+          "deviceId",
+          "cursor",
+          "changes"
+        ],
+        "properties": {
+          "deviceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "cursor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "changes": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/MatureChange"
+            }
+          }
+        }
+      },
+      "MatureSyncRecord": {
+        "type": "object",
+        "required": [
+          "kind",
+          "pluginId",
+          "subjectId",
+          "modifiedAt",
+          "deleted",
+          "revision",
+          "payload"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "favorite",
+              "history"
+            ]
+          },
+          "pluginId": {
+            "type": "string"
+          },
+          "subjectId": {
+            "type": "string"
+          },
+          "modifiedAt": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "payload": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MaturePayload"
+              }
+            ],
+            "nullable": true
+          }
+        }
+      },
+      "MatureSyncAccepted": {
+        "type": "object",
+        "required": [
+          "mutationId",
+          "revision"
+        ],
+        "properties": {
+          "mutationId": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "MatureSyncResponse": {
+        "type": "object",
+        "required": [
+          "cursor",
+          "records",
+          "accepted"
+        ],
+        "properties": {
+          "cursor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MatureSyncRecord"
+            }
+          },
+          "accepted": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MatureSyncAccepted"
+            }
+          }
+        }
+      },
+      "MatureClearResponse": {
+        "type": "object",
+        "required": [
+          "ok",
+          "cleared"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "cleared": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
           }
         }
       }

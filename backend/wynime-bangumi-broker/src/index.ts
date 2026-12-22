@@ -1,6 +1,7 @@
-import { decryptJson, encryptJson, hashToken, randomToken } from "./crypto";
+import { decryptJson, encryptJson, hashToken, randomToken, type EncryptionKeyRing } from "./crypto";
 import { CollectionStore, type StoredRecord } from "./collection-store";
 import { ReplayMarker } from "./replay-markers";
+import { MatureLibraryStore, type MatureStoredChange } from "./mature-store";
 import { collectionRemoval } from "./collection-removal";
 import type {
   AccountAccessTokenPayload,
@@ -12,6 +13,10 @@ import type {
   CollectionStoreMarkSyncedResponse,
   CollectionStoreSyncResponse,
   Env,
+  MatureChange,
+  MaturePayload,
+  MatureStoredRecord,
+  MatureSyncRequest,
   OAuthStateRecord,
   OAuthTicketRecord,
   PlaybackChange,
@@ -21,6 +26,7 @@ import type {
 
 export { ReplayMarker };
 export { CollectionStore };
+export { MatureLibraryStore };
 
 const DEFAULT_AUTHORIZE_URL = "https://bgm.tv/oauth/authorize";
 const DEFAULT_TOKEN_URL = "https://bgm.tv/oauth/access_token";
@@ -155,6 +161,12 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (url.pathname === "/api/v1/collections/sync" && request.method === "POST") {
     return syncCollections(request, env);
   }
+  if (url.pathname === "/api/v1/mature/sync" && request.method === "POST") {
+    return syncMature(request, env);
+  }
+  if (url.pathname === "/api/v1/mature/clear" && request.method === "POST") {
+    return clearMature(request, env);
+  }
   if (url.pathname === "/api/v1/diagnostics/storage-test" && request.method === "POST") {
     return testCollectionStorage(request, env);
   }
@@ -256,7 +268,7 @@ async function completeOAuth(url: URL, env: Env): Promise<Response> {
     const ticket = randomToken();
     const ticketHash = await hashToken(ticket);
     failureStage = "ticket_encrypt";
-    const payloadCiphertext = await encryptJson({ ticket, grant, purpose: stateRecord.purpose ?? "login", accountId: stateRecord.accountId }, env.SESSION_ENCRYPTION_KEY);
+    const payloadCiphertext = await encryptJson({ ticket, grant, purpose: stateRecord.purpose ?? "login", accountId: stateRecord.accountId }, encryptionKey(env));
     const ticketRecord: OAuthTicketRecord = {
       expiresAt: Date.now() + OAUTH_TICKET_TTL_MS,
       payloadCiphertext,
@@ -300,7 +312,7 @@ async function oauthResult(url: URL, env: Env): Promise<Response> {
   }
   const payload = await decryptJson<{ ticket: string; grant: BangumiGrant; purpose?: string; accountId?: string }>(
     result.payloadCiphertext,
-    env.SESSION_ENCRYPTION_KEY,
+    encryptionKey(env),
   );
   return json({ ticket: payload.ticket });
 }
@@ -319,7 +331,7 @@ async function exchangeTicket(request: Request, env: Env): Promise<Response> {
 
   const payload = await decryptJson<{ ticket: string; grant: BangumiGrant; purpose?: string; accountId?: string }>(
     payloadCiphertext,
-    env.SESSION_ENCRYPTION_KEY,
+    encryptionKey(env),
   );
   if (payload.ticket !== body.ticket) throw new HttpError(410, "ticket_expired");
   if (payload.purpose !== "login") throw new HttpError(403, "invalid_ticket_purpose");
@@ -336,7 +348,7 @@ async function refreshSession(request: Request, env: Env): Promise<Response> {
   });
   if (!session) throw new HttpError(401, "session_expired");
 
-  const grant = await decryptJson<BangumiGrant>(session.payloadCiphertext, env.SESSION_ENCRYPTION_KEY);
+  const grant = await decryptJson<BangumiGrant>(session.payloadCiphertext, encryptionKey(env));
   try {
     requireOAuthSecrets(env);
     const token = await exchangeBangumiToken(env, {
@@ -372,6 +384,221 @@ async function syncPlayback(request: Request, env: Env): Promise<Response> {
       now: Date.now(),
     }),
   );
+}
+
+
+function encryptionKey(env: Env): EncryptionKeyRing {
+  const version = Number(env.ENCRYPTION_KEY_VERSION);
+  return {
+    current: env.SESSION_ENCRYPTION_KEY,
+    previous: isNonEmptyString(env.SESSION_ENCRYPTION_KEY_PREVIOUS)
+      ? env.SESSION_ENCRYPTION_KEY_PREVIOUS
+      : undefined,
+    version: Number.isSafeInteger(version) && version >= 1 ? version : 1,
+  };
+}
+
+/** Per-account mature key material, separated from session encryption. */
+function matureEncryptionKey(env: Env, accountId: string): EncryptionKeyRing {
+  const ring = encryptionKey(env);
+  return {
+    current: ring.current + ":mature:" + accountId,
+    previous: ring.previous ? ring.previous + ":mature:" + accountId : undefined,
+    version: ring.version,
+  };
+}
+
+async function matureRpc<T>(env: Env, accountId: string, command: object): Promise<T> {
+  if (!env.MATURE_LIBRARY_STORES) throw new HttpError(503, "mature_storage_unavailable");
+  const id = env.MATURE_LIBRARY_STORES.idFromName(accountId);
+  const response = await env.MATURE_LIBRARY_STORES.get(id).fetch("https://mature-library-stores/rpc", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(command),
+  });
+  const payload = (await response.json()) as { ok: boolean; result?: T };
+  if (!response.ok || !payload.ok) throw new HttpError(503, "mature_storage_unavailable");
+  return payload.result as T;
+}
+
+/**
+ * Mature sync is bound to the Wynime account identity only. Legacy
+ * Bangumi-only sessions are rejected so mature data can never enter a
+ * Bangumi-keyed namespace. This handler never calls Bangumi and never logs
+ * payload contents.
+ */
+async function requireMatureAccountId(request: Request, env: Env): Promise<string> {
+  const session = await authenticateSession(request, env);
+  if (!session.userKey.startsWith("account:")) throw new HttpError(403, "account_required");
+  return session.userKey.slice("account:".length);
+}
+
+async function syncMature(request: Request, env: Env): Promise<Response> {
+  const accountId = await requireMatureAccountId(request, env);
+  const body = validateMatureSyncRequest(await readJson<unknown>(request));
+  const key = matureEncryptionKey(env, accountId);
+  const aad = "mature:" + accountId;
+  const changes: MatureStoredChange[] = [];
+  for (const change of body.changes) {
+    changes.push({
+      mutationId: change.mutationId,
+      kind: change.kind,
+      pluginId: change.pluginId,
+      subjectId: change.subjectId,
+      modifiedAt: change.modifiedAt,
+      deleted: change.deleted,
+      payloadCiphertext: change.deleted || !change.payload
+        ? null
+        : await encryptJson(change.payload, key, { aad }),
+    });
+  }
+  const stored = await matureRpc<{
+    cursor: number;
+    records: MatureStoredRecord[];
+    accepted: Array<{ mutationId: string; revision: number }>;
+  }>(env, accountId, {
+    op: "sync",
+    deviceId: body.deviceId,
+    cursor: body.cursor,
+    changes,
+    now: Date.now(),
+  });
+  const records = [];
+  for (const record of stored.records) {
+    let payload: MaturePayload | null = null;
+    if (record.payloadCiphertext) {
+      try {
+        payload = await decryptJson<MaturePayload>(record.payloadCiphertext, key, { aad });
+      } catch {
+        throw new HttpError(503, "mature_storage_unavailable");
+      }
+    }
+    records.push({
+      kind: record.kind,
+      pluginId: record.pluginId,
+      subjectId: record.subjectId,
+      modifiedAt: record.modifiedAt,
+      deleted: record.deleted,
+      revision: record.revision,
+      payload,
+    });
+  }
+  return json({ cursor: stored.cursor, records, accepted: stored.accepted });
+}
+
+async function clearMature(request: Request, env: Env): Promise<Response> {
+  const accountId = await requireMatureAccountId(request, env);
+  const result = await matureRpc<{ cleared: number }>(env, accountId, { op: "clear" });
+  return json({ ok: true, cleared: result.cleared });
+}
+
+const MATURE_FAVORITE_PAYLOAD_FIELDS = new Set(["title", "coverUrl", "coverTransform", "addedAt"]);
+const MATURE_HISTORY_PAYLOAD_FIELDS = new Set([
+  "title", "coverUrl", "coverTransform", "episodeId", "episodeTitle", "positionMs", "durationMs",
+]);
+
+function validateMatureSyncRequest(value: unknown): MatureSyncRequest {
+  if (!isRecord(value)) throw new HttpError(400, "invalid_mature_sync_request");
+  if (!isNonEmptyString(value.deviceId) || value.deviceId.length > 256) {
+    throw new HttpError(400, "invalid_device_id");
+  }
+  if (!isSafeNonNegativeInteger(value.cursor)) throw new HttpError(400, "invalid_mature_cursor");
+  if (!Array.isArray(value.changes) || value.changes.length > 100) {
+    throw new HttpError(400, "invalid_mature_changes");
+  }
+  // The whole batch is validated before anything is applied.
+  return {
+    deviceId: value.deviceId,
+    cursor: value.cursor,
+    changes: value.changes.map(validateMatureChange),
+  };
+}
+
+function validateMatureChange(value: unknown): MatureChange {
+  const invalid = () => new HttpError(400, "invalid_mature_change");
+  if (!isRecord(value)) throw invalid();
+  if (!isNonEmptyString(value.mutationId) || value.mutationId.length > 256) throw invalid();
+  if (value.kind !== "favorite" && value.kind !== "history") throw invalid();
+  if (!isNonEmptyString(value.pluginId) || value.pluginId.length > 128) throw invalid();
+  if (!isNonEmptyString(value.subjectId) || value.subjectId.length > 256) throw invalid();
+  if (!isSafeNonNegativeInteger(value.modifiedAt)) throw invalid();
+  if (typeof value.deleted !== "boolean") throw invalid();
+  const payload = value.payload === undefined || value.payload === null
+    ? null
+    : validateMaturePayload(value.kind, value.payload);
+  if (!value.deleted && !payload) throw invalid();
+  return {
+    mutationId: value.mutationId,
+    kind: value.kind,
+    pluginId: value.pluginId,
+    subjectId: value.subjectId,
+    modifiedAt: value.modifiedAt,
+    deleted: value.deleted,
+    payload,
+  };
+}
+
+function validateMaturePayload(kind: "favorite" | "history", value: unknown): MaturePayload {
+  const invalid = () => new HttpError(400, "invalid_mature_payload");
+  if (!isRecord(value)) throw invalid();
+  const allowed = kind === "favorite" ? MATURE_FAVORITE_PAYLOAD_FIELDS : MATURE_HISTORY_PAYLOAD_FIELDS;
+  for (const field of Object.keys(value)) {
+    if (!allowed.has(field)) throw invalid();
+  }
+  if (!isNonEmptyString(value.title) || value.title.length > 512) throw invalid();
+  const payload: MaturePayload = { title: value.title };
+  if (value.coverUrl !== undefined && value.coverUrl !== null) {
+    if (typeof value.coverUrl !== "string" || value.coverUrl.length > 2048) throw invalid();
+    payload.coverUrl = value.coverUrl;
+  } else if (value.coverUrl === null) {
+    payload.coverUrl = null;
+  }
+  if (value.coverTransform !== undefined && value.coverTransform !== null) {
+    if (!isRecord(value.coverTransform)) throw invalid();
+    for (const field of Object.keys(value.coverTransform)) {
+      if (field !== "kind" && field !== "keyBase64" && field !== "ivBase64") throw invalid();
+    }
+    const transform = value.coverTransform;
+    if (!isNonEmptyString(transform.kind) || transform.kind.length > 64) throw invalid();
+    for (const field of ["keyBase64", "ivBase64"] as const) {
+      const part = transform[field];
+      if (part !== undefined && part !== null &&
+          (typeof part !== "string" || part.length > 512)) throw invalid();
+    }
+    payload.coverTransform = {
+      kind: transform.kind,
+      keyBase64: (transform.keyBase64 as string | null | undefined) ?? null,
+      ivBase64: (transform.ivBase64 as string | null | undefined) ?? null,
+    };
+  } else if (value.coverTransform === null) {
+    payload.coverTransform = null;
+  }
+  if (kind === "favorite") {
+    if (value.addedAt !== undefined) {
+      if (!isSafeNonNegativeInteger(value.addedAt)) throw invalid();
+      payload.addedAt = value.addedAt;
+    }
+  } else {
+    if (value.episodeId !== undefined && value.episodeId !== null) {
+      if (typeof value.episodeId !== "string" || value.episodeId.length > 256) throw invalid();
+      payload.episodeId = value.episodeId;
+    } else if (value.episodeId === null) {
+      payload.episodeId = null;
+    }
+    if (value.episodeTitle !== undefined && value.episodeTitle !== null) {
+      if (typeof value.episodeTitle !== "string" || value.episodeTitle.length > 512) throw invalid();
+      payload.episodeTitle = value.episodeTitle;
+    } else if (value.episodeTitle === null) {
+      payload.episodeTitle = null;
+    }
+    for (const field of ["positionMs", "durationMs"] as const) {
+      if (value[field] !== undefined) {
+        if (!isSafeNonNegativeInteger(value[field])) throw invalid();
+        payload[field] = value[field] as number;
+      }
+    }
+  }
+  return payload;
 }
 
 async function adoptLegacy(env: Env, target: string, source: string): Promise<boolean> {
@@ -461,7 +688,7 @@ async function syncCollections(request: Request, env: Env): Promise<Response> {
 
   let grant: BangumiGrant;
   try {
-    grant = linkedGrant ?? await decryptJson<BangumiGrant>(session.payloadCiphertext, env.SESSION_ENCRYPTION_KEY);
+    grant = linkedGrant ?? await decryptJson<BangumiGrant>(session.payloadCiphertext, encryptionKey(env));
   } catch {
     return json(publicCollectionSyncResponse({
       ...stored,
@@ -863,6 +1090,9 @@ async function deleteAccount(request: Request, env: Env): Promise<Response> {
   });
   if (!result.ok) throw new HttpError(404, result.error);
   await collectionRpc(env, "account:" + account.accountId, { op: "wipe" });
+  if (env.MATURE_LIBRARY_STORES) {
+    await matureRpc(env, account.accountId, { op: "wipe" });
+  }
   if (result.bangumiUserKey) {
     await collectionRpc(env, result.bangumiUserKey, { op: "wipe" });
   }
@@ -898,7 +1128,7 @@ async function completeBangumiLink(request: Request, env: Env): Promise<Response
   if (!payloadCiphertext) throw new HttpError(410, "ticket_expired");
   const payload = await decryptJson<{ ticket: string; grant: BangumiGrant; purpose?: string; accountId?: string }>(
     payloadCiphertext,
-    env.SESSION_ENCRYPTION_KEY,
+    encryptionKey(env),
   );
   if (payload.ticket !== body.ticket) throw new HttpError(410, "ticket_expired");
   if (payload.purpose !== "link" || payload.accountId !== account.accountId) {
@@ -911,7 +1141,7 @@ async function completeBangumiLink(request: Request, env: Env): Promise<Response
     op: "linkBangumi",
     accountId: account.accountId,
     userKey: payload.grant.userKey,
-    payloadCiphertext: await encryptJson(payload.grant, env.SESSION_ENCRYPTION_KEY),
+    payloadCiphertext: await encryptJson(payload.grant, encryptionKey(env)),
     now: Date.now(),
   });
   if (!result.ok) throw new HttpError(409, result.error);
@@ -952,7 +1182,7 @@ async function getBangumiAccessToken(request: Request, env: Env): Promise<Respon
 }
 
 async function activeGrant(env: Env, accountId: string, ciphertext: string): Promise<BangumiGrant> {
-  const grant = await decryptJson<BangumiGrant>(ciphertext, env.SESSION_ENCRYPTION_KEY);
+  const grant = await decryptJson<BangumiGrant>(ciphertext, encryptionKey(env));
   if (grant.expiresAt > Date.now() + 60_000) return grant;
   let token: { accessToken: string; refreshToken: string; expiresAt: number };
   try {
@@ -972,7 +1202,7 @@ async function activeGrant(env: Env, accountId: string, ciphertext: string): Pro
   };
   const updated = await rpc<{ ok: boolean }>(env, {
     op: "updateBangumiGrant", accountId, previous: ciphertext,
-    payloadCiphertext: await encryptJson(nextGrant, env.SESSION_ENCRYPTION_KEY),
+    payloadCiphertext: await encryptJson(nextGrant, encryptionKey(env)),
   });
   if (!updated.ok) throw new HttpError(409, "bangumi_link_changed");
   return nextGrant;
@@ -1024,7 +1254,7 @@ async function createAccountAccessToken(
       deviceId,
       expiresAt: Date.now() + ACCOUNT_ACCESS_TTL_MS,
     } satisfies AccountAccessTokenPayload,
-    env.SESSION_ENCRYPTION_KEY,
+    encryptionKey(env),
   );
 }
 
@@ -1053,7 +1283,7 @@ async function parseAccountAccessToken(
   try {
     const payload = await decryptJson<AccountAccessTokenPayload>(
       token,
-      env.SESSION_ENCRYPTION_KEY,
+      encryptionKey(env),
     );
     if (payload.typ !== "account-access" || payload.expiresAt <= Date.now()) return null;
     if (!isNonEmptyString(payload.accountId) || !isNonEmptyString(payload.deviceId)) return null;
@@ -1161,7 +1391,7 @@ async function authenticateSession(request: Request, env: Env): Promise<SessionR
         refreshToken: "",
         expiresAt: 0,
       } satisfies BangumiGrant,
-      env.SESSION_ENCRYPTION_KEY,
+      encryptionKey(env),
     ),
   };
 }
@@ -1174,7 +1404,7 @@ async function createSession(grant: BangumiGrant, env: Env): Promise<Response> {
     record: {
       userKey: grant.userKey,
       expiresAt: Date.now() + SESSION_TTL_MS,
-      payloadCiphertext: await encryptJson(grant, env.SESSION_ENCRYPTION_KEY),
+      payloadCiphertext: await encryptJson(grant, encryptionKey(env)),
     } satisfies SessionRecord,
   });
   return json({
@@ -1197,7 +1427,7 @@ async function rotateSession(
     record: {
       userKey: grant.userKey,
       expiresAt: Date.now() + SESSION_TTL_MS,
-      payloadCiphertext: await encryptJson(grant, env.SESSION_ENCRYPTION_KEY),
+      payloadCiphertext: await encryptJson(grant, encryptionKey(env)),
     } satisfies SessionRecord,
   });
   return json({

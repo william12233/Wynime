@@ -12,6 +12,10 @@
       {
         "name": "COLLECTION_STORES",
         "class_name": "CollectionStore"
+      },
+      {
+        "name": "MATURE_LIBRARY_STORES",
+        "class_name": "MatureLibraryStore"
       }
     ]
   },
@@ -23,6 +27,10 @@
     {
       "tag": "v2",
       "new_sqlite_classes": ["CollectionStore"]
+    },
+    {
+      "tag": "v3",
+      "new_sqlite_classes": ["MatureLibraryStore"]
     }
   ],
   "vars": {

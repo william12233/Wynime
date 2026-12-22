@@ -2,6 +2,7 @@ export interface Env {
   WYNIME_ENVIRONMENT?: "staging";
   REPLAY_MARKERS: DurableObjectNamespace;
   COLLECTION_STORES: DurableObjectNamespace;
+  MATURE_LIBRARY_STORES: DurableObjectNamespace;
   BANGUMI_CLIENT_ID: string;
   BANGUMI_CLIENT_SECRET: string;
   SESSION_ENCRYPTION_KEY: string;
@@ -20,6 +21,11 @@ export interface Env {
   GOOGLE_CLIENT_SECRET?: string;
   GOOGLE_TOKEN_URL?: string;
   GOOGLE_TOKENINFO_URL?: string;
+  GOOGLE_CALLBACK_URL?: string;
+  SESSION_ENCRYPTION_KEY_PREVIOUS?: string;
+  ENCRYPTION_KEY_VERSION?: string;
+  BANGUMI_WEB_BASE_URL?: string;
+  CORS_ALLOWED_ORIGINS?: string;
 }
 
 export interface PlaybackChange {
@@ -68,6 +74,10 @@ export interface OAuthStateRecord {
   error?: string;
   purpose?: "login" | "link";
   accountId?: string;
+  provider?: "google" | "bangumi";
+  codeChallenge?: string;
+  deviceId?: string;
+  deviceName?: string;
 }
 
 export interface OAuthTicketRecord {
@@ -204,4 +214,104 @@ export interface AccountAccessTokenPayload {
   accountId: string;
   deviceId: string;
   expiresAt: number;
+}
+
+export type MatureKind = "favorite" | "history";
+
+export interface MatureCoverTransform {
+  kind: string;
+  keyBase64?: string | null;
+  ivBase64?: string | null;
+}
+
+/** Display snapshot synced for a mature favorite/history record. */
+export interface MaturePayload {
+  title: string;
+  coverUrl?: string | null;
+  coverTransform?: MatureCoverTransform | null;
+  addedAt?: number;
+  episodeId?: string | null;
+  episodeTitle?: string | null;
+  positionMs?: number;
+  durationMs?: number;
+}
+
+export interface MatureChange {
+  mutationId: string;
+  kind: MatureKind;
+  pluginId: string;
+  subjectId: string;
+  modifiedAt: number;
+  deleted: boolean;
+  payload?: MaturePayload | null;
+}
+
+export interface MatureSyncRequest {
+  deviceId: string;
+  cursor: number;
+  changes: MatureChange[];
+}
+
+export interface MatureSyncRecord {
+  kind: MatureKind;
+  pluginId: string;
+  subjectId: string;
+  modifiedAt: number;
+  deleted: boolean;
+  revision: number;
+  payload: MaturePayload | null;
+}
+
+export interface MatureSyncResponse {
+  cursor: number;
+  records: MatureSyncRecord[];
+  accepted: Array<{
+    mutationId: string;
+    revision: number;
+  }>;
+}
+
+/** Internal stored form: payload is ciphertext, ordering fields plaintext. */
+export interface MatureStoredRecord {
+  kind: MatureKind;
+  pluginId: string;
+  subjectId: string;
+  modifiedAt: number;
+  deviceId: string;
+  deleted: boolean;
+  revision: number;
+  payloadCiphertext: string | null;
+}
+
+export type RemovalJobStatus =
+  | "queued"
+  | "running"
+  | "awaiting_auth"
+  | "failed"
+  | "confirmed"
+  | "cancelled";
+
+export interface RemovalJob {
+  jobId: string;
+  accountId: string;
+  bangumiUserKey: string;
+  subjectId: number;
+  mutationId: string | null;
+  status: RemovalJobStatus;
+  attempts: number;
+  nextAttemptAt: number;
+  createdAt: number;
+  updatedAt: number;
+  lastError: string | null;
+  confirmedAt: number | null;
+}
+
+export interface BangumiWebSessionStatus {
+  authorized: boolean;
+  status: "active" | "invalid" | "missing";
+  cookieNames: string[];
+  userAgent: string | null;
+  expiresAtMillis: number | null;
+  lastVerifiedAtMillis: number | null;
+  updatedAtMillis: number | null;
 }

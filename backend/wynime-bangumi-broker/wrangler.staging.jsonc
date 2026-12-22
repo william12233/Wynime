@@ -8,11 +8,13 @@
   "durable_objects": {
     "bindings": [
       { "name": "REPLAY_MARKERS", "class_name": "ReplayMarker" },
-      { "name": "COLLECTION_STORES", "class_name": "CollectionStore" }
+      { "name": "COLLECTION_STORES", "class_name": "CollectionStore" },
+      { "name": "MATURE_LIBRARY_STORES", "class_name": "MatureLibraryStore" }
     ]
   },
   "migrations": [
-    { "tag": "v1", "new_sqlite_classes": ["ReplayMarker", "CollectionStore"] }
+    { "tag": "v1", "new_sqlite_classes": ["ReplayMarker", "CollectionStore"] },
+    { "tag": "v2", "new_sqlite_classes": ["MatureLibraryStore"] }
   ],
   "vars": {
     "WYNIME_ENVIRONMENT": "staging",

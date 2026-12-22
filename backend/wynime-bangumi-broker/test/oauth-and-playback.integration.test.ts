@@ -103,6 +103,7 @@ function createWorkerEnv(marker: ReplayMarker, collectionStorage = new MemorySto
   return {
     REPLAY_MARKERS: namespace,
     COLLECTION_STORES: collectionNamespace,
+    MATURE_LIBRARY_STORES: collectionNamespace,
     BANGUMI_CLIENT_ID: "test-client",
     BANGUMI_CLIENT_SECRET: "test-secret",
     SESSION_ENCRYPTION_KEY: "test-session-encryption-key",

@@ -37,6 +37,7 @@ class SourcePluginLoaderTest {
 
     @AfterTest
     fun cleanup() {
+        preparePluginPackageForDeletion(root)
         root.deleteRecursively()
     }
 
@@ -63,7 +64,7 @@ class SourcePluginLoaderTest {
         val loader = createSourcePluginLoader(object : Context() {})
         val loaded = loader.load(
             artifact = artifact,
-            entryClass = "com.wynime.app.domain.sourceplugin.LoaderFixtureEntryPoint",
+            entryClass = "fixture.sourceplugin.LoaderFixtureEntryPoint",
             context = context,
         )
 
@@ -80,8 +81,8 @@ class SourcePluginLoaderTest {
         val classLoader = javaClass.classLoader
         JarOutputStream(FileOutputStream(File(path))).use { output ->
             listOf(
-                "com/wynime/app/domain/sourceplugin/LoaderFixtureEntryPoint.class",
-                "com/wynime/app/domain/sourceplugin/LoaderFixturePlugin.class",
+                "fixture/sourceplugin/LoaderFixtureEntryPoint.class",
+                "fixture/sourceplugin/LoaderFixturePlugin.class",
             ).forEach { resource ->
                 output.putNextEntry(JarEntry(resource))
                 classLoader.getResourceAsStream(resource).use { input ->
@@ -91,38 +92,4 @@ class SourcePluginLoaderTest {
             }
         }
     }
-}
-
-class LoaderFixtureEntryPoint : SourcePluginEntryPoint {
-    override fun create(context: SourcePluginContext): SourcePlugin = LoaderFixturePlugin(context)
-}
-
-private class LoaderFixturePlugin(
-    private val context: SourcePluginContext,
-) : SourcePlugin {
-    override val metadata = SourcePluginMetadata(
-        id = "fixture",
-        displayName = "Fixture plugin",
-        version = "1.0.0",
-        website = "https://fixture.invalid",
-        pluginApiVersion = 3,
-        minHostVersion = "0",
-        supportedPlatforms = setOf(SourcePluginPlatform.DESKTOP),
-    )
-
-    override suspend fun checkConnection(): SourceConnectionStatus =
-        SourceConnectionStatus(SourceConnectionState.CONNECTED)
-
-    override suspend fun search(request: SourceSearchRequest): List<SourceSubject> = emptyList()
-
-    override suspend fun getSubject(subjectId: String): SourceSubjectDetails =
-        error("Subject lookup is not used by the loader fixture")
-
-    override suspend fun resolve(request: SourceResolveRequest): ResolvedMedia = ResolvedMedia(
-        stableIdentity = context.pluginId,
-        url = "https://fixture.invalid/video.mp4",
-        format = ResolvedMediaFormat.MP4,
-    )
-
-    override fun close() = Unit
 }

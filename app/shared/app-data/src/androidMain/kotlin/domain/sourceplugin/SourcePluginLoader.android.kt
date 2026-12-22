@@ -48,6 +48,9 @@ private class AndroidSourcePluginLoader(
             hostClassLoader,
         )
         val entryPointClass = Class.forName(entryClass, true, classLoader)
+        check(entryPointClass.classLoader === classLoader) {
+            "Source plugin entry point $entryClass was not loaded from the plugin artifact"
+        }
         check(SourcePluginEntryPoint::class.java.isAssignableFrom(entryPointClass)) {
             "Source plugin entry point $entryClass is not compatible with host SourcePluginEntryPoint " +
                 "(entryClassLoader=${entryPointClass.classLoader}, hostClassLoader=$hostClassLoader)"

@@ -23,6 +23,9 @@ import com.wynime.source.plugin.api.SourcePluginMetadata
 import com.wynime.source.plugin.api.SourceResolveRequest
 import com.wynime.source.plugin.api.ResolvedMedia
 import com.wynime.utils.io.inSystem
+import com.wynime.utils.io.isRegularFile
+import com.wynime.utils.io.readBytes
+import com.wynime.source.plugin.api.SourcePluginPlatform
 import com.wynime.utils.logging.error
 import com.wynime.utils.logging.info
 import com.wynime.utils.logging.logger
@@ -40,6 +43,7 @@ class SourcePluginRegistry(
     private val loader: SourcePluginLoader,
     private val contextFactory: SourcePluginContextFactory,
     private val appMode: StateFlow<AppMode> = MutableStateFlow(AppMode.General),
+    private val platform: SourcePluginPlatform = currentSourcePluginPlatform,
 ) : AutoCloseable {
     val currentMode get() = appMode.value
     private data class RuntimePlugin(
@@ -117,7 +121,11 @@ class SourcePluginRegistry(
         }
     }
 
-    suspend fun install(entry: SourcePluginIndexEntry): InstalledSourcePlugin {
+    suspend fun install(
+        entry: SourcePluginIndexEntry,
+        signerFingerprint: String? = null,
+        client: SourcePluginRepositoryClient? = null,
+    ): InstalledSourcePlugin {
         require(isPluginVisibleInMode(entry.mature, currentMode))
         val validate: suspend (InstalledSourcePlugin) -> Unit = { candidate ->
             val loadedCandidate = loadUnregistered(candidate)
@@ -127,9 +135,18 @@ class SourcePluginRegistry(
                 loadedCandidate.close()
             }
         }
-        val installed = installer.install(entry, validate)
+        val installed = if (client != null) {
+            installer.install(entry, validate, signerFingerprint, client)
+        } else {
+            installer.install(entry, validate, signerFingerprint)
+        }
         loadInstalled()
         return installed
+    }
+
+    /** 清除單一插件的 cookie jar，不影響其他插件與 host 工作階段。 */
+    fun clearPluginCookies(pluginId: String) {
+        contextFactory.clearCookies(pluginId)
     }
 
     suspend fun installPreview(bytes: ByteArray) {
@@ -192,6 +209,7 @@ class SourcePluginRegistry(
         check(installed.manifest.pluginApiVersion in SUPPORTED_SOURCE_PLUGIN_APIS) {
             "Incompatible source plugin API ${installed.manifest.pluginApiVersion}"
         }
+        verifyArtifactHash(installed)
         val context: SourcePluginContext = contextFactory.create(installed.id)
         val loadedPlugin = loader.load(
             artifact = Path(installed.artifactPath).inSystem,
@@ -219,6 +237,30 @@ class SourcePluginRegistry(
         } catch (throwable: Throwable) {
             loadedPlugin.close()
             throw throwable
+        }
+    }
+
+    /**
+     * 載入前重算 artifact SHA-256：與安裝記錄的解包檔 hash 比對；
+     * 舊記錄無此欄位時，jar 格式以 manifest artifact hash 為準（解包即複製），
+     * zip 舊記錄無法驗證則拒載並要求重新安裝。hash 不符一律拒載，
+     * 錯誤經由 loadInstalled 的 runtime state 呈現。
+     */
+    private fun verifyArtifactHash(installed: InstalledSourcePlugin) {
+        val artifact = installed.manifest.artifacts[platform]
+        val expected = installed.artifactSha256
+            ?: artifact?.takeIf { it.format == SourcePluginArtifactFormat.JAR }?.sha256
+            ?: error(
+                "Plugin ${installed.id} has no verifiable artifact hash; please reinstall it",
+            )
+        val path = Path(installed.artifactPath).inSystem
+        check(path.isRegularFile()) { "Plugin ${installed.id} artifact is missing" }
+        val bytes = path.readBytes()
+        check(bytes.size <= SourcePluginLimits.MAX_ARTIFACT_BYTES) {
+            "Plugin ${installed.id} artifact exceeds size limit"
+        }
+        check(sha256Hex(bytes).equals(expected, ignoreCase = true)) {
+            "Plugin ${installed.id} artifact SHA-256 mismatch; refusing to load tampered package"
         }
     }
 

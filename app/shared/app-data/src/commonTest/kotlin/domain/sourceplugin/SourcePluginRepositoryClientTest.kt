@@ -37,7 +37,7 @@ class SourcePluginRepositoryClientTest {
         assertTrue(cached.fromCache)
         assertEquals(initial, cached.index)
         assertEquals("\"one\"", cached.etag)
-        assertEquals("\"one\"", http.requests[1].headers["If-None-Match"])
+        assertEquals("\"one\"", http.requests.last { it.url.endsWith("index.json") }.headers["If-None-Match"])
     }
 
     @Test

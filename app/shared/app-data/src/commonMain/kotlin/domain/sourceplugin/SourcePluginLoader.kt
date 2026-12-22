@@ -21,7 +21,7 @@ import com.wynime.app.domain.mediasource.web.WebCaptchaDetector
 import com.wynime.app.domain.mediasource.web.WebCaptchaKind
 import com.wynime.app.domain.mediasource.web.captcha.SolveOutcome
 import com.wynime.app.domain.mediasource.web.captcha.WebSessionManager
-import com.wynime.app.domain.mediasource.web.captcha.WebSourceCookieJar
+import com.wynime.app.domain.mediasource.web.captcha.WebSourceCookieJars
 import com.wynime.app.domain.mediasource.web.captcha.WebSourceIdentityRegistry
 import com.wynime.source.plugin.api.SourceResultStatus
 import com.wynime.app.platform.Context
@@ -67,18 +67,25 @@ interface SourcePluginLoader {
 
 expect fun createSourcePluginLoader(context: Context): SourcePluginLoader
 
+/**
+ * 建立插件 context。信任模型：context 只暴露 http（per-plugin cookie jar）
+ * 與 logger，不暴露 token、DB、DataStore 或 host 物件圖；插件仍是同進程
+ * 任意程式碼，真正的信任邊界在安裝確認與簽章/hash 驗證（見 SourcePluginTrust）。
+ */
 class SourcePluginContextFactory(
     private val httpClientProvider: HttpClientProvider,
     private val platform: SourcePluginPlatform,
     private val hostVersion: String = currentWynimeBuildConfig.versionName,
     private val webSessionManager: WebSessionManager? = null,
-    private val cookieJar: WebSourceCookieJar = WebSourceCookieJar(),
+    private val cookieJars: WebSourceCookieJars = WebSourceCookieJars(),
     private val identityRegistry: WebSourceIdentityRegistry = WebSourceIdentityRegistry(),
 ) {
+    fun clearCookies(pluginId: String) = cookieJars.clear(pluginId)
+
     fun create(pluginId: String): SourcePluginContext {
         val scopedClient = httpClientProvider.get(
             userAgent = ScopedHttpClientUserAgent.BROWSER,
-            cookieJar = cookieJar,
+            cookieJar = cookieJars.jarFor(pluginId),
             identityRegistry = identityRegistry,
         )
         val pluginLogger = SourcePluginLoggerAdapter(logger("source-plugin/$pluginId"))

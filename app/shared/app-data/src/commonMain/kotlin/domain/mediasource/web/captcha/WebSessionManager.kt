@@ -67,6 +67,7 @@ class WebSessionManager(
     private val browserFactory: CaptchaBrowserFactory,
     private val evaluator: PageEvaluator,
     val cookieJar: WebSourceCookieJar,
+    private val cookieJars: WebSourceCookieJars? = null,
     private val identityRegistry: WebSourceIdentityRegistry,
     private val client: ScopedHttpClient,
     private val backgroundScope: CoroutineScope,
@@ -474,7 +475,7 @@ class WebSessionManager(
                 when (val outcome = solver.attempt(ctx)) {
                     SolveOutcome.Solved -> {
                         solvedPage?.let { retainPendingSolvedPage(host, request.pageUrl, it) }
-                        acquired?.let { syncBrowserIdentity(host, it.browser, request.pageUrl, request.pageUrl) }
+                        acquired?.let { syncBrowserIdentity(host, it.browser, request.pageUrl, request.pageUrl, request.mediaSourceId) }
                         return SolveOutcome.Solved
                     }
 
@@ -527,7 +528,7 @@ class WebSessionManager(
                 val outcome = userDecision.await()
                 if (outcome == SolveOutcome.Solved) {
                     val finalUrl = browser.currentPage()?.finalUrl ?: request.pageUrl
-                    syncBrowserIdentity(host, browser, finalUrl, request.pageUrl)
+                    syncBrowserIdentity(host, browser, finalUrl, request.pageUrl, request.mediaSourceId)
                 }
                 outcome
             } finally {
@@ -549,7 +550,7 @@ class WebSessionManager(
         }
     }
 
-    suspend fun invalidate(host: String) {
+    suspend fun invalidate(host: String, mediaSourceId: String? = null) {
         val normalized = normalizedSessionHost("https://$host") ?: return
         val session = lock.withLock {
             hostStates[normalized]?.let { state ->
@@ -559,6 +560,8 @@ class WebSessionManager(
             }
         }
         cookieJar.clearForHost(normalized)
+        mediaSourceId?.takeIf { it.isNotBlank() }
+            ?.let { cookieJars?.jarFor(it)?.clearForHost(normalized) }
         session?.let { closeSession(it) }
     }
 
@@ -591,7 +594,11 @@ class WebSessionManager(
         browser: CaptchaBrowser,
         finalUrl: String,
         requestedUrl: String,
+        mediaSourceId: String? = null,
     ) {
+        // 插件驗證取得的 cookie 只進該插件的 jar；host 流程進 host jar。
+        val targetJar = mediaSourceId?.takeIf { it.isNotBlank() }
+            ?.let { cookieJars?.jarFor(it) } ?: cookieJar
         val urls = listOfNotNull(
             finalUrl,
             requestedUrl,
@@ -604,7 +611,7 @@ class WebSessionManager(
         val cookieTargets = urls.filter(String::isNotBlank)
         if (cookies.isNotEmpty()) {
             cookieTargets.forEach { target ->
-                cookieJar.addBrowserCookies(target, cookies)
+                targetJar.addBrowserCookies(target, cookies)
             }
         }
         val userAgent = withContext(Dispatchers.Main) { browser.userAgent }

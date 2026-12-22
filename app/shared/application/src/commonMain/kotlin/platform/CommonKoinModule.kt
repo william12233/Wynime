@@ -93,6 +93,7 @@ import com.wynime.app.domain.mediasource.web.captcha.ImageCaptchaRecognizer
 import com.wynime.app.domain.mediasource.web.captcha.MacCmsImageCaptchaSolver
 import com.wynime.app.domain.mediasource.web.captcha.WebSessionManager
 import com.wynime.app.domain.mediasource.web.captcha.WebSourceCookieJar
+import com.wynime.app.domain.mediasource.web.captcha.WebSourceCookieJars
 import com.wynime.app.domain.mediasource.web.captcha.WebSourceIdentityRegistry
 import com.wynime.app.domain.media.cache.engine.HttpMediaCacheEngine
 import com.wynime.app.domain.media.cache.engine.KtorPersistentHttpDownloader
@@ -207,7 +208,8 @@ private fun KoinApplication.otherModules(
         )
     }
 
-    single<WebSourceCookieJar> { WebSourceCookieJar() }
+    single<WebSourceCookieJars> { WebSourceCookieJars() }
+    single<WebSourceCookieJar> { get<WebSourceCookieJars>().hostJar }
     single<WebSourceIdentityRegistry> { WebSourceIdentityRegistry() }
     single<WebSessionManager> {
         val browserFactory = get<CaptchaBrowserFactory>()
@@ -218,6 +220,7 @@ private fun KoinApplication.otherModules(
             browserFactory = browserFactory,
             evaluator = evaluator,
             cookieJar = get(),
+            cookieJars = get(),
             identityRegistry = get(),
             client = get<HttpClientProvider>().get(
                 userAgent = ScopedHttpClientUserAgent.BROWSER,
@@ -390,7 +393,7 @@ private fun KoinApplication.otherModules(
             platform = currentSourcePluginPlatform,
             hostVersion = currentWynimeBuildConfig.versionName,
             webSessionManager = get(),
-            cookieJar = get(),
+            cookieJars = get(),
             identityRegistry = get(),
         )
     }

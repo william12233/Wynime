@@ -9,6 +9,7 @@ import com.wynime.utils.io.deleteRecursively
 import com.wynime.utils.io.exists
 import com.wynime.utils.io.inSystem
 import com.wynime.utils.io.isRegularFile
+import com.wynime.utils.io.readBytes
 import com.wynime.utils.io.absolutePath
 import com.wynime.utils.io.resolve
 import com.wynime.utils.io.writeBytes
@@ -28,21 +29,35 @@ class SourcePluginInstaller(
     suspend fun install(
         entry: SourcePluginIndexEntry,
         validateLoaded: suspend (InstalledSourcePlugin) -> Unit = {},
+        signerFingerprint: String? = null,
+        client: SourcePluginRepositoryClient = repositoryClient,
     ): InstalledSourcePlugin {
-        val manifest = repositoryClient.fetchManifest(entry)
-        return installManifest(manifest, { artifact -> repositoryClient.downloadArtifact(artifact) }, validateLoaded)
+        val manifest = client.fetchManifest(entry)
+        return installManifest(
+            manifest,
+            { artifact -> client.downloadArtifact(artifact) },
+            validateLoaded,
+            signerFingerprint = signerFingerprint,
+            sourceIndexUrl = client.indexUrl,
+        )
     }
 
     suspend fun installBundled(
         manifest: SourcePluginManifest,
         readArtifact: suspend (SourcePluginArtifact) -> ByteArray,
         validateLoaded: suspend (InstalledSourcePlugin) -> Unit = {},
-    ): InstalledSourcePlugin = installManifest(manifest, readArtifact, validateLoaded)
+    ): InstalledSourcePlugin = installManifest(
+        manifest, readArtifact, validateLoaded,
+        signerFingerprint = null,
+        sourceIndexUrl = LOCAL_IMPORT_SOURCE,
+    )
 
     private suspend fun installManifest(
         manifest: SourcePluginManifest,
         readArtifact: suspend (SourcePluginArtifact) -> ByteArray,
         validateLoaded: suspend (InstalledSourcePlugin) -> Unit,
+        signerFingerprint: String?,
+        sourceIndexUrl: String?,
     ): InstalledSourcePlugin {
         validateManifest(manifest)
         val artifact = manifest.artifacts[platform]
@@ -50,6 +65,12 @@ class SourcePluginInstaller(
 
         val existing = installedRepository.snapshot().plugins.firstOrNull { it.id == manifest.id }
         require(existing == null || existing.manifest.mature == manifest.mature)
+        if (existing != null && compareSourcePluginVersions(manifest.version, existing.version) < 0) {
+            throw SourcePluginRepositoryException(
+                "Plugin ${manifest.id} ${manifest.version} is older than installed " +
+                    "${existing.version}; downgrade is not allowed",
+            )
+        }
         val existingArtifact = existing?.manifest?.artifacts?.get(platform)
         if (existing != null && existing.version == manifest.version &&
             existingArtifact != null && existingArtifact.sha256.lowercase() != artifact.sha256.lowercase()
@@ -61,6 +82,7 @@ class SourcePluginInstaller(
         val reusable = existing?.takeIf {
             it.version == manifest.version &&
                 it.artifactPath.isUsableArtifact() &&
+                it.hasIntactArtifact(artifact) &&
                 it.manifest.artifacts[platform]?.sha256.equals(artifact.sha256, ignoreCase = true) &&
                 it.manifest.artifacts[platform]?.format == artifact.format
         }
@@ -84,6 +106,9 @@ class SourcePluginInstaller(
         try {
             staging.createDirectories()
             val archiveBytes = readArtifact(artifact)
+            require(archiveBytes.size <= SourcePluginLimits.MAX_ARTIFACT_BYTES) {
+                "Plugin ${manifest.id} artifact exceeds ${SourcePluginLimits.MAX_ARTIFACT_BYTES} bytes"
+            }
             val expectedHash = artifact.sha256.lowercase()
             require(expectedHash.matches(HEX_SHA256)) { "Invalid SHA-256 for ${manifest.id}" }
             check(sha256Hex(archiveBytes).equals(expectedHash, ignoreCase = true)) {
@@ -107,6 +132,9 @@ class SourcePluginInstaller(
                 manifest = manifest,
                 artifactPath = extracted.absolutePath,
                 enabled = existing?.enabled ?: true,
+                signerFingerprint = signerFingerprint,
+                sourceIndexUrl = sourceIndexUrl,
+                artifactSha256 = sha256Hex(extracted.readBytes()),
             )
             validateLoaded(staged)
 
@@ -145,12 +173,18 @@ class SourcePluginInstaller(
     }
 
     private fun validateManifest(manifest: SourcePluginManifest) {
-        require(manifest.id.isNotBlank()) { "Plugin id must not be blank" }
-        require(isValidSourcePluginVersion(manifest.version)) {
-            "Plugin ${manifest.id} has invalid version ${manifest.version}"
-        }
+        validateSourcePluginManifest(manifest)
         SourcePluginCompatibilityResolver.requireCompatible(manifest, platform, hostVersion)
-        require(manifest.entryClass.isNotBlank()) { "Plugin ${manifest.id} entryClass is blank" }
+    }
+
+    /** 重用已安裝套件前重算載入檔 hash，與安裝記錄（或 jar 的 manifest hash）比對。 */
+    private fun InstalledSourcePlugin.hasIntactArtifact(artifact: SourcePluginArtifact): Boolean {
+        val expected = artifactSha256
+            ?: artifact.sha256.takeIf { artifact.format == SourcePluginArtifactFormat.JAR }
+            ?: return false
+        return runCatching {
+            sha256Hex(Path(artifactPath).inSystem.readBytes()).equals(expected, ignoreCase = true)
+        }.getOrDefault(false)
     }
 
     private fun extractedPathAfterCommit(
@@ -169,7 +203,8 @@ class SourcePluginInstaller(
         path.exists() && path.isRegularFile()
     }.getOrDefault(false)
 
-    private companion object {
-        val HEX_SHA256 = Regex("[0-9a-fA-F]{64}")
+    companion object {
+        const val LOCAL_IMPORT_SOURCE = "local-import"
+        private val HEX_SHA256 = Regex("[0-9a-fA-F]{64}")
     }
 }

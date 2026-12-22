@@ -34,6 +34,7 @@ import com.wynime.app.domain.foundation.HttpClientProvider
 import com.wynime.app.domain.foundation.get
 import com.wynime.app.domain.sourceplugin.SourcePluginRegistry
 import com.wynime.app.domain.sourceplugin.SourcePluginRepositoryClient
+import com.wynime.source.plugin.api.SourceHttpClient
 import com.wynime.app.domain.settings.ProxySettingsFlowProxyProvider
 import com.wynime.app.domain.settings.ProxyTester
 import com.wynime.app.domain.settings.ServiceConnectionTester
@@ -73,6 +74,7 @@ open class SettingsViewModel : AbstractSettingsViewModel(), KoinComponent {
     private val cloudClient: WynimeCloudClient by inject()
     private val sourcePluginRepositoryClient: SourcePluginRepositoryClient by inject()
     private val sourcePluginRegistry: SourcePluginRegistry by inject()
+    private val sourceHttpClient: SourceHttpClient by inject()
 
     private val proxyProvider = ProxySettingsFlowProxyProvider(settingsRepository.proxySettings.flow, backgroundScope)
 
@@ -179,6 +181,7 @@ open class SettingsViewModel : AbstractSettingsViewModel(), KoinComponent {
         registry = sourcePluginRegistry,
         repositoryCache = getKoin().get<Context>().dataStores.sourcePluginRepositoryCacheStore,
         scope = backgroundScope,
+        httpClient = sourceHttpClient,
     )
 
     val debugTriggerState = DebugTriggerState(debugSettingsState, backgroundScope)

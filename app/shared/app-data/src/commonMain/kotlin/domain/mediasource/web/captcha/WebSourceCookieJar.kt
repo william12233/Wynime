@@ -76,6 +76,10 @@ class WebSourceCookieJar : CookiesStorage {
         }
     }
 
+    fun clear() {
+        synchronized(lock) { cookies.clear() }
+    }
+
     fun clearForHost(host: String) {
         val normalized = host.normalizeHost() ?: return
         synchronized(lock) {
@@ -94,6 +98,15 @@ class WebSourceCookieJar : CookiesStorage {
         httpOnly: Boolean,
     ) {
         val domainNormalized = domainAttribute?.normalizeHost()
+        // Domain 屬性必須是請求 host 本身或其父域，拒絕跨站種 cookie
+        // （例如 evil.example 對 bank.example 下 Domain），亦拒絕單一標籤的
+        // 公共後綴式 domain（除非與請求 host 完全相同，如 localhost）。
+        if (domainNormalized != null) {
+            val isSelfOrParent = requestHost == domainNormalized ||
+                requestHost.endsWith(".$domainNormalized")
+            if (!isSelfOrParent) return
+            if (!domainNormalized.contains('.') && domainNormalized != requestHost) return
+        }
         val hostOnly = domainNormalized == null
         val effectiveDomain = domainNormalized ?: requestHost
         val stored = StoredCookie(
@@ -170,5 +183,29 @@ class WebSourceIdentityRegistry {
             }
             null
         }
+    }
+}
+
+/**
+ * Per-plugin cookie jar 註冊表：每個插件（mediaSourceId）有獨立 jar，
+ * 插件之間與 host 工作階段互不共享 cookie。host 自身流程使用
+ * [hostJar]，插件 HTTP 與其驗證工作階段使用 [jarFor]。
+ */
+class WebSourceCookieJars(
+    val hostJar: WebSourceCookieJar = WebSourceCookieJar(),
+) {
+    private val lock = SynchronizedObject()
+    private val pluginJars = mutableMapOf<String, WebSourceCookieJar>()
+
+    fun jarFor(pluginId: String): WebSourceCookieJar =
+        synchronized(lock) { pluginJars.getOrPut(pluginId) { WebSourceCookieJar() } }
+
+    fun clear(pluginId: String) {
+        synchronized(lock) { pluginJars[pluginId] }?.clear()
+    }
+
+    fun clearForHostEverywhere(host: String) {
+        hostJar.clearForHost(host)
+        synchronized(lock) { pluginJars.values.toList() }.forEach { it.clearForHost(host) }
     }
 }

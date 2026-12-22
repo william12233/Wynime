@@ -29,6 +29,11 @@ data class SourcePluginRepositoryIndex(
 data class SourcePluginRepositoryCache(
     val etag: String? = null,
     val index: SourcePluginRepositoryIndex? = null,
+    /** 快取索引的簽章 keyId / 公鑰指紋；未簽章或舊快取為 null。 */
+    val signerKeyId: String? = null,
+    val signerFingerprint: String? = null,
+    /** 使用者加入的第三方索引 URL（https），與官方索引分開信任。 */
+    val customIndexUrls: List<String> = emptyList(),
 )
 
 @Serializable
@@ -47,6 +52,8 @@ data class SourcePluginIndexEntry(
      * 整合點：插件 API metadata 的 mature 標記合併後，索引、manifest 與 metadata 三處保持一致。
      */
     val mature: Boolean = false,
+    /** 條目級 plugin API 版本；舊索引缺失時為 null，改以 manifest 為準。 */
+    val pluginApiVersion: Int? = null,
 )
 
 @Serializable
@@ -103,6 +110,12 @@ data class InstalledSourcePlugin(
 
     val artifactPath: String,
     val enabled: Boolean = true,
+    /** 安裝來源索引的簽章公鑰指紋；未簽章/匯入/舊記錄為 null，變更時需重新確認信任。 */
+    val signerFingerprint: String? = null,
+    /** 安裝來源（索引 URL 或 local-import），供商店顯示與重新信任判斷。 */
+    val sourceIndexUrl: String? = null,
+    /** 解包後實際載入檔的 SHA-256；載入前重算比對。舊記錄為 null 時以 manifest artifact hash 為準（jar）。 */
+    val artifactSha256: String? = null,
 )
 
 @Serializable

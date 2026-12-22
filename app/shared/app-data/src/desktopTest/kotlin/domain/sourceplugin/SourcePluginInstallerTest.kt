@@ -39,6 +39,7 @@ class SourcePluginInstallerTest {
 
     @AfterTest
     fun cleanup() {
+        preparePluginPackageForDeletion(root)
         root.deleteRecursively()
     }
 
@@ -274,6 +275,37 @@ class SourcePluginInstallerTest {
         assertFalse(File(installed.artifactPath).exists())
     }
 
+    @Test
+    fun `tampered installed artifact is refused at load`() = runTest {
+        val artifact = createFixtureArtifact()
+        val entry = fixtureEntry("1.0.0")
+        val repository = InstalledSourcePluginRepository(MemoryDataStore(InstalledSourcePlugins.Empty))
+        val installer = createInstaller(repository, entry, artifact)
+        val installed = installer.install(entry)
+
+        val file = File(installed.artifactPath)
+        file.setWritable(true, false)
+        file.appendBytes(byteArrayOf(0x7f))
+
+        val registry = SourcePluginRegistry(
+            installedRepository = repository,
+            installer = installer,
+            loader = createSourcePluginLoader(object : Context() {}),
+            contextFactory = SourcePluginContextFactory(
+                DefaultHttpClientProvider(NoProxyProvider, backgroundScope),
+                platform = SourcePluginPlatform.DESKTOP,
+            ),
+        )
+        try {
+            registry.loadInstalled()
+            val state = registry.states.value.single()
+            assertTrue(state.errorMessage?.contains("SHA-256") == true)
+            assertTrue(registry.mediaSources.first().isEmpty())
+        } finally {
+            registry.close()
+        }
+    }
+
     private fun createInstaller(
         repository: InstalledSourcePluginRepository,
         entry: SourcePluginIndexEntry,
@@ -314,7 +346,7 @@ class SourcePluginInstallerTest {
         {
           "id":"${entry.id}","name":"Fixture plugin","version":"${entry.version}",
           "pluginApiVersion":3,"minHostVersion":"1.0.0",
-          "entryClass":"com.wynime.app.domain.sourceplugin.LoaderFixtureEntryPoint",
+          "entryClass":"fixture.sourceplugin.LoaderFixtureEntryPoint",
           "website":"https://fixture.invalid","platforms":["desktop"],
           "artifacts":{"desktop":{"url":"artifacts/fixture.jar","sha256":"$artifactSha256","format":"jar"}}
         }
@@ -330,8 +362,8 @@ class SourcePluginInstallerTest {
         val artifact = root.resolve("fixture.jar")
         JarOutputStream(FileOutputStream(File(artifact.absolutePath))).use { output ->
             listOf(
-                "com/wynime/app/domain/sourceplugin/LoaderFixtureEntryPoint.class",
-                "com/wynime/app/domain/sourceplugin/LoaderFixturePlugin.class",
+                "fixture/sourceplugin/LoaderFixtureEntryPoint.class",
+                "fixture/sourceplugin/LoaderFixturePlugin.class",
             ).forEach { resource ->
                 output.putNextEntry(JarEntry(resource))
                 javaClass.classLoader.getResourceAsStream(resource).use { input ->

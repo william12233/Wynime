@@ -117,4 +117,40 @@ class WebSourceCookieJarTest {
         assertNull(registry.userAgentFor("other.com"))
         assertTrue(registry.userAgentFor("com") == null)
     }
+
+    @Test
+    fun `per plugin jars are isolated and clearable`() = runTest {
+        val jars = WebSourceCookieJars()
+        jars.jarFor("plugin-a").addBrowserCookies(
+            "https://example.com/",
+            listOf(BrowserCookie(name = "session", value = "a", domain = ".example.com", path = "/")),
+        )
+        assertEquals(
+            listOf("session=a"),
+            jars.jarFor("plugin-a").getCookieHeaderValues("https://example.com/"),
+        )
+        assertEquals(emptyList(), jars.jarFor("plugin-b").getCookieHeaderValues("https://example.com/"))
+        assertEquals(emptyList(), jars.hostJar.getCookieHeaderValues("https://example.com/"))
+
+        jars.clear("plugin-a")
+        assertEquals(emptyList(), jars.jarFor("plugin-a").getCookieHeaderValues("https://example.com/"))
+    }
+
+    @Test
+    fun `cookie domain must be request host or its parent`() = runTest {
+        val jar = WebSourceCookieJar()
+        // 跨站 Domain 屬性必須被拒絕。
+        jar.addBrowserCookies(
+            "https://evil.example/",
+            listOf(BrowserCookie(name = "x", value = "1", domain = ".bank.example", path = "/")),
+        )
+        assertEquals(emptyList(), jar.getCookieHeaderValues("https://bank.example/"))
+
+        // 子域對父域下 cookie 合法。
+        jar.addBrowserCookies(
+            "https://play.example.com/",
+            listOf(BrowserCookie(name = "y", value = "2", domain = ".example.com", path = "/")),
+        )
+        assertEquals(listOf("y=2"), jar.getCookieHeaderValues("https://example.com/"))
+    }
 }

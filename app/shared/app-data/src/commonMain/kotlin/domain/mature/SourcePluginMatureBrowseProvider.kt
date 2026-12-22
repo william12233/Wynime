@@ -192,7 +192,7 @@ class SourcePluginMatureBrowseProvider(
                 ResolvedMediaFormat.WEB -> MatureMediaFormat.WEB
                 ResolvedMediaFormat.UNKNOWN -> MatureMediaFormat.UNKNOWN
             },
-            headers = resolved.requestContext.toHeaders(),
+            headers = resolved.requestHeaders(),
         )
     }
 

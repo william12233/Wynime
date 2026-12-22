@@ -39,11 +39,18 @@ class SourcePluginStorage(
 
     fun deleteInstalled(plugin: InstalledSourcePlugin) {
         val target = installedDirectory(plugin.id, plugin.version)
-        if (target.exists()) target.deleteRecursively()
+        if (target.exists()) {
+            // 載入前 artifact 被設為唯讀，Windows 上需先恢復可寫才能刪除。
+            preparePluginPackageForDeletion(target)
+            target.deleteRecursively()
+        }
     }
 
     fun deleteStaging(path: SystemPath) {
-        if (path.exists()) path.deleteRecursively()
+        if (path.exists()) {
+            preparePluginPackageForDeletion(path)
+            path.deleteRecursively()
+        }
     }
 
     fun commit(staging: SystemPath, pluginId: String, version: String): SystemPath {
@@ -76,3 +83,5 @@ expect fun extractSourcePluginPackage(
 ): SystemPath
 
 expect fun sha256Hex(bytes: ByteArray): String
+
+expect fun preparePluginPackageForDeletion(root: SystemPath)

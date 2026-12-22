@@ -13,7 +13,6 @@ import com.wynime.app.platform.AppStartupTasks
 import com.wynime.app.platform.JvmLogHelper
 import com.wynime.app.platform.StartupTimeMonitor
 import com.wynime.app.platform.StepName
-import com.wynime.app.platform.create
 import com.wynime.app.platform.createAppRootCoroutineScope
 import com.wynime.app.platform.getCommonKoinModule
 import com.wynime.app.platform.startCommonKoinModule

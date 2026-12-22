@@ -23,11 +23,15 @@ internal class PlatformDataStoreManagerAndroid(
         return context.applicationContext.dataStoreFile(WynimeCloudClient.storageName(name)).toKtPath().inSystem
     }
 
-    private val Context.legacyTokenStoreImpl by preferencesDataStore(
-        WynimeCloudClient.storageName("tokens"),
-        corruptionHandler = replaceFileCorruptionHandlerForPreferences,
-    )
-    override val legacyTokenStore: DataStore<Preferences> get() = context.legacyTokenStoreImpl
+    override fun createPlatformTokenCipher(): TokenCipher =
+        context.createTokenCipher(WynimeCloudClient.storageName("authSession"))
+
+    override fun deleteLegacyTokenFiles() {
+        for (name in listOf("tokens", "staging-tokens")) {
+            context.applicationContext.dataStoreFile("$name.preferences_pb").delete()
+            context.applicationContext.dataStoreFile("$name.preferences_pb.tmp").delete()
+        }
+    }
 
     private val Context.preferencesStoreImpl by preferencesDataStore(
         "preferences",

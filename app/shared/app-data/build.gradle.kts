@@ -68,6 +68,10 @@ kotlin {
     }
     sourceSets.getByName("desktopMain").dependencies {
         implementation(libs.opencc4j)
+        // DPAPI token encryption (TokenCipher.desktop.kt); app-platform
+        // also exposes this as api, declared here so app-data does not
+        // rely on transitive exposure.
+        implementation(libs.jna.platform)
     }
     sourceSets.desktopMain {
         dependencies {

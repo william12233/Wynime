@@ -25,7 +25,21 @@ import com.wynime.app.domain.media.cache.storage.MediaCacheSave
 import com.wynime.utils.httpdownloader.DownloadState
 import com.wynime.utils.io.SystemPath
 
-abstract class PlatformDataStoreManager {
+abstract class PlatformDataStoreManager(
+    // Test seam: production passes null and the platform cipher is created
+    // lazily on first tokenStore access, at the same point where the
+    // staging-prefixed file name is resolved.
+    private val tokenCipherOverride: TokenCipher? = null,
+) {
+    private val tokenCipher: TokenCipher by lazy {
+        tokenCipherOverride ?: createPlatformTokenCipher()
+    }
+
+    protected abstract fun createPlatformTokenCipher(): TokenCipher
+
+    /** Deletes the dead legacy `tokens` preferences file (both flavors). */
+    protected abstract fun deleteLegacyTokenFiles()
+
     val mediaSourceSaveStore by lazy {
         DataStoreFactory.create(
             serializer = MediaSourceSaves.serializer()
@@ -101,10 +115,26 @@ abstract class PlatformDataStoreManager {
     }
 
     val tokenStore by lazy {
+        // The legacy tokens file held plaintext credentials and has no
+        // readers; remove it (both staging and production names) before
+        // the session is read. Best-effort: never block startup on it.
+        runCatching { deleteLegacyTokenFiles() }
+        val plaintextState = PlaintextDetectionState()
         DataStoreFactory.create(
-            serializer = TokenSave.serializer().asDataStoreSerializer({ TokenSave.Initial }),
+            // Whole-blob envelope encryption in the same file. A legacy
+            // plaintext file is read once, then PlaintextTokenMigration
+            // forces a rewrite so the file on disk is encrypted with the
+            // session preserved. Decryption failure goes through the
+            // corruption handler below (logged out, no crash); encryption
+            // failure on write throws and leaves the old file intact.
+            serializer = TokenSave.serializer().asEncryptedDataStoreSerializer(
+                defaultValue = { TokenSave.Initial },
+                cipher = tokenCipher,
+                plaintextState = plaintextState,
+            ),
             produceFile = { resolveDataStoreFile("authSession") },
             corruptionHandler = ReplaceFileCorruptionHandler { TokenSave.Initial },
+            migrations = listOf(PlaintextTokenMigration(plaintextState)),
         )
     }
 
@@ -158,7 +188,6 @@ abstract class PlatformDataStoreManager {
         )
     }
 
-    abstract val legacyTokenStore: DataStore<Preferences>
     abstract val preferencesStore: DataStore<Preferences>
     abstract val preferredAllianceStore: DataStore<Preferences>
 

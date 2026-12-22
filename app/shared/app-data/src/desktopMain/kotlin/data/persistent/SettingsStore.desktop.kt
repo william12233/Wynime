@@ -23,10 +23,16 @@ val Context.dataStoresDesktop: PlatformDataStoreManagerDesktop get() = dataStore
 class PlatformDataStoreManagerDesktop(
     private val context: DesktopContext,
 ) : PlatformDataStoreManager() {
-    override val legacyTokenStore: DataStore<Preferences> =
-        PreferenceDataStoreFactory.create(corruptionHandler = replaceFileCorruptionHandlerForPreferences) {
-            context.dataStoreDir.resolve(WynimeCloudClient.storageName("tokens") + ".preferences_pb")
+    override fun createPlatformTokenCipher(): TokenCipher =
+        context.createTokenCipher(WynimeCloudClient.storageName("authSession"))
+
+    override fun deleteLegacyTokenFiles() {
+        for (name in listOf("tokens", "staging-tokens")) {
+            context.dataStoreDir.resolve("$name.preferences_pb").delete()
+            context.dataStoreDir.resolve("$name.preferences_pb.tmp").delete()
         }
+    }
+
     override val preferencesStore: DataStore<Preferences> =
         PreferenceDataStoreFactory.create(corruptionHandler = replaceFileCorruptionHandlerForPreferences) {
             context.dataStoreDir.resolve("settings.preferences_pb")

@@ -1164,6 +1164,22 @@ public interface com.wynime.source.plugin.api.SourcePluginEntryPoint {
     descriptor: (Lcom/wynime/source/plugin/api/SourcePluginContext;)Lcom/wynime/source/plugin/api/SourcePlugin;
 }
 
+[com.wynime.source.plugin.api.SourcePluginException]
+Compiled from "SourcePlugin.kt"
+public class com.wynime.source.plugin.api.SourcePluginException extends java.lang.Exception {
+  public com.wynime.source.plugin.api.SourcePluginException(com.wynime.source.plugin.api.SourceResultStatus, java.lang.String, java.lang.Throwable, java.lang.Integer);
+    descriptor: (Lcom/wynime/source/plugin/api/SourceResultStatus;Ljava/lang/String;Ljava/lang/Throwable;Ljava/lang/Integer;)V
+
+  public com.wynime.source.plugin.api.SourcePluginException(com.wynime.source.plugin.api.SourceResultStatus, java.lang.String, java.lang.Throwable, java.lang.Integer, int, kotlin.jvm.internal.DefaultConstructorMarker);
+    descriptor: (Lcom/wynime/source/plugin/api/SourceResultStatus;Ljava/lang/String;Ljava/lang/Throwable;Ljava/lang/Integer;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+
+  public final com.wynime.source.plugin.api.SourceResultStatus getStatus();
+    descriptor: ()Lcom/wynime/source/plugin/api/SourceResultStatus;
+
+  public final java.lang.Integer getHttpStatusCode();
+    descriptor: ()Ljava/lang/Integer;
+}
+
 [com.wynime.source.plugin.api.SourcePluginKt]
 Compiled from "SourcePlugin.kt"
 public final class com.wynime.source.plugin.api.SourcePluginKt {

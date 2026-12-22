@@ -15,6 +15,8 @@ import androidx.compose.ui.unit.dp
 import com.wynime.app.data.models.bangumi.BangumiSyncState
 import com.wynime.app.ui.foundation.ProvideCompositionLocalsForPreview
 import com.wynime.app.ui.lang.Lang
+import com.wynime.app.ui.lang.foundation_bangumi_sync_close
+import com.wynime.app.ui.lang.foundation_bangumi_sync_retry
 import com.wynime.app.ui.lang.foundation_bangumi_sync_continue_background
 import com.wynime.app.ui.lang.foundation_bangumi_sync_description
 import com.wynime.app.ui.lang.foundation_bangumi_sync_failed
@@ -56,7 +58,7 @@ fun BangumiFullSyncStateDialog(
         onDismissRequest = onDismissRequest,
         confirmButton = {
             if (failed && onRetry != null) {
-                TextButton(onRetry) { Text("重試同步") }
+                TextButton(onRetry) { Text(stringResource(Lang.foundation_bangumi_sync_retry)) }
             } else {
                 TextButton(onDismissRequest) {
                     Text(
@@ -68,7 +70,7 @@ fun BangumiFullSyncStateDialog(
         },
         dismissButton = if (failed && onRetry != null) {
             {
-                TextButton(onDismissRequest) { Text("關閉") }
+                TextButton(onDismissRequest) { Text(stringResource(Lang.foundation_bangumi_sync_close)) }
             }
         } else {
             null

@@ -85,6 +85,10 @@ import com.wynime.app.ui.foundation.rememberCurrentTopAppBarContainerColor
 import com.wynime.app.ui.foundation.theme.WynimeThemeDefaults
 import com.wynime.app.ui.foundation.widgets.PullToRefreshBox
 import com.wynime.app.ui.lang.Lang
+import com.wynime.app.ui.lang.playback_history_retry_now
+import com.wynime.app.ui.lang.playback_history_discard
+import com.wynime.app.ui.lang.playback_history_discard_message
+import com.wynime.app.ui.lang.playback_history_discard_title
 import com.wynime.app.ui.lang.cache_subject_cancel
 import com.wynime.app.ui.lang.cache_subject_delete
 import com.wynime.app.ui.lang.playback_history_cover
@@ -472,16 +476,16 @@ fun PlaybackHistorySyncStatusScreen(
     pendingDeleteIds?.let { ids ->
         AlertDialog(
             onDismissRequest = { pendingDeleteIds = null },
-            title = { Text("捨棄待同步變更？") },
-            text = { Text("刪除待同步項目等於放棄這 ${ids.size} 筆播放歷史同步，其他裝置不會收到。") },
+            title = { Text(stringResource(Lang.playback_history_discard_title)) },
+            text = { Text(stringResource(Lang.playback_history_discard_message, ids.size)) },
             dismissButton = {
-                TextButton(onClick = { pendingDeleteIds = null }) { Text("取消") }
+                TextButton(onClick = { pendingDeleteIds = null }) { Text(stringResource(Lang.cache_subject_cancel)) }
             },
             confirmButton = {
                 TextButton(onClick = {
                     onDeletePendingOps(ids)
                     pendingDeleteIds = null
-                }) { Text("捨棄") }
+                }) { Text(stringResource(Lang.playback_history_discard)) }
             },
         )
     }
@@ -537,7 +541,7 @@ fun PlaybackHistorySyncStatusScreen(
                     .testTag("playback-sync-status-summary"),
             )
             TextButton(onClick = onRetrySync, modifier = Modifier.padding(horizontal = 16.dp)) {
-                Text("立即重試同步")
+                Text(stringResource(Lang.playback_history_retry_now))
             }
             if (pendingOps.isEmpty()) {
             Box(

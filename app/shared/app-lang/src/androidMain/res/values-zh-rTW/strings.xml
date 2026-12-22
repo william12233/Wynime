@@ -1440,4 +1440,10 @@
     <string name="settings_update_version_expired_message">目前版本過舊，為了你的使用體驗，請更新到最新版本。\n右下角將會顯示最新版本，可以點按自動更新。如果無法更新，請前往官網下載：</string>
     <string name="settings_update_version_expired_message_with_latest">目前版本過舊，為了你的使用體驗，請更新到最新版本 %1$s。\n右下角將會顯示最新版本，可以點按自動更新。如果無法更新，請前往官網下載：</string>
     <string name="settings_update_version_expired_title">版本過期</string>
+    <string name="playback_history_discard_title">捨棄待同步變更？</string>
+    <string name="playback_history_discard_message">刪除待同步項目等於放棄這 %1$d 筆播放歷史同步，其他裝置不會收到。</string>
+    <string name="playback_history_discard">捨棄</string>
+    <string name="playback_history_retry_now">立即重試同步</string>
+    <string name="foundation_bangumi_sync_retry">重試同步</string>
+    <string name="foundation_bangumi_sync_close">關閉</string>
 </resources>

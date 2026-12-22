@@ -1445,4 +1445,10 @@
     <string name="media_source_results_parse_error">来源解析失败</string>
     <string name="media_source_results_plugin_error">来源插件发生错误</string>
     <string name="media_source_results_subject_no_match">查无符合的作品</string>
+    <string name="playback_history_discard_title">舍弃待同步更改？</string>
+    <string name="playback_history_discard_message">删除待同步项目将放弃这 %1$d 条播放历史的同步，其他设备将不会收到。</string>
+    <string name="playback_history_discard">舍弃</string>
+    <string name="playback_history_retry_now">立即重试同步</string>
+    <string name="foundation_bangumi_sync_retry">重试同步</string>
+    <string name="foundation_bangumi_sync_close">关闭</string>
 </resources>

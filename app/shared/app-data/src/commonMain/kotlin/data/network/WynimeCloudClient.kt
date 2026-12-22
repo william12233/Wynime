@@ -10,8 +10,6 @@ import com.wynime.cloud.models.AccountProfile
 import com.wynime.cloud.models.AccountSession
 import com.wynime.cloud.models.AccountTokens
 import com.wynime.cloud.models.AuthorizeUrl
-import com.wynime.cloud.models.BangumiLinkCompleteRequest
-import com.wynime.cloud.models.BangumiLinkStartRequest
 import com.wynime.cloud.models.BangumiLinkStatus
 import com.wynime.cloud.models.DeleteAccountRequest
 import com.wynime.cloud.models.GoogleLoginRequest
@@ -26,6 +24,7 @@ import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
@@ -111,18 +110,125 @@ class WynimeCloudClient(
         }
     }
 
+    // 以下 Google ticket 輪詢與 Bangumi 綁定 PKCE 欄位為手寫包裝：
+    // cloud-client 生成碼尚未包含第三期後端 endpoint 與欄位。Codex 需跑
+    // ./gradlew generateOpenApiForAnimeko 重生成後改用生成 client，勿手寫生成碼。
+
+    /**
+     * Polls the Google sign-in result for [state]. Pending (425) and
+     * not-yet-started (404, the browser has not reached the broker start
+     * route yet) both return a pending response; authorization failures
+     * throw [WynimeApiException] with the broker error code.
+     */
+    suspend fun pollGoogleOAuthResult(state: String): WynimeOAuthPollResponse = try {
+        use { httpClient ->
+            httpClient.get("$BASE_URL/api/v1/oauth/google/result") {
+                parameter("state", state)
+            }.body()
+        }
+    } catch (e: ClientRequestException) {
+        when (e.response.status) {
+            HttpStatusCode.TooEarly, HttpStatusCode.NotFound ->
+                WynimeOAuthPollResponse(status = "pending")
+            else -> throw e.toWynimeApiException()
+        }
+    }
+
+    /**
+     * Exchanges the completed Google ticket bound to [state] for an account
+     * session. [codeVerifier] must match the challenge sent at start.
+     * Throws [WynimeApiException] with status 425 while still pending.
+     */
+    suspend fun exchangeGoogleTicket(
+        state: String,
+        deviceId: String,
+        deviceName: String?,
+        codeVerifier: String,
+    ): AccountSession = try {
+        use { httpClient ->
+            httpClient.post("$BASE_URL/api/v1/oauth/google/ticket/exchange") {
+                contentType(ContentType.Application.Json)
+                setBody(
+                    GoogleTicketExchangeRequest(
+                        state = state,
+                        deviceId = deviceId,
+                        deviceName = deviceName,
+                        codeVerifier = codeVerifier,
+                    ),
+                )
+            }.body()
+        }
+    } catch (e: ClientRequestException) {
+        throw e.toWynimeApiException()
+    }
+
+    /**
+     * Hands a Google authorization code delivered to the app by App Link
+     * interception to the broker, which exchanges it and stores the ticket
+     * for polling. The response is a browser completion page and is ignored.
+     */
+    suspend fun forwardGoogleAuthorizationCode(state: String, code: String) {
+        use { httpClient ->
+            httpClient.get("$BASE_URL/app/oauth-complete") {
+                parameter("state", state)
+                parameter("code", code)
+            }.bodyAsText()
+        }
+    }
+
     suspend fun startBangumiLink(
         accessToken: String,
         state: String,
         redirectUri: String? = null,
-    ): AuthorizeUrl = use { http ->
-        DefaultApi(BASE_URL, http).apply { setBearerToken(accessToken) }
-            .startBangumiLink(BangumiLinkStartRequest(state = state, redirectUri = redirectUri)).body()
+        codeChallenge: String? = null,
+    ): AuthorizeUrl = try {
+        use { httpClient ->
+            httpClient.post("$BASE_URL/api/v1/account/bangumi/link/start") {
+                bearerAuth(accessToken)
+                contentType(ContentType.Application.Json)
+                setBody(
+                    BangumiLinkStartRequestBody(
+                        state = state,
+                        redirectUri = redirectUri,
+                        codeChallenge = codeChallenge,
+                        codeChallengeMethod = codeChallenge?.let { "S256" },
+                    ),
+                )
+            }.body()
+        }
+    } catch (e: ClientRequestException) {
+        throw e.toWynimeApiException()
     }
 
-    suspend fun completeBangumiLink(accessToken: String, ticket: String): BangumiLinkStatus = use { http ->
-        DefaultApi(BASE_URL, http).apply { setBearerToken(accessToken) }
-            .completeBangumiLink(BangumiLinkCompleteRequest(ticket)).body()
+    /**
+     * Polls the Bangumi binding ticket for [state]; null while pending.
+     * The state is created by link/start before the browser opens, so a
+     * missing result is terminal and throws [WynimeApiException].
+     */
+    suspend fun pollBangumiLinkTicket(state: String): String? = try {
+        use { httpClient ->
+            httpClient.get("$BASE_URL/api/v1/oauth/bangumi/result") {
+                parameter("state", state)
+            }.body<WynimeOAuthResultResponse>().ticket
+        }
+    } catch (e: ClientRequestException) {
+        if (e.response.status == HttpStatusCode.TooEarly) null else throw e.toWynimeApiException()
+    }
+
+    suspend fun completeBangumiLink(
+        accessToken: String,
+        ticket: String,
+        codeVerifier: String? = null,
+    ): BangumiLinkStatus = try {
+        use { httpClient ->
+            httpClient.post("$BASE_URL/api/v1/account/bangumi/link/complete") {
+                bearerAuth(accessToken)
+                contentType(ContentType.Application.Json)
+                setBody(BangumiLinkCompleteRequestBody(ticket = ticket, codeVerifier = codeVerifier))
+            }.body()
+        }
+    } catch (e: ClientRequestException) {
+        throw e.toWynimeApiException()
     }
 
     suspend fun unlinkBangumi(accessToken: String): BangumiLinkStatus = use { http ->
@@ -139,6 +245,7 @@ class WynimeCloudClient(
         platform: String,
         arch: String,
         redirectUri: String? = null,
+        codeChallenge: String? = null,
     ): String = use { httpClient ->
         httpClient.get("$BASE_URL/api/v1/oauth/bangumi/start") {
             parameter("state", state)
@@ -146,6 +253,10 @@ class WynimeCloudClient(
             parameter("platform", platform)
             parameter("arch", arch)
             redirectUri?.let { parameter("redirectUri", it) }
+            codeChallenge?.let {
+                parameter("code_challenge", it)
+                parameter("code_challenge_method", "S256")
+            }
         }.body<WynimeOAuthStartResponse>().url
     }
 
@@ -159,10 +270,13 @@ class WynimeCloudClient(
         if (e.response.status == HttpStatusCode.TooEarly) null else throw e
     }
 
-    suspend fun exchangeBangumiOAuthTicket(ticket: String): WynimeSessionResponse = use { httpClient ->
+    suspend fun exchangeBangumiOAuthTicket(
+        ticket: String,
+        codeVerifier: String? = null,
+    ): WynimeSessionResponse = use { httpClient ->
         httpClient.post("$BASE_URL/api/v1/oauth/bangumi/ticket/exchange") {
             contentType(ContentType.Application.Json)
-            setBody(WynimeOAuthTicketExchangeRequest(ticket))
+            setBody(WynimeOAuthTicketExchangeRequest(ticket, codeVerifier))
         }.body()
     }
 
@@ -255,6 +369,12 @@ class WynimeCloudClient(
         }.body()
     }
 
+    private suspend fun ClientRequestException.toWynimeApiException(): WynimeApiException {
+        val body = runCatching { response.bodyAsText() }.getOrDefault("")
+        val code = ERROR_CODE_REGEX.find(body)?.groupValues?.getOrNull(1)
+        return WynimeApiException(response.status.value, code, this)
+    }
+
     @OptIn(UnsafeScopedHttpClientApi::class)
     private suspend fun <T> use(block: suspend (io.ktor.client.HttpClient) -> T): T {
         val ticket = client.borrow()
@@ -279,8 +399,46 @@ class WynimeCloudClient(
         }
 
         private val BASE_URL get() = "https://$brokerHost"
+
+        private val ERROR_CODE_REGEX = Regex(""""error"\s*:\s*"([A-Za-z0-9_]+)"""")
     }
 }
+
+/** Broker HTTP failure carrying the machine-readable `error` code. */
+class WynimeApiException(
+    val status: Int,
+    val code: String?,
+    cause: Throwable? = null,
+) : Exception("Wynime broker error $status ${code.orEmpty()}".trim(), cause)
+
+@Serializable
+data class WynimeOAuthPollResponse(
+    val status: String = "pending",
+    val ticket: String? = null,
+    val error: String? = null,
+)
+
+@Serializable
+private data class GoogleTicketExchangeRequest(
+    val state: String,
+    val deviceId: String,
+    val deviceName: String? = null,
+    val codeVerifier: String? = null,
+)
+
+@Serializable
+private data class BangumiLinkStartRequestBody(
+    val state: String,
+    val redirectUri: String? = null,
+    val codeChallenge: String? = null,
+    val codeChallengeMethod: String? = null,
+)
+
+@Serializable
+private data class BangumiLinkCompleteRequestBody(
+    val ticket: String,
+    val codeVerifier: String? = null,
+)
 
 @Serializable
 data class WynimeOAuthStartResponse(
@@ -296,6 +454,7 @@ data class WynimeOAuthResultResponse(
 @Serializable
 private data class WynimeOAuthTicketExchangeRequest(
     val ticket: String,
+    val codeVerifier: String? = null,
 )
 
 @Serializable

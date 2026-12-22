@@ -8,6 +8,7 @@ import com.wynime.app.data.network.WynimeCloudClient
 import com.wynime.app.data.repository.RepositoryException
 import com.wynime.app.data.repository.RepositoryRequestError
 import com.wynime.app.domain.session.AccessTokenPair
+import com.wynime.app.domain.session.Pkce
 import com.wynime.app.domain.session.SessionManager
 import com.wynime.utils.platform.Platform
 import com.wynime.utils.platform.currentPlatform
@@ -18,6 +19,9 @@ class WynimeBangumiOAuthClient(
     private val cloudClient: WynimeCloudClient,
     private val platform: Platform = currentPlatform(),
 ) : OAuthClient {
+    /** PKCE verifiers by flow state, kept until the ticket is exchanged. */
+    private val codeVerifiers = mutableMapOf<String, String>()
+
     override suspend fun getOAuthRegisterLink(requestId: String): String = start(requestId)
 
     override suspend fun getOAuthBindLink(requestId: String): String = start(requestId)
@@ -32,7 +36,9 @@ class WynimeBangumiOAuthClient(
 
         val ticket = callback?.ticket ?: cloudClient.pollBangumiOAuthTicket(requestId) ?: return null
         return try {
-            cloudClient.exchangeBangumiOAuthTicket(ticket).toOAuthResult()
+            val result = cloudClient.exchangeBangumiOAuthTicket(ticket, codeVerifiers[requestId])
+            codeVerifiers.remove(requestId)
+            result.toOAuthResult()
         } catch (e: CancellationException) {
             throw e
         } catch (e: ClientRequestException) {
@@ -47,6 +53,8 @@ class WynimeBangumiOAuthClient(
 
     private suspend fun start(requestId: String): String {
         require(requestId.isNotBlank()) { "requestId must not be blank or empty" }
+        val pkce = Pkce.generate()
+        codeVerifiers[requestId] = pkce.codeVerifier
         return try {
             cloudClient.startBangumiOAuth(
                 state = requestId,
@@ -58,6 +66,7 @@ class WynimeBangumiOAuthClient(
                 } else {
                     null
                 },
+                codeChallenge = pkce.codeChallenge,
             )
         } catch (e: CancellationException) {
             throw e

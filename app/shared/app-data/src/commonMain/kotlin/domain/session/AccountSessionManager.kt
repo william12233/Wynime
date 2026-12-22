@@ -10,12 +10,13 @@ import com.wynime.app.data.network.BangumiRemovalJobResponse
 import com.wynime.app.data.network.BangumiWebSessionCookieInput
 import com.wynime.app.data.network.BangumiWebSessionStatusResponse
 import com.wynime.app.data.network.BangumiWebSessionUploadRequest
+import com.wynime.app.data.network.WynimeApiException
 import com.wynime.app.data.network.WynimeCloudClient
 import com.wynime.app.data.repository.user.TokenRepository
 import com.wynime.app.data.repository.user.TokenSave
 import com.wynime.cloud.models.AccountProfile
+import com.wynime.cloud.models.AccountSession
 import com.wynime.cloud.models.GoogleLoginRequest
-import com.wynime.utils.platform.currentPlatform
 import com.wynime.utils.platform.Uuid
 import kotlin.time.Clock
 
@@ -45,6 +46,59 @@ class AccountSessionManager(
                 deviceName = deviceName(),
             ),
         )
+        return saveSession(session, deviceId)
+    }
+
+    /**
+     * Collects a Google sign-in started in the browser: polls the broker
+     * result for [state] and exchanges the ticket with [codeVerifier]
+     * (PKCE) once authorization completes.
+     */
+    suspend fun loginWithGoogleTicket(
+        state: String,
+        codeVerifier: String,
+        isCancelled: () -> Boolean = { false },
+        wakeup: suspend () -> Boolean = { false },
+        timeoutMillis: Long = OAuthTicketPolling.DEFAULT_TIMEOUT_MILLIS,
+        intervalMillis: Long = OAuthTicketPolling.DEFAULT_INTERVAL_MILLIS,
+    ): TokenSave.AccountSave {
+        val deviceId = currentDeviceId()
+        val session = OAuthTicketPolling.awaitResult(
+            timeoutMillis = timeoutMillis,
+            intervalMillis = intervalMillis,
+            isCancelled = isCancelled,
+            wakeup = wakeup,
+        ) {
+            val result = cloudClient.pollGoogleOAuthResult(state)
+            when (result.status) {
+                "complete" -> try {
+                    cloudClient.exchangeGoogleTicket(state, deviceId, deviceName(), codeVerifier)
+                } catch (e: WynimeApiException) {
+                    // The ticket can lag the result status by a moment.
+                    if (e.status == 425) null else throw e
+                }
+                "error" -> throw AccountFlowException(
+                    accountErrorForHttp(400, result.error ?: "oauth_failed"),
+                )
+                else -> null
+            }
+        }
+        return saveSession(session, deviceId)
+    }
+
+    /**
+     * Forwards a Google authorization code that reached the app through
+     * App Link interception to the broker so polling can collect the
+     * ticket. Failures surface through the poll result instead.
+     */
+    suspend fun forwardGoogleAuthorizationCode(state: String, code: String) {
+        runCatching { cloudClient.forwardGoogleAuthorizationCode(state, code) }
+    }
+
+    private suspend fun saveSession(
+        session: AccountSession,
+        deviceId: String,
+    ): TokenSave.AccountSave {
         val save = TokenSave.AccountSave(
             accountId = session.accountId,
             email = session.email,
@@ -61,34 +115,9 @@ class AccountSessionManager(
         return save
     }
 
-    suspend fun loginWithGoogleAuthorizationCode(
-        authorizationCode: String,
-        redirectUri: String?,
-    ): TokenSave.AccountSave {
-        val deviceId = currentDeviceId()
-        val session = cloudClient.loginWithGoogle(
-            GoogleLoginRequest(
-                deviceId = deviceId,
-                authorizationCode = authorizationCode,
-                redirectUri = redirectUri,
-                deviceName = deviceName(),
-            ),
-        )
-        val save = TokenSave.AccountSave(
-            accountId = session.accountId,
-            email = session.email,
-            displayName = session.displayName,
-            avatarUrl = session.avatarUrl,
-            accessToken = session.accessToken,
-            accessExpiresAtMillis = session.accessExpiresAtMillis,
-            refreshToken = session.refreshToken,
-            refreshExpiresAtMillis = session.refreshExpiresAtMillis,
-            deviceId = deviceId,
-            bangumiLinked = session.bangumiLinked,
-        )
-        tokenRepository.setAccountSave(save)
-        return save
-    }
+    /** Whether a legacy Bangumi-only session is still stored on this device. */
+    suspend fun hasLegacySession(): Boolean =
+        tokenRepository.getTokenSaveSnapshot().refreshToken != null
 
     suspend fun syncToken(): String? {
         val snapshot = tokenRepository.getTokenSaveSnapshot()
@@ -136,6 +165,7 @@ class AccountSessionManager(
         val token = validAccessToken() ?: return null
         val profile = cloudClient.getAccount(token)
         tokenRepository.updateAccountSave {
+            if (it.accountId != profile.accountId) return@updateAccountSave it
             it.copy(
                 email = profile.email,
                 displayName = profile.displayName,
@@ -184,14 +214,41 @@ class AccountSessionManager(
         onClearLocalAccountData(accountId)
     }
 
-    suspend fun startBangumiLink(state: String, redirectUri: String? = null): String? {
+    suspend fun startBangumiLink(state: String, codeChallenge: String): String? {
         val token = validAccessToken() ?: return null
-        return cloudClient.startBangumiLink(token, state, redirectUri).url
+        return cloudClient.startBangumiLink(
+            accessToken = token,
+            state = state,
+            codeChallenge = codeChallenge,
+        ).url
     }
 
-    suspend fun completeBangumiLink(ticket: String): Boolean? {
+    /**
+     * Polls the Bangumi binding ticket for [state] and completes the link
+     * with [codeVerifier] (PKCE) once authorization completes.
+     */
+    suspend fun linkBangumiWithTicketPolling(
+        state: String,
+        codeVerifier: String,
+        isCancelled: () -> Boolean = { false },
+        wakeup: suspend () -> Boolean = { false },
+        timeoutMillis: Long = OAuthTicketPolling.DEFAULT_TIMEOUT_MILLIS,
+        intervalMillis: Long = OAuthTicketPolling.DEFAULT_INTERVAL_MILLIS,
+    ): Boolean? {
+        val ticket = OAuthTicketPolling.awaitResult(
+            timeoutMillis = timeoutMillis,
+            intervalMillis = intervalMillis,
+            isCancelled = isCancelled,
+            wakeup = wakeup,
+        ) {
+            cloudClient.pollBangumiLinkTicket(state)
+        }
+        return completeBangumiLink(ticket, codeVerifier)
+    }
+
+    suspend fun completeBangumiLink(ticket: String, codeVerifier: String? = null): Boolean? {
         val token = validAccessToken() ?: return null
-        val status = cloudClient.completeBangumiLink(token, ticket)
+        val status = cloudClient.completeBangumiLink(token, ticket, codeVerifier)
         tokenRepository.updateAccountSave {
             it.copy(bangumiLinked = status.bangumiLinked, bangumiLinkEpoch = it.bangumiLinkEpoch + 1)
         }
@@ -260,7 +317,7 @@ class AccountSessionManager(
         return tokenRepository.accountSave.first()?.deviceId ?: Uuid.randomString()
     }
 
-    private fun deviceName(): String = currentPlatform().name
+    private fun deviceName(): String = currentDeviceDisplayName().take(128)
 
     private companion object {
         const val ACCESS_REFRESH_MARGIN_MS = 60_000L

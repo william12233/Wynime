@@ -1,22 +1,17 @@
 package com.wynime.app.domain.session
 
 import com.wynime.app.data.network.WynimeCloudClient
-import com.wynime.app.domain.session.auth.OAuthCallbackRegistry
-import io.ktor.http.Url
 
 /**
- * Google OAuth client configuration for Wynime account sign-in.
+ * Google sign-in configuration for the Wynime account.
  *
- * [clientId] is filled in once the Google Cloud project is set up; the same
- * client ID must be configured on the backend (GOOGLE_CLIENT_ID) together
- * with its secret. [redirectUri] must be registered as an authorized
- * redirect URI for that client.
+ * Sign-in always starts on the broker: the browser opens the broker start
+ * route with the flow [state] and PKCE challenge, the broker exchanges the
+ * Google authorization code and stores a one-time ticket, and the app
+ * collects the session by polling. Production and staging differ only by
+ * broker host (and therefore storage prefix).
  */
 object GoogleAccountConfig {
-    var clientId: String = ""
-        private set
-    val redirectUri get() = "https://${WynimeCloudClient.brokerHost}/app/oauth-complete"
-
     private var useBroker = false
 
     fun configureProduction() {
@@ -24,39 +19,25 @@ object GoogleAccountConfig {
         useBroker = true
     }
 
-    fun configurePreview(id: String) {
+    /** Staging broker for preview/debug builds; accounts and storage stay isolated. */
+    fun configureStaging() {
         useBroker = true
         WynimeCloudClient.useStaging()
-        clientId = id
     }
 
-    val isConfigured: Boolean get() = clientId.isNotBlank() || useBroker
+    fun configurePreview() = configureStaging()
 
-    fun parseBrowserCallback(input: String, state: String): OAuthCallbackRegistry.Callback? {
-        val link = input.trim()
-        if (link.substringBefore('?') != redirectUri || '#' in link || state.isBlank()) return null
-        val query = runCatching { Url(link).parameters }.getOrNull() ?: return null
-        if (query.getAll("state") != listOf(state)) return null
-        if ("error" in query.names()) return OAuthCallbackRegistry.Callback(state, null, "denied")
-        val result = query.getAll("code").orEmpty() + query.getAll("ticket").orEmpty()
-        val code = result.singleOrNull()?.takeIf { it.isNotBlank() } ?: return null
-        return OAuthCallbackRegistry.Callback(state, code, null)
-    }
+    val isConfigured: Boolean get() = useBroker
 
-    fun authorizeUrl(state: String): String {
-        if (useBroker && clientId.isBlank()) {
-            return "https://${WynimeCloudClient.brokerHost}/api/v1/oauth/google/start?state=" +
-                encodeQueryComponent(state)
-        }
+    val staging: Boolean get() = WynimeCloudClient.staging
+
+    fun authorizeUrl(state: String, codeChallenge: String): String {
         val params = listOf(
-            "client_id" to clientId,
-            "redirect_uri" to redirectUri,
-            "response_type" to "code",
-            "scope" to "openid email profile",
             "state" to state,
-            "prompt" to "select_account",
+            "code_challenge" to codeChallenge,
+            "code_challenge_method" to Pkce.METHOD,
         ).joinToString("&") { (key, value) -> key + "=" + encodeQueryComponent(value) }
-        return "https://accounts.google.com/o/oauth2/v2/auth?" + params
+        return "https://${WynimeCloudClient.brokerHost}/api/v1/oauth/google/start?$params"
     }
 
     private fun encodeQueryComponent(value: String): String = buildString {

@@ -49,7 +49,7 @@ class WynimeApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         if (BuildConfig.DEBUG && BuildConfig.OAUTH_SCHEME == "ani-preview") {
-            GoogleAccountConfig.configurePreview(BuildConfig.GOOGLE_CLIENT_ID)
+            GoogleAccountConfig.configurePreview()
         } else if (!BuildConfig.DEBUG && BuildConfig.APPLICATION_ID == "com.wynime.app") {
             GoogleAccountConfig.configureProduction()
         }

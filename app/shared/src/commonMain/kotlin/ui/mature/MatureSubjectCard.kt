@@ -44,6 +44,7 @@ fun MatureSubjectCardItem(
     card: MatureSubjectCard,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    sourceInstalled: Boolean = true,
 ) {
     Column(modifier.testTag("mature_subject_card_${card.ref.pluginId}_${card.ref.subjectId}")) {
         SubjectCoverCard(
@@ -56,6 +57,17 @@ fun MatureSubjectCardItem(
         )
         card.progress?.let { progress ->
             LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+        }
+        if (!sourceInstalled) {
+            // 同步來的收藏/歷史在本機沒裝該插件：標示未安裝來源，
+            // 點擊引導去插件商店，不破圖也不做死按鈕。
+            Text(
+                text = "未安裝來源",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         card.episodeText?.let { episodeText ->
             Text(
@@ -78,6 +90,7 @@ fun MatureSubjectGrid(
     nextCursor: String? = null,
     failed: Boolean = false,
     loadMore: () -> Unit = {},
+    installedPluginIds: Set<String>? = null,
 ) {
     val layout = RecommendationDefaults.layoutParameters()
     LazyVerticalGrid(
@@ -87,9 +100,14 @@ fun MatureSubjectGrid(
         horizontalArrangement = layout.horizontalArrangement,
         verticalArrangement = layout.verticalArrangement,
     ) {
-        items(subjects, key = { it.ref.syncKey }) { card ->
+        items(subjects, key = { it.ref.pluginId to it.ref.subjectId }) { card ->
             Column {
-                MatureSubjectCardItem(card, onClick = { onClickSubject(card) })
+                MatureSubjectCardItem(
+                    card,
+                    onClick = { onClickSubject(card) },
+                    sourceInstalled = installedPluginIds == null ||
+                        card.ref.pluginId in installedPluginIds,
+                )
                 if (onRemove != null) Button(onClick = { onRemove(card) }) { Text("移除") }
             }
         }

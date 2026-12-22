@@ -52,6 +52,8 @@ import com.wynime.app.domain.mature.MatureChannel
 import com.wynime.app.domain.mature.MatureEpisode
 import com.wynime.app.domain.mature.MatureLibraryRepository
 import com.wynime.app.domain.mature.MatureSubjectCard
+import com.wynime.app.domain.mature.MatureSyncer
+import com.wynime.app.domain.sourceplugin.SourcePluginRegistry
 import com.wynime.app.domain.mature.MatureSubjectDetail
 import com.wynime.app.domain.mature.SourceDownload
 import com.wynime.app.domain.mature.SourceDownloads
@@ -89,6 +91,7 @@ import com.wynime.app.ui.subject.episode.list.EpisodeListUiState
 import com.wynime.datasources.api.EpisodeSort
 import com.wynime.datasources.api.topic.UnifiedCollectionType
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.jetbrains.compose.resources.stringResource
@@ -108,7 +111,15 @@ class MatureDetailViewModel(
     val card: MatureSubjectCard,
     private val browseProvider: MatureBrowseProvider = KoinPlatform.getKoin().get(),
     private val libraryRepository: MatureLibraryRepository = KoinPlatform.getKoin().get(),
+    private val syncer: MatureSyncer = KoinPlatform.getKoin().get(),
+    pluginRegistry: SourcePluginRegistry = KoinPlatform.getKoin().get(),
 ) : AbstractViewModel() {
+    /** 本機是否裝有此作品的來源插件；同步來的收藏可能來自未安裝的來源。 */
+    val isSourceInstalled: StateFlow<Boolean> = pluginRegistry.states
+        .map { states ->
+            states.any { it.installed.manifest.mature && it.installed.id == card.ref.pluginId }
+        }
+        .stateInBackground(true)
     val downloads = KoinPlatform.getKoin().get<SourceDownloads>()
     val history = libraryRepository.history
     private val _isFavorite = MutableStateFlow(false)
@@ -122,8 +133,12 @@ class MatureDetailViewModel(
     val uiState: StateFlow<MatureDetailUiState> = _uiState.asStateFlow()
 
     init {
+        // 進詳情拉取雲端收藏/歷史，收藏狀態與續播進度以最新為準。
+        syncer.requestSync()
         launchInBackground {
-            _isFavorite.value = libraryRepository.isFavorite(card.ref)
+            libraryRepository.favorites.collect { favorites ->
+                _isFavorite.value = favorites.any { it.ref == card.ref }
+            }
         }
         load()
     }
@@ -139,6 +154,10 @@ class MatureDetailViewModel(
     private fun load() {
         launchInBackground {
             val detail = runCatching { browseProvider.subjectDetail(card.ref) }.getOrNull()
+            if (detail != null) {
+                // 回填收藏/歷史快照（封面 transform 等）並同步。
+                runCatching { libraryRepository.refreshSnapshotsFromDetail(detail.card) }
+            }
             _uiState.value = if (detail != null) {
                 MatureDetailUiState(isLoading = false, detail = detail, loadFailed = false)
             } else {
@@ -166,6 +185,7 @@ class MatureDetailViewModel(
 fun SourceDetailsPage(
     viewModel: MatureDetailViewModel,
     onNavigateBack: () -> Unit,
+    onNavigateToPluginStore: () -> Unit = {},
     onNavigateHome: () -> Unit,
     onClickEpisode: (channel: MatureChannel, episode: MatureEpisode) -> Unit,
     onClickDownloadedEpisode: (SourceDownload) -> Unit,
@@ -176,13 +196,16 @@ fun SourceDetailsPage(
     val history by viewModel.history.collectAsStateWithLifecycle(emptyList())
     val last = history.firstOrNull { it.ref == card.ref }
     val isFavorite by viewModel.isFavorite.collectAsStateWithLifecycle()
+    val isSourceInstalled by viewModel.isSourceInstalled.collectAsStateWithLifecycle()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val subject = state.detail?.card ?: card
     val channels = state.detail?.channels.orEmpty()
     var selectedChannelId by rememberSaveable(card.ref.syncKey) { mutableStateOf<String?>(null) }
     var showDownloads by rememberSaveable(card.ref.syncKey) { mutableStateOf(false) }
     var showEpisodes by rememberSaveable(card.ref.syncKey) { mutableStateOf(false) }
-    val selectedChannel = channels.firstOrNull { it.id == selectedChannelId } ?: channels.firstOrNull()
+    val selectedChannel = channels.firstOrNull { it.id == selectedChannelId }
+        ?: channels.firstOrNull { channel -> channel.episodes.any { it.id == last?.episodeId } }
+        ?: channels.firstOrNull()
     val episodes = selectedChannel?.episodes.orEmpty()
     val resume = episodes.firstOrNull { it.id == last?.episodeId }
     val resumeProgress = last?.takeIf { resume != null && it.durationMs > 0 }?.let {
@@ -319,12 +342,25 @@ fun SourceDetailsPage(
                 ) { CircularProgressIndicator() }
                 state.loadFailed -> Column(Modifier.padding(16.dp)) {
                     Text(
-                        stringResource(Lang.mature_detail_load_failed),
+                        if (isSourceInstalled) {
+                            stringResource(Lang.mature_detail_load_failed)
+                        } else {
+                            "未安裝來源：這台裝置沒有安裝此作品的來源插件，安裝後即可播放。"
+                        },
                         modifier = Modifier.testTag("mature_detail_load_failed"),
                         color = MaterialTheme.colorScheme.error,
                     )
-                    Button(onClick = { viewModel.retry() }) {
-                        Text(stringResource(Lang.media_source_results_click_retry))
+                    if (isSourceInstalled) {
+                        Button(onClick = { viewModel.retry() }) {
+                            Text(stringResource(Lang.media_source_results_click_retry))
+                        }
+                    } else {
+                        Button(
+                            onClick = onNavigateToPluginStore,
+                            modifier = Modifier.testTag("mature_detail_open_plugin_store"),
+                        ) {
+                            Text("前往插件商店安裝")
+                        }
                     }
                 }
                 else -> {

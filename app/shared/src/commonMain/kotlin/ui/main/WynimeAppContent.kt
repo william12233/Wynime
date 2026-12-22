@@ -35,12 +35,14 @@ import com.wynime.app.domain.search.SubjectSearchQuery
 import com.wynime.app.domain.session.auth.OAuthPlatform
 import com.wynime.app.domain.mature.MatureSubjectCard
 import com.wynime.app.domain.mature.MatureSubjectRef
+import com.wynime.app.domain.mature.MatureSyncer
 import com.wynime.app.mode.AppMode
 import com.wynime.app.mode.AppModeController
 import com.wynime.app.mode.LocalAppModeController
 import com.wynime.app.navigation.WynimeNavigator
 import com.wynime.app.navigation.LocalNavigator
 import com.wynime.app.navigation.MainScreenPage
+import com.wynime.app.navigation.SettingsTab
 import com.wynime.app.navigation.NavRoutes
 import com.wynime.app.navigation.OverrideNavigation
 import com.wynime.app.navigation.SubjectDetailPlaceholder
@@ -122,6 +124,8 @@ fun WynimeAppContent(wynimeNavigator: WynimeNavigator) {
         } else {
             generalBackStack.clear()
             generalBackStack.add(NavRoutes.Main(MainScreenPage.Exploration))
+            // 切入成熟模式拉取雲端收藏/歷史。
+            KoinPlatform.getKoin().getOrNull<MatureSyncer>()?.requestSync()
         }
     }
     LaunchedEffect(backStack.lastOrNull()) {
@@ -547,6 +551,30 @@ private fun WynimeAppContentImpl(
                             card.coverUrl,
                         )
                     },
+                    onClickContinueWatching = { card ->
+                        // 繼續觀看直接續播該集；channel 由播放頁依詳情解析。
+                        val episodeId = card.episodeId
+                        if (episodeId != null) {
+                            wynimeNavigator.navigateMaturePlayer(
+                                NavRoutes.MaturePlayer(
+                                    pluginId = card.ref.pluginId,
+                                    subjectId = card.ref.subjectId,
+                                    channelId = "",
+                                    episodeId = episodeId,
+                                    title = card.title,
+                                    episodeTitle = card.episodeText ?: "",
+                                    coverUrl = card.coverUrl,
+                                ),
+                            )
+                        } else {
+                            wynimeNavigator.navigateMatureDetail(
+                                card.ref.pluginId,
+                                card.ref.subjectId,
+                                card.title,
+                                card.coverUrl,
+                            )
+                        }
+                    },
                     cacheContent = {
                         SourceDownloadsPage(windowInsets, { wynimeNavigator.navigateMaturePlayer(it) }) {
                             val card = it.item.card
@@ -591,6 +619,9 @@ private fun WynimeAppContentImpl(
                 }
                 SourceDetailsPage(
                     viewModel = vm,
+                    onNavigateToPluginStore = {
+                        wynimeNavigator.navigateSettings(SettingsTab.MEDIA_SOURCE)
+                    },
                     onNavigateBack = { wynimeNavigator.popBackStack(route, inclusive = true) },
                     onNavigateHome = {
                         backStack.filterIsInstance<NavRoutes.MatureMain>().firstOrNull()?.let {

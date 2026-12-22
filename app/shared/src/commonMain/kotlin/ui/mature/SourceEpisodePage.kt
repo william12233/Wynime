@@ -44,6 +44,7 @@ import com.wynime.app.domain.mature.MatureEpisode
 import com.wynime.app.domain.mature.MatureHistoryEntry
 import com.wynime.app.domain.mature.MatureLibraryRepository
 import com.wynime.app.domain.mature.MatureMediaFormat
+import com.wynime.app.domain.mature.MatureSyncer
 import com.wynime.app.domain.mature.MatureSubjectCard
 import com.wynime.app.domain.mature.MatureSubjectRef
 import com.wynime.app.domain.mature.SourceDownload
@@ -107,6 +108,7 @@ import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -147,6 +149,7 @@ class MaturePlayerViewModel(
     context: Context,
     private val browseProvider: MatureBrowseProvider = KoinPlatform.getKoin().get(),
     private val libraryRepository: MatureLibraryRepository = KoinPlatform.getKoin().get(),
+    private val syncer: MatureSyncer = KoinPlatform.getKoin().get(),
 ) : AbstractViewModel(Dispatchers.Main.immediate), KoinComponent {
     private val playerFactory: MediampPlayerFactory<*> by inject()
     private val hlsPreparer: HlsPlaybackPreparer by inject()
@@ -163,7 +166,9 @@ class MaturePlayerViewModel(
     val config = KoinPlatform.getKoin().get<GetVideoScaffoldConfigUseCase>()()
         .stateInBackground(VideoScaffoldConfig.Default)
     private val ref = MatureSubjectRef(route.pluginId, route.subjectId)
-    val channel = route.channelId
+    // 繼續觀看直接進入時 channel 未知（歷史不同步 channel），播放前依詳情解析。
+    var channel by mutableStateOf(route.channelId)
+        private set
 
     // Detail already loaded by the details page: show its episodes (and
     // cover transform) immediately instead of depending on a second fetch.
@@ -222,6 +227,19 @@ class MaturePlayerViewModel(
                 save()
             }
         }
+        launchInBackground {
+            // 使用者暫停時立即存進度並推送，其他裝置可馬上續播。
+            var wasPlaying = false
+            player.state.collect { state ->
+                val playing = state.playWhenReady
+                if (wasPlaying && !playing && foreground && !leaving &&
+                    _loadState.value == MaturePlayerLoadState.Playing
+                ) {
+                    save(flushAfterSave = true)
+                }
+                wasPlaying = playing
+            }
+        }
     }
 
     /** (Re)load the episode list. Failure keeps any cached episodes and
@@ -251,19 +269,34 @@ class MaturePlayerViewModel(
 
     fun play(episode: MatureEpisode) {
         if (leaving) return
-        save()
+        // 切集先存上一集進度並推送。
+        save(flushAfterSave = true)
         val previous = loading
         previous?.cancel()
         current = episode
         failureReason = null
         _loadState.value = MaturePlayerLoadState.Resolving
-        val request = item
         loading = launchInBackground {
             var pendingProxy: HlsPlaybackProxySession? = null
+            // 播放前拉取其他裝置最新進度（2 秒逾時），與解析媒體並行。
+            val pullJob = async { syncer.pullBeforePlayback() }
             try {
                 previous?.join()
                 player.stopPlayback()
                 closeHlsSession()
+                if (channel.isBlank() && !downloadOnly) {
+                    val detail = browseProvider.subjectDetail(ref)
+                    if (detail != null) {
+                        card = detail.card
+                        channel = detail.channels
+                            .firstOrNull { ch -> ch.episodes.any { it.id == episode.id } }?.id
+                            ?: detail.channels.firstOrNull()?.id
+                            ?: channel
+                        episodes = episodesForChannel(detail, channel, episode.id)
+                            .takeIf { it.isNotEmpty() } ?: episodes
+                    }
+                }
+                val request = item
                 val local = downloads.openLocalMedia(request, backgroundScope)
                 val media: MediaData = local ?: run {
                     check(!downloadOnly)
@@ -297,6 +330,7 @@ class MaturePlayerViewModel(
                         ),
                     ).also { pendingProxy = it.session }.data
                 }
+                pullJob.await()
                 val history = libraryRepository.history.first().firstOrNull {
                     it.ref == ref && it.episodeId == episode.id && it.positionMs + 5000 < it.durationMs
                 }
@@ -337,19 +371,19 @@ class MaturePlayerViewModel(
         if (!foreground) return
         foreground = false
         if (leaving) return
-        save()
+        save(flushAfterSave = true)
         resumeOnStart = player.state.value.playWhenReady
         player.pause()
     }
 
     fun leave() {
-        save()
         leaving = true
+        save(flushAfterSave = true)
         loading?.cancel()
         player.pause()
     }
 
-    fun save() {
+    fun save(flushAfterSave: Boolean = false) {
         if (_loadState.value != MaturePlayerLoadState.Playing) return
         val status = player.state.value.mediaStatus
         if (status != MediaStatus.Ready && status != MediaStatus.Ended) return
@@ -360,7 +394,12 @@ class MaturePlayerViewModel(
             ref, card.title, card.coverUrl, card.coverTransform,
             current.id, current.name, position, duration, Clock.System.now().toEpochMilliseconds(),
         )
-        launchInBackground { libraryRepository.recordHistory(entry) }
+        launchInBackground {
+            libraryRepository.recordHistory(entry)
+            // 本機每 5 秒存一次不變；雲端推送走同步器 gate 節流，
+            // 暫停/離開/切集時 flush 立即推送最新進度。
+            if (flushAfterSave) syncer.flushPending()
+        }
     }
 
     private fun closeHlsSession() {

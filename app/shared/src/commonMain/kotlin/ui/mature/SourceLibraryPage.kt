@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wynime.app.domain.mature.MatureHomeSection
 import com.wynime.app.domain.mature.MatureSubjectCard
+import com.wynime.app.domain.mature.MatureSyncPhase
 import com.wynime.app.domain.sourceplugin.SourcePluginRegistry
 import com.wynime.app.navigation.MainScreenPage
 import com.wynime.app.navigation.SettingsTab
@@ -88,10 +89,13 @@ fun SourceLibraryPage(
     navigationLayoutType: NavigationSuiteType = WynimeNavigationSuiteDefaults.calculateLayoutType(
         currentWindowAdaptiveInfo1(),
     ),
+    onClickContinueWatching: (MatureSubjectCard) -> Unit = onClickSubject,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val installed by remember { KoinPlatform.getKoin().get<SourcePluginRegistry>() }.states.collectAsStateWithLifecycle()
     LaunchedEffect(installed) { viewModel.refreshIfChanged(installed.filter { it.installed.manifest.mature }) }
+    // 進成熟首頁/收藏時拉取雲端變更。
+    LaunchedEffect(page) { viewModel.onPageVisible() }
     MatureMainContent(
         state = state,
         page = page,
@@ -99,9 +103,13 @@ fun SourceLibraryPage(
         onNavigateToSearch = onNavigateToSearch,
         onNavigateToSettings = onNavigateToSettings,
         onClickSubject = onClickSubject,
+        onClickContinueWatching = onClickContinueWatching,
         onSelectCategory = viewModel::more,
         refresh = viewModel::refresh,
         removeHistory = viewModel::removeHistory,
+        onRetrySync = viewModel::retrySync,
+        onConfirmFirstSyncNotice = viewModel::confirmFirstSyncNotice,
+        onResolveAccountConflict = viewModel::resolveAccountConflict,
         cacheContent = cacheContent,
         modifier = modifier,
         navigationLayoutType = navigationLayoutType,
@@ -120,6 +128,10 @@ fun MatureMainContent(
     onSelectCategory: (String) -> Unit,
     refresh: () -> Unit = {},
     removeHistory: (MatureSubjectCard?) -> Unit = {},
+    onClickContinueWatching: (MatureSubjectCard) -> Unit = onClickSubject,
+    onRetrySync: () -> Unit = {},
+    onConfirmFirstSyncNotice: (Boolean) -> Unit = {},
+    onResolveAccountConflict: (Boolean) -> Unit = {},
     cacheContent: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     navigationLayoutType: NavigationSuiteType = WynimeNavigationSuiteDefaults.calculateLayoutType(
@@ -142,15 +154,29 @@ fun MatureMainContent(
                     TextButton(onClick = { removeHistory(null); sectionId = null }) { Text("清除紀錄") }
                 }
             }
-            MatureSubjectGrid(
-                subjects = active.subjects,
-                onClickSubject = onClickSubject,
+            PullToRefreshBox(
+                isRefreshing = state.syncState.phase == MatureSyncPhase.SYNCING,
+                onRefresh = refresh,
                 modifier = Modifier.weight(1f),
-                onRemove = if (active.id == "history") removeHistory else null,
-                nextCursor = active.nextCursor,
-                failed = active.failed,
-                loadMore = { onSelectCategory(active.id) },
-            )
+            ) {
+                MatureSubjectGrid(
+                    subjects = active.subjects,
+                    onClickSubject = { card ->
+                        if (isSourceInstalled(state, card)) {
+                            if (active.id == "history") onClickContinueWatching(card)
+                            else onClickSubject(card)
+                        } else {
+                            onNavigateToSettings(SettingsTab.MEDIA_SOURCE)
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                    onRemove = if (active.id == "history") removeHistory else null,
+                    nextCursor = active.nextCursor,
+                    failed = active.failed,
+                    loadMore = { onSelectCategory(active.id) },
+                    installedPluginIds = state.installedPluginIds,
+                )
+            }
         }
         return
     }
@@ -164,6 +190,17 @@ fun MatureMainContent(
                     title = if (page == MainScreenPage.Collection) "收藏" else page.getText(),
                     onNavigateToSearch = onNavigateToSearch,
                     onNavigateToSettings = { onNavigateToSettings(null) },
+                )
+                MatureSyncStatusBar(
+                    state = state.syncState,
+                    onRetry = onRetrySync,
+                    onLogin = { onNavigateToSettings(SettingsTab.PROFILE) },
+                    onOpenSettings = { onNavigateToSettings(SettingsTab.PROFILE) },
+                )
+                MatureSyncDialogs(
+                    state = state.syncState,
+                    onConfirmFirstSyncNotice = onConfirmFirstSyncNotice,
+                    onResolveAccountConflict = onResolveAccountConflict,
                 )
             }
             val motionScheme = LocalWynimeMotionScheme.current
@@ -180,15 +217,33 @@ fun MatureMainContent(
                                 state = state,
                                 onRetry = refresh,
                                 onClickSubject = onClickSubject,
+                                onClickContinueWatching = { card ->
+                                    if (isSourceInstalled(state, card)) {
+                                        onClickContinueWatching(card)
+                                    } else {
+                                        onNavigateToSettings(SettingsTab.MEDIA_SOURCE)
+                                    }
+                                },
                                 onOpenPluginStore = { onNavigateToSettings(SettingsTab.MEDIA_SOURCE) },
                             )
                         }
                     }
 
-                    MainScreenPage.Collection -> MatureFavoritesPage(
-                        state = state,
-                        onClickSubject = onClickSubject,
-                    )
+                    MainScreenPage.Collection -> PullToRefreshBox(
+                        isRefreshing = state.syncState.phase == MatureSyncPhase.SYNCING,
+                        onRefresh = refresh,
+                    ) {
+                        MatureFavoritesPage(
+                            state = state,
+                            onClickSubject = { card ->
+                                if (isSourceInstalled(state, card)) {
+                                    onClickSubject(card)
+                                } else {
+                                    onNavigateToSettings(SettingsTab.MEDIA_SOURCE)
+                                }
+                            },
+                        )
+                    }
 
                     MainScreenPage.CacheManagement -> cacheContent()
                 }
@@ -223,12 +278,17 @@ private fun MatureTopBar(
 }
 
 @Composable
+private fun isSourceInstalled(state: MatureMainUiState, card: MatureSubjectCard): Boolean =
+    state.installedPluginIds == null || card.ref.pluginId in state.installedPluginIds
+
+@Composable
 private fun MatureHomePage(
     open: (String) -> Unit,
     state: MatureMainUiState,
     onRetry: () -> Unit,
     onClickSubject: (MatureSubjectCard) -> Unit,
     onOpenPluginStore: () -> Unit,
+    onClickContinueWatching: (MatureSubjectCard) -> Unit = onClickSubject,
 ) {
     if (state.isLoading) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -274,7 +334,8 @@ private fun MatureHomePage(
                     title = stringResource(Lang.mature_home_continue_watching),
                     subjects = state.continueWatching,
                     open = { open("history") },
-                    onClickSubject = onClickSubject,
+                    onClickSubject = onClickContinueWatching,
+                    installedPluginIds = state.installedPluginIds,
                 )
             }
         }
@@ -295,6 +356,7 @@ private fun MatureSectionRow(
     title: String,
     subjects: List<MatureSubjectCard>,
     onClickSubject: (MatureSubjectCard) -> Unit,
+    installedPluginIds: Set<String>? = null,
 ) {
     Column {
         NavTitleHeader(
@@ -316,11 +378,13 @@ private fun MatureSectionRow(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 horizontalArrangement = layout.horizontalArrangement,
             ) {
-                items(subjects, key = { it.ref.syncKey }) { card ->
+                items(subjects, key = { it.ref.pluginId to it.ref.subjectId }) { card ->
                     MatureSubjectCardItem(
                         card,
                         onClick = { onClickSubject(card) },
                         modifier = Modifier.width(width),
+                        sourceInstalled = installedPluginIds == null ||
+                            card.ref.pluginId in installedPluginIds,
                     )
                 }
             }
@@ -345,5 +409,6 @@ private fun MatureFavoritesPage(
         subjects = state.favorites,
         onClickSubject = onClickSubject,
         modifier = Modifier.fillMaxSize().testTag("mature_favorites_grid"),
+        installedPluginIds = state.installedPluginIds,
     )
 }

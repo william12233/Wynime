@@ -23,7 +23,6 @@ import tw.wynime.sources.shared.parseEpisodeNumber
 import tw.wynime.sources.shared.queryMatches
 import tw.wynime.sources.shared.searchQueryVariants
 import java.net.URI
-import kotlin.coroutines.cancellation.CancellationException
 
 class Rk2EntryPoint : SourcePluginEntryPoint {
     override fun create(context: SourcePluginContext): SourcePlugin = Rk2Plugin(context)
@@ -116,22 +115,10 @@ internal class Rk2Plugin(context: SourcePluginContext) : SitePluginBase(
         val slug = request.subjectId.substringBefore('#')
         val channel = loadChannels().firstOrNull { it.host == request.channelId }
             ?: throw IllegalArgumentException("Unknown 2RK channel: ${request.channelId}")
-        try {
-            return@run resolveForChannel(request, slug, channel)
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            if (channel.host == PRIMARY_CHANNEL_HOST) throw error
-            // v1/v2 are occasionally published in c.js while their upstream
-            // edge is down. Keep selecting those lines from making the player
-            // wait forever: retry the same episode on the known-good primary
-            // edge, with its matching cookie and request context.
-            context.logger.warn(
-                "2RK ${channel.host} unavailable; falling back to $PRIMARY_CHANNEL_HOST",
-                error,
-            )
-            resolveForChannel(request, slug, Rk2Channel(PRIMARY_CHANNEL_HOST, "线路1"))
-        }
+        // The selected line is the line that plays: a failure on this line
+        // propagates so the host can mark the line failed and offer another,
+        // instead of silently substituting a different line's stream.
+        resolveForChannel(request, slug, channel)
     }
 
     private suspend fun resolveForChannel(
@@ -160,7 +147,7 @@ internal class Rk2Plugin(context: SourcePluginContext) : SitePluginBase(
         val baseResolved = resolvedMedia(
             request,
             page.finalUrl,
-            mediaUrl?.let { absoluteUrl(page.finalUrl, it) } ?: page.finalUrl,
+            mediaUrl?.let { absoluteUrl(page.finalUrl, it) },
             headers = lineHeaders,
         )
         val resolved = baseResolved.copy(
@@ -268,6 +255,5 @@ internal class Rk2Plugin(context: SourcePluginContext) : SitePluginBase(
 
     private companion object {
         const val AES_128_KEY_BYTES = 16
-        const val PRIMARY_CHANNEL_HOST = "www.2rk.cc"
     }
 }

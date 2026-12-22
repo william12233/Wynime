@@ -250,6 +250,8 @@ internal class BfzyPlugin(context: SourcePluginContext) : SitePluginBase(
         val MEDIA_HEADERS = mapOf(
             "Accept" to "*/*",
             "Referer" to "https://bfzy.tv/",
+            "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/128.0 Safari/537.36",
         )
         val TRADITIONAL_TO_SIMPLIFIED = mapOf(
             '術' to '术', '迴' to '回', '戰' to '战', '網' to '网', '動' to '动',

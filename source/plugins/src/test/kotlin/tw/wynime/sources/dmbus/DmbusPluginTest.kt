@@ -15,7 +15,7 @@ import kotlin.test.assertTrue
 
 class DmbusPluginTest {
     @Test
-    fun `hhjx media is resolved without a CDN rejected referer`() = runBlocking {
+    fun `hhjx media keeps the player referer and browser user agent`() = runBlocking {
         val http = FixtureHttpClient()
         val plugin = DmbusEntryPoint().create(FixtureContext(http))
         try {
@@ -32,8 +32,12 @@ class DmbusPluginTest {
                 resolved.url,
             )
             assertEquals(ResolvedMediaFormat.MP4, resolved.format)
-            assertTrue(resolved.headers.isEmpty())
-            assertTrue(resolved.requestHeaders().isEmpty())
+            assertEquals(
+                "https://hhjx.hhplayer.com/?url=fixture-token",
+                resolved.requestHeaders()["Referer"],
+            )
+            assertTrue(resolved.requestHeaders()["User-Agent"]!!.contains("Chrome/128.0"))
+            assertTrue(resolved.expiresAt != null)
         } finally {
             plugin.close()
         }

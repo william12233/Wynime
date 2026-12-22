@@ -82,7 +82,9 @@ internal class MxdmPlugin(context: SourcePluginContext) : SitePluginBase(
         val pageUrl = "$rootUrl/play/${request.subjectId}-${request.channelId}-${request.episodeId}/"
         val page = requestPage(pageUrl, traceId = request.traceId, entryPoint = request.entryPoint)
         val playerUrl = parsePlayerUrl(page.html) ?: extractPlayerObjectUrl(page.html)
-        resolvedMedia(
+        // The site player resolves media in-page; a direct URL is used as-is,
+        // otherwise the play page is the extraction target.
+        resolvedMediaOrWebExtraction(
             request = request,
             pageUrl = page.finalUrl,
             rawUrl = playerUrl,

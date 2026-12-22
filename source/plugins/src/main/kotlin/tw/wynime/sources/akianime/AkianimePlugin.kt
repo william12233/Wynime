@@ -4,7 +4,6 @@ import com.wynime.source.plugin.api.SourceChannel
 import com.wynime.source.plugin.api.SourceChannelEpisodes
 import com.wynime.source.plugin.api.SourceHttpRequest
 import com.wynime.source.plugin.api.ResolvedMedia
-import com.wynime.source.plugin.api.ResolvedMediaFormat
 import com.wynime.source.plugin.api.SourcePlugin
 import com.wynime.source.plugin.api.SourcePluginContext
 import com.wynime.source.plugin.api.SourcePluginEntryPoint
@@ -15,12 +14,14 @@ import com.wynime.source.plugin.api.SourceWebResourceMatch
 import com.wynime.source.plugin.api.mediaIdentity
 import tw.wynime.sources.shared.SitePluginBase
 import tw.wynime.sources.shared.cleanText
+import tw.wynime.sources.shared.conservativeMediaExpiry
 import tw.wynime.sources.shared.extractJsonStringField
 import tw.wynime.sources.shared.extractJsonNumberField
 import tw.wynime.sources.shared.extractPlayerObjectUrl
 import tw.wynime.sources.shared.isHttpUrl
 import tw.wynime.sources.shared.isMediaUrl
 import tw.wynime.sources.shared.links
+import tw.wynime.sources.shared.mediaFormat
 import tw.wynime.sources.shared.parseEpisodeNumber
 import tw.wynime.sources.shared.searchQueryVariants
 import kotlin.coroutines.cancellation.CancellationException
@@ -98,7 +99,10 @@ internal class AkianimePlugin(context: SourcePluginContext) : SitePluginBase(
         if (directDoki) {
             resolvedDokiMedia(request, page.finalUrl, decodedDokiUrl)
         } else {
-            resolvedMedia(
+            // Non-Doki lines either embed a direct media URL or hand playback
+            // to a player page; with neither, the play page itself is the
+            // extraction target.
+            resolvedMediaOrWebExtraction(
                 request = request,
                 pageUrl = page.finalUrl,
                 rawUrl = rawUrl,
@@ -205,17 +209,20 @@ internal class AkianimePlugin(context: SourcePluginContext) : SitePluginBase(
     ): ResolvedMedia = ResolvedMedia(
         stableIdentity = request.mediaIdentity(metadata.id).asStableId(),
         url = mediaUrl,
-        format = when {
-            Regex("(?i)\\.m3u8(?:[?#&]|$)").containsMatchIn(mediaUrl) ||
-                mediaUrl.contains("m3u8", ignoreCase = true) -> ResolvedMediaFormat.HLS
-            Regex("(?i)\\.(?:mp4|m4v)(?:[?#&]|$)").containsMatchIn(mediaUrl) -> ResolvedMediaFormat.MP4
-            else -> ResolvedMediaFormat.UNKNOWN
+        // Gated by isDokiMediaUrl, so the path extension always classifies.
+        format = mediaFormat(mediaUrl),
+        headers = buildMap {
+            defaultHeaders["User-Agent"]?.let { put("User-Agent", it) }
+            put("Accept", "*/*")
+            put("Referer", pageUrl)
         },
         originalPageUrl = pageUrl,
+        // The parser issues this URL against a key/time token pair and the
+        // media URL itself is tokenized; assume a short lifetime.
+        expiresAt = conservativeMediaExpiry(),
     )
 
-    private fun isAkiMediaUrl(url: String): Boolean =
-        isMediaUrl(url) || Regex("(?i)\\.(?:mp4|m4v)(?:[?#&]|$)").containsMatchIn(url)
+    private fun isAkiMediaUrl(url: String): Boolean = isMediaUrl(url)
 
     private fun isDokiMediaUrl(url: String): Boolean = isAkiMediaUrl(url)
 

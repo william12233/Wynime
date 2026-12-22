@@ -10,6 +10,8 @@ import com.wynime.source.plugin.api.SourceMediaIdentity
 import com.wynime.source.plugin.api.SourcePlugin
 import com.wynime.source.plugin.api.SourcePluginContext
 import com.wynime.source.plugin.api.SourcePluginMetadata
+import com.wynime.source.plugin.api.SourceResolveRequest
+import com.wynime.source.plugin.api.SourceResultStatus
 import com.wynime.source.plugin.api.SourceSearchRequest
 import com.wynime.source.plugin.api.SourceSubject
 import com.wynime.source.plugin.api.SourceSubjectDetails
@@ -20,6 +22,9 @@ import java.net.URLDecoder
 import java.net.URLEncoder
 import java.util.Base64
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
 
 internal data class HtmlLink(
     val href: String,
@@ -149,35 +154,120 @@ internal abstract class SitePluginBase(
         playPageUrl = pageUrl,
     )
 
+    /**
+     * Direct-media resolution only: [rawUrl] must decode to an HLS/MP4 URL.
+     * Anything else is a parse failure and throws instead of degrading to a
+     * WEB result pointing at the play page, so the host can tell a broken
+     * resolve apart from a source that is designed for WebView extraction
+     * (see [webExtractionMedia] and [resolvedMediaOrWebExtraction]).
+     */
     protected fun resolvedMedia(
-        request: com.wynime.source.plugin.api.SourceResolveRequest,
+        request: SourceResolveRequest,
         pageUrl: String,
         rawUrl: String?,
         headers: Map<String, String> = emptyMap(),
         referer: String? = pageUrl,
+        expiresAt: Instant? = null,
     ): ResolvedMedia {
-        val decodedUrl = rawUrl?.let(::decodePlayerUrl)
-        val webUrl = decodedUrl?.takeIf(::isHttpUrl)
-        val directUrl = webUrl?.takeIf(::isDirectMediaUrl)
-        val format = directUrl?.let(::directMediaFormat) ?: ResolvedMediaFormat.WEB
-        // The headers used while resolving the page are not automatically reused by
-        // the video player.  A number of hosts reject the media request unless it
-        // looks like the same browser request (most notably bfzy's m3u8 endpoint).
-        // Keep the media request deliberately small: the page's HTML Accept header
-        // must not be sent to a video/CDN endpoint.
-        val requestHeaders = buildMap {
-            defaultHeaders["User-Agent"]?.let { put("User-Agent", it) }
-            put("Accept", "*/*")
-            referer?.let { put("Referer", it) }
-            putAll(headers)
+        val directUrl = rawUrl?.let(::decodePlayerUrl)
+            ?.takeIf(::isHttpUrl)
+            ?.takeIf(::isDirectMediaUrl)
+            ?: throw SourceSiteException(
+                "${metadata.displayName} 沒有解析出可直接播放的媒體 URL: $pageUrl",
+                SourceResultStatus.RESOLVE_ERROR,
+            )
+        val format = directMediaFormat(directUrl)
+        if (format == ResolvedMediaFormat.UNKNOWN ||
+            format == ResolvedMediaFormat.WEB
+        ) {
+            throw SourceSiteException(
+                "${metadata.displayName} 解析出的媒體格式無法辨識: $directUrl",
+                SourceResultStatus.RESOLVE_ERROR,
+            )
         }
         return ResolvedMedia(
             stableIdentity = request.mediaIdentity(metadata.id).asStableId(),
-            url = directUrl ?: webUrl ?: pageUrl,
+            url = directUrl,
             format = format,
-            headers = requestHeaders,
+            headers = mediaRequestHeaders(headers, referer),
+            originalPageUrl = pageUrl,
+            expiresAt = expiresAt,
+        )
+    }
+
+    /**
+     * Explicit WebView-extraction result for sources whose play page or
+     * embedded player page is designed to be loaded by the host so it can
+     * extract the stream. Callers opt into this; a failed parse must throw
+     * (via [resolvedMedia]) rather than silently landing here.
+     */
+    protected fun webExtractionMedia(
+        request: SourceResolveRequest,
+        pageUrl: String,
+        extractionUrl: String,
+        headers: Map<String, String> = emptyMap(),
+        referer: String? = pageUrl,
+    ): ResolvedMedia {
+        if (!isHttpUrl(extractionUrl)) {
+            throw SourceSiteException(
+                "${metadata.displayName} 沒有可供抽取串流的播放頁 URL: $pageUrl",
+                SourceResultStatus.RESOLVE_ERROR,
+            )
+        }
+        return ResolvedMedia(
+            stableIdentity = request.mediaIdentity(metadata.id).asStableId(),
+            url = extractionUrl,
+            format = ResolvedMediaFormat.WEB,
+            headers = mediaRequestHeaders(headers, referer),
             originalPageUrl = pageUrl,
         )
+    }
+
+    /**
+     * For play pages that either embed a direct media URL or hand playback
+     * to a player page the host extracts from: a direct URL resolves
+     * directly, any other http(s) URL is an explicit extraction target, and
+     * a missing/non-http value falls back to extracting from
+     * [extractionFallbackUrl] (the play page itself by default). Pass null
+     * as [extractionFallbackUrl] when a missing value is a parse failure.
+     */
+    protected fun resolvedMediaOrWebExtraction(
+        request: SourceResolveRequest,
+        pageUrl: String,
+        rawUrl: String?,
+        headers: Map<String, String> = emptyMap(),
+        referer: String? = pageUrl,
+        expiresAt: Instant? = null,
+        extractionFallbackUrl: String? = pageUrl,
+    ): ResolvedMedia {
+        val decodedUrl = rawUrl?.let(::decodePlayerUrl)?.takeIf(::isHttpUrl)
+        return when {
+            decodedUrl != null && isDirectMediaUrl(decodedUrl) ->
+                resolvedMedia(request, pageUrl, decodedUrl, headers, referer, expiresAt)
+            decodedUrl != null ->
+                webExtractionMedia(request, pageUrl, decodedUrl, headers, referer)
+            extractionFallbackUrl != null ->
+                webExtractionMedia(request, pageUrl, extractionFallbackUrl, headers, referer)
+            else -> throw SourceSiteException(
+                "${metadata.displayName} 沒有解析出媒體或播放頁 URL: $pageUrl",
+                SourceResultStatus.RESOLVE_ERROR,
+            )
+        }
+    }
+
+    // The headers used while resolving the page are not automatically reused by
+    // the video player.  A number of hosts reject the media request unless it
+    // looks like the same browser request (most notably bfzy's m3u8 endpoint).
+    // Keep the media request deliberately small: the page's HTML Accept header
+    // must not be sent to a video/CDN endpoint.
+    private fun mediaRequestHeaders(
+        headers: Map<String, String>,
+        referer: String?,
+    ): Map<String, String> = buildMap {
+        defaultHeaders["User-Agent"]?.let { put("User-Agent", it) }
+        put("Accept", "*/*")
+        referer?.let { put("Referer", it) }
+        putAll(headers)
     }
 
     protected fun dynamicSearchLinks(
@@ -312,7 +402,24 @@ private data class SearchLink(
     val attributes: String,
 )
 
-internal class SourceSiteException(message: String) : Exception(message)
+/**
+ * Plugin-side failure carrying the plugin API's [SourceResultStatus]
+ * classification, so a resolve/parse failure is distinguishable from a
+ * designed WebView-extraction result and from other failure categories.
+ */
+internal class SourceSiteException(
+    message: String,
+    val status: SourceResultStatus = SourceResultStatus.RESOLVE_ERROR,
+) : Exception(message)
+
+/**
+ * Conservative expiry for tokenized media URLs and short-lived CDN auth
+ * headers whose real lifetime the site does not disclose. Signed media URLs
+ * commonly live only a few minutes; two minutes keeps a cached result from
+ * being replayed long after its token may have died, at the cost of an
+ * occasional re-resolve.
+ */
+internal fun conservativeMediaExpiry(): Instant = Clock.System.now() + 2.minutes
 
 internal fun links(html: String): Sequence<HtmlLink> = Regex(
     "(?is)<a\\b([^>]*?)\\bhref\\s*=\\s*[\"']([^\"']+)[\"'][^>]*>(.*?)</a>",
@@ -608,16 +715,19 @@ internal fun extractMediaQueryUrl(value: String): String? = Regex(
 internal fun extractHttpUrl(value: String): String? = Regex("https?://[^\\s\"'<>\\\\]+", RegexOption.IGNORE_CASE)
     .find(value)?.value?.trimEnd('.', ',', ';')
 
+// Only the URL path decides: a play page carrying "?x=m3u8" (or a token that
+// happens to contain the substring) is not a media URL.
+private fun urlPath(url: String): String = url.substringBefore('#').substringBefore('?')
+
 internal fun mediaFormat(url: String): ResolvedMediaFormat = when {
-    Regex("(?i)\\.m3u8(?:[?#]|$)").containsMatchIn(url) || url.contains("m3u8", ignoreCase = true) ->
-        ResolvedMediaFormat.HLS
-    Regex("(?i)\\.(?:mp4|m4v)(?:[?#]|$)").containsMatchIn(url) -> ResolvedMediaFormat.MP4
+    Regex("(?i)\\.m3u8(?:/|$)").containsMatchIn(urlPath(url)) -> ResolvedMediaFormat.HLS
+    Regex("(?i)\\.(?:mp4|m4v)(?:/|$)").containsMatchIn(urlPath(url)) -> ResolvedMediaFormat.MP4
     else -> ResolvedMediaFormat.UNKNOWN
 }
 
 internal fun isMediaUrl(url: String): Boolean = Regex(
-    "(?i)(?:\\.m3u8|\\.mp4|\\.m4v)(?:[?#]|$)",
-).containsMatchIn(url) || url.contains("m3u8", ignoreCase = true)
+    "(?i)(?:\\.m3u8|\\.mp4|\\.m4v)(?:/|$)",
+).containsMatchIn(urlPath(url))
 
 internal fun isHttpUrl(url: String): Boolean = url.startsWith("https://") || url.startsWith("http://")
 

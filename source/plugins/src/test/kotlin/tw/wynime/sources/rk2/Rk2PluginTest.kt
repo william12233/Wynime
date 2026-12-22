@@ -110,23 +110,22 @@ class Rk2PluginTest {
     }
 
     @Test
-    fun `resolve falls back to primary line when an alternate edge is unavailable`() = runBlocking {
+    fun `resolve fails honestly when the selected alternate line is unavailable`() = runBlocking {
         val http = FixtureHttpClient(unavailableChannel = "v1.2rk.cc")
         val plugin = Rk2EntryPoint().create(FixtureContext(http))
         try {
-            val resolved = plugin.resolve(
-                SourceResolveRequest(
-                    subjectId = "demo#1",
-                    channelId = "v1.2rk.cc",
-                    episodeId = "2",
-                ),
-            )
-
-            assertEquals(
-                "https://www.2rk.cc/video/demo/2/episode.m3u8",
-                resolved.url,
-            )
-            assertEquals("curXianlu=www.2rk.cc", resolved.requestHeaders()["Cookie"])
+            // The selected line must not be silently replaced by the primary
+            // line's stream.
+            assertFailsWith<SourceSiteException> {
+                plugin.resolve(
+                    SourceResolveRequest(
+                        subjectId = "demo#1",
+                        channelId = "v1.2rk.cc",
+                        episodeId = "2",
+                    ),
+                )
+            }
+            Unit
         } finally {
             plugin.close()
         }

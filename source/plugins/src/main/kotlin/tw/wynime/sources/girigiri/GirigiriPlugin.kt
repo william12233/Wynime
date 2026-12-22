@@ -1,7 +1,6 @@
 package tw.wynime.sources.girigiri
 
 import com.wynime.source.plugin.api.ResolvedMedia
-import com.wynime.source.plugin.api.ResolvedMediaFormat
 import com.wynime.source.plugin.api.SourceChannel
 import com.wynime.source.plugin.api.SourceChannelEpisodes
 import com.wynime.source.plugin.api.SourceEpisode
@@ -17,15 +16,18 @@ import com.wynime.source.plugin.api.mediaIdentity
 import tw.wynime.sources.shared.SitePluginBase
 import tw.wynime.sources.shared.SourceSiteException
 import tw.wynime.sources.shared.cleanText
+import tw.wynime.sources.shared.extractPlayerObjectUrl
 import tw.wynime.sources.shared.extractJsonNumberField
 import tw.wynime.sources.shared.extractJsonStringField
 import tw.wynime.sources.shared.isHttpUrl
 import tw.wynime.sources.shared.isMediaUrl
 import tw.wynime.sources.shared.jsonArrayObjects
 import tw.wynime.sources.shared.links
+import tw.wynime.sources.shared.mediaFormat
 import tw.wynime.sources.shared.parseEpisodeNumber
 import tw.wynime.sources.shared.queryMatches
 import tw.wynime.sources.shared.searchQueryVariants
+import kotlin.coroutines.cancellation.CancellationException
 
 class GirigiriEntryPoint : SourcePluginEntryPoint {
     override fun create(context: SourcePluginContext): SourcePlugin = GirigiriPlugin(context)
@@ -96,12 +98,8 @@ internal class GirigiriPlugin(context: SourcePluginContext) : SitePluginBase(
     override suspend fun getSubject(subjectId: String): SourceSubjectDetails {
         val numericId = subjectId.removePrefix("GV").toIntOrNull()
         if (numericId != null) {
-            runCatching {
-                parseApiDetail(
-                    item = requestApiDetail(subjectId, traceId = "", entryPoint = "SUBJECT_RESOLVE"),
-                    subjectId = subjectId,
-                )
-            }.getOrNull()?.takeIf { it.channels.isNotEmpty() }?.let { return it.toDetails() }
+            apiDetailOrNull(subjectId, traceId = "", entryPoint = "SUBJECT_RESOLVE")
+                ?.takeIf { it.channels.isNotEmpty() }?.let { return it.toDetails() }
         }
         return parseLegacySubject(subjectId)
     }
@@ -140,12 +138,7 @@ internal class GirigiriPlugin(context: SourcePluginContext) : SitePluginBase(
     override suspend fun resolve(request: SourceResolveRequest): ResolvedMedia {
         val numericId = request.subjectId.removePrefix("GV").toIntOrNull()
         if (numericId != null) {
-            runCatching {
-                parseApiDetail(
-                    item = requestApiDetail(request.subjectId, request.traceId, request.entryPoint),
-                    subjectId = request.subjectId,
-                )
-            }.getOrNull()?.let { detail ->
+            apiDetailOrNull(request.subjectId, request.traceId, request.entryPoint)?.let { detail ->
                 detail.channels
                     .firstOrNull { it.channel.id == request.channelId }
                     ?.episodes
@@ -156,10 +149,12 @@ internal class GirigiriPlugin(context: SourcePluginContext) : SitePluginBase(
 
         val pageUrl = "$rootUrl/play${request.subjectId}-${request.channelId}-${request.episodeId}/"
         val page = requestPage(pageUrl, traceId = request.traceId, entryPoint = request.entryPoint)
-        return resolvedMedia(
+        // Legacy MacCMS play page: direct media when embedded, otherwise the
+        // player page (or the play page itself) is the extraction target.
+        return resolvedMediaOrWebExtraction(
             request,
             page.finalUrl,
-            parsePlayerUrl(page.html) ?: tw.wynime.sources.shared.extractPlayerObjectUrl(page.html) ?: page.finalUrl,
+            parsePlayerUrl(page.html) ?: extractPlayerObjectUrl(page.html),
         )
     }
 
@@ -170,8 +165,8 @@ internal class GirigiriPlugin(context: SourcePluginContext) : SitePluginBase(
     ): ResolvedMedia = ResolvedMedia(
         stableIdentity = request.mediaIdentity(metadata.id).asStableId(),
         url = mediaUrl,
-        format = mediaFormatFor(mediaUrl),
-        headers = MEDIA_HEADERS,
+        format = mediaFormat(mediaUrl),
+        headers = MEDIA_HEADERS + ("Referer" to (subject.detailUrl ?: "$rootUrl/")),
         originalPageUrl = subject.detailUrl,
     )
 
@@ -180,6 +175,30 @@ internal class GirigiriPlugin(context: SourcePluginContext) : SitePluginBase(
         url.contains("moemoekyu", ignoreCase = true) || url.contains("/player", ignoreCase = true) ->
             SourceWebResourceMatch.LoadPage
         else -> SourceWebResourceMatch.Continue
+    }
+
+    /**
+     * API detail, or null when the API path fails and the caller should fall
+     * back to the legacy pages. Cancellation and linkage/JVM errors are not
+     * fallback signals and propagate.
+     */
+    private suspend fun apiDetailOrNull(
+        subjectId: String,
+        traceId: String,
+        entryPoint: String,
+    ): ApiDetail? = try {
+        parseApiDetail(
+            item = requestApiDetail(subjectId, traceId, entryPoint),
+            subjectId = subjectId,
+        )
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: LinkageError) {
+        throw error
+    } catch (error: Error) {
+        throw error
+    } catch (_: Throwable) {
+        null
     }
 
     private suspend fun requestApiDetail(
@@ -258,13 +277,6 @@ internal class GirigiriPlugin(context: SourcePluginContext) : SitePluginBase(
         ?.trim()
         ?.takeIf(::isHttpUrl)
 
-    private fun mediaFormatFor(url: String): ResolvedMediaFormat =
-        if (url.substringBefore('?').endsWith(".m3u8", ignoreCase = true)) {
-            ResolvedMediaFormat.HLS
-        } else {
-            ResolvedMediaFormat.MP4
-        }
-
     private fun searchVariants(query: String): List<String> =
         (searchQueryVariants(query) + simplifyForSearch(query)).distinct()
 
@@ -302,7 +314,11 @@ internal class GirigiriPlugin(context: SourcePluginContext) : SitePluginBase(
             "Accept" to "application/json, text/plain, */*",
             "Referer" to "https://ani.girigirilove.com/",
         )
-        val MEDIA_HEADERS = mapOf("Accept" to "*/*")
+        val MEDIA_HEADERS = mapOf(
+            "Accept" to "*/*",
+            "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/128.0 Safari/537.36",
+        )
         val TRADITIONAL_TO_SIMPLIFIED = mapOf(
             '術' to '术', '迴' to '回', '戰' to '战', '葉' to '叶', '網' to '网', '動' to '动',
             '畫' to '画', '國' to '国', '學' to '学', '會' to '会', '語' to '语',

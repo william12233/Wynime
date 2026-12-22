@@ -219,7 +219,7 @@ class SourcePluginFixtureTest {
             assertEquals(ResolvedMediaFormat.HLS, resolved.format)
             assertTrue(resolved.requestHeaders()["User-Agent"].orEmpty().contains("Chrome/128.0"))
             assertEquals("application/vnd.apple.mpegurl,application/x-mpegURL,*/*", resolved.requestHeaders()["Accept"])
-            assertTrue(resolved.requestHeaders().keys.none { it.equals("Referer", ignoreCase = true) })
+            assertEquals("https://caiji.dyttzyapi.com/", resolved.requestHeaders()["Referer"])
             assertEquals(2, requests.count { it.contains("ids=2354") })
         } finally {
             plugin.close()

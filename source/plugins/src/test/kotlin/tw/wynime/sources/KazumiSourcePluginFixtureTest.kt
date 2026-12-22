@@ -124,7 +124,12 @@ class KazumiSourcePluginFixtureTest {
                 resolved.url,
             )
             assertEquals(ResolvedMediaFormat.MP4, resolved.format)
-            assertTrue(resolved.requestHeaders().isEmpty())
+            assertEquals(
+                "https://www.akianime.cc/bgmplay/high-1-1.html",
+                resolved.requestHeaders()["Referer"],
+            )
+            assertTrue(resolved.requestHeaders()["User-Agent"]!!.contains("Chrome/128.0"))
+            assertTrue(resolved.expiresAt != null)
         } finally {
             plugin.close()
         }

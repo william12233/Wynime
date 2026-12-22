@@ -244,6 +244,9 @@ internal class DyttzyPlugin(context: SourcePluginContext) : SitePluginBase(
         val JSON_HEADERS = mapOf("Accept" to "application/json")
         val MEDIA_HEADERS = mapOf(
             "Accept" to "application/vnd.apple.mpegurl,application/x-mpegURL,*/*",
+            // This plugin has no site play page (rootUrl is the API host), so
+            // the site origin is the most specific honest Referer available.
+            "Referer" to "$ROOT_URL/",
             "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
                 "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0 Safari/537.36",
         )

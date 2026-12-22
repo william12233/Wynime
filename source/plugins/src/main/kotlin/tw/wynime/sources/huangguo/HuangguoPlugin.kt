@@ -31,7 +31,9 @@ import java.net.URLEncoder
 import kotlin.coroutines.cancellation.CancellationException
 import tw.wynime.sources.shared.SourceSiteException
 import tw.wynime.sources.shared.cleanText
+import tw.wynime.sources.shared.conservativeMediaExpiry
 import tw.wynime.sources.shared.isHttpUrl
+import tw.wynime.sources.shared.mediaFormat
 
 class HuangguoEntryPoint : SourcePluginEntryPoint {
     override fun create(context: SourcePluginContext): SourcePlugin = HuangguoPlugin(context)
@@ -187,8 +189,12 @@ internal class HuangguoPlugin(
             null
         }
         val streams = playback?.get("streams").asObject()
-        val streamUrl = streams["main"].asString()?.takeIf(::isHttpUrl)
-            ?: streams["hevc"].asString()?.takeIf(::isHttpUrl)
+        // Only URLs whose path classifies as HLS/MP4 count as media; an
+        // unclassifiable http URL (HTML/API page) is not a playable result,
+        // so it falls through to the next candidate instead of succeeding
+        // as UNKNOWN.
+        val streamUrl = listOf(streams["main"], streams["hevc"])
+            .firstNotNullOfOrNull { it.asString()?.takeIf(::isClassifiableMediaUrl) }
         if (streamUrl != null) {
             return resolvedMedia(request, detailUrl, streamUrl, playbackCdnHeaders(playback))
         }
@@ -197,8 +203,8 @@ internal class HuangguoPlugin(
             traceId = request.traceId,
             entryPoint = request.entryPoint,
         )
-        val fallbackUrl = fallback["video_url"].asString()?.takeIf(::isHttpUrl)
-            ?: fallback["video_url_hevc"].asString()?.takeIf(::isHttpUrl)
+        val fallbackUrl = listOf(fallback["video_url"], fallback["video_url_hevc"])
+            .firstNotNullOfOrNull { it.asString()?.takeIf(::isClassifiableMediaUrl) }
             ?: throw SourceSiteException(
                 "黃果找不到可播放的媒體: ${request.subjectId}/${request.channelId}/${request.episodeId}",
             )
@@ -226,16 +232,20 @@ internal class HuangguoPlugin(
             put("Origin", ROOT_URL)
             putAll(extraHeaders)
         }
+        val format = mediaFormat(url)
+        if (format == ResolvedMediaFormat.UNKNOWN) {
+            throw SourceSiteException("黃果回傳的媒體 URL 無法辨識格式: $url")
+        }
         return ResolvedMedia(
             stableIdentity = request.mediaIdentity(metadata.id).asStableId(),
             url = url,
-            format = when {
-                url.contains(".m3u8", ignoreCase = true) -> ResolvedMediaFormat.HLS
-                Regex("(?i)\\.(?:mp4|m4v)(?:[?#]|$)").containsMatchIn(url) -> ResolvedMediaFormat.MP4
-                else -> ResolvedMediaFormat.UNKNOWN
-            },
+            format = format,
             headers = headers,
             originalPageUrl = detailUrl,
+            // The CDN auth header is short-lived (see playbackCdnHeaders)
+            // and the fallback URL may be signed the same way; neither
+            // discloses a lifetime, so assume a conservative one.
+            expiresAt = conservativeMediaExpiry(),
             requestContext = SourceMediaRequestContext(
                 headers = headers,
                 referrer = "$ROOT_URL/",
@@ -243,6 +253,9 @@ internal class HuangguoPlugin(
             ),
         )
     }
+
+    private fun isClassifiableMediaUrl(url: String): Boolean =
+        isHttpUrl(url) && mediaFormat(url) != ResolvedMediaFormat.UNKNOWN
 
     /**
      * The playback response carries a short-lived CDN auth header that segment

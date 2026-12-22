@@ -1,11 +1,8 @@
 package tw.wynime.sources.dmbus
 
 import java.net.URI
-import com.wynime.source.plugin.api.ResolvedMedia
-import com.wynime.source.plugin.api.ResolvedMediaFormat
 import com.wynime.source.plugin.api.SourceChannel
 import com.wynime.source.plugin.api.SourceChannelEpisodes
-import com.wynime.source.plugin.api.SourceMediaRequestContext
 import com.wynime.source.plugin.api.SourcePluginContext
 import com.wynime.source.plugin.api.SourcePluginEntryPoint
 import com.wynime.source.plugin.api.SourcePlugin
@@ -13,9 +10,9 @@ import com.wynime.source.plugin.api.SourceResolveRequest
 import com.wynime.source.plugin.api.SourceSearchRequest
 import com.wynime.source.plugin.api.SourceSubjectDetails
 import com.wynime.source.plugin.api.SourceWebResourceMatch
-import com.wynime.source.plugin.api.mediaIdentity
 import tw.wynime.sources.shared.SitePluginBase
 import tw.wynime.sources.shared.cleanText
+import tw.wynime.sources.shared.conservativeMediaExpiry
 import tw.wynime.sources.shared.extractJsonNumberField
 import tw.wynime.sources.shared.extractJsonStringField
 import tw.wynime.sources.shared.extractPlayerObjectUrl
@@ -47,7 +44,7 @@ internal class DmbusPlugin(context: SourcePluginContext) : SitePluginBase(
             )
             results += dynamicSearchLinks(
                 page.html,
-                "",
+                variant,
                 Regex("(?i)/v/(\\d+)\\.html"),
             )
             if (results.distinctBy { it.id }.size >= request.limit) break
@@ -108,33 +105,32 @@ internal class DmbusPlugin(context: SourcePluginContext) : SitePluginBase(
         }
         val directUrl = directUrlAndReferer?.first
         val directReferer = directUrlAndReferer?.second
-        if (directUrl == null && iframeUrl != null) {
-            ResolvedMedia(
-                stableIdentity = request.mediaIdentity(metadata.id).asStableId(),
-                url = iframeUrl,
-                format = ResolvedMediaFormat.WEB,
-                originalPageUrl = page.finalUrl,
-            )
-        } else {
-            val resolved = resolvedMedia(
+        when {
+            directUrl != null -> resolvedMedia(
                 request,
                 page.finalUrl,
-                directUrl ?: extractPlayerObjectUrl(page.html) ?: page.finalUrl,
-                headers = if (directReferer != null) {
-                    mapOf("Referer" to directReferer)
-                } else {
-                    emptyMap()
-                },
+                directUrl,
+                // Keep the player iframe as Referer (plus the browser UA from
+                // resolvedMedia): the CDN request must look like the browser
+                // request that obtained this tokenized URL.
+                headers = mapOf("Referer" to (directReferer ?: page.finalUrl)),
+                expiresAt = conservativeMediaExpiry(),
             )
-            if (directReferer != null) {
-
-                resolved.copy(
-                    headers = emptyMap(),
-                    requestContext = SourceMediaRequestContext(),
-                )
-            } else {
-                resolved
-            }
+            // The embedded player page is the designed extraction target.
+            iframeUrl != null -> webExtractionMedia(
+                request,
+                page.finalUrl,
+                iframeUrl,
+                headers = mapOf("Referer" to page.finalUrl),
+            )
+            // No iframe: only an embedded direct/player URL counts. With
+            // neither, this is a parse failure, not an extraction result.
+            else -> resolvedMediaOrWebExtraction(
+                request,
+                page.finalUrl,
+                extractPlayerObjectUrl(page.html),
+                extractionFallbackUrl = null,
+            )
         }
     }
 

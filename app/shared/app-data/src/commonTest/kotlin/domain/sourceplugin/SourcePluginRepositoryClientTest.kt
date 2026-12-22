@@ -111,7 +111,7 @@ class SourcePluginRepositoryClientTest {
         val http = FakeSourceHttpClient(
             mapOf(
                 manifestUrl to ArrayDeque(
-                    listOf(response(validManifestJson(version = "1.0.1"))),
+                    listOf(response(validManifestJson(version = "1.0.1"), finalUrl = manifestUrl)),
                 ),
                 "https://raw.githubusercontent.com/william12233/Wynime/v1.0.11/source/plugins/artifacts/demo.jar" to
                     ArrayDeque(emptyList()),
@@ -242,9 +242,9 @@ class SourcePluginRepositoryClientTest {
          "platforms":["desktop"],"artifacts":{"desktop":{"url":"$artifactUrl","sha256":"${"0".repeat(64)}","format":"jar"}}}
         """.trimIndent().replace("\n", "")
 
-    private fun response(body: String, headers: Map<String, String> = emptyMap()) = SourceHttpResponse(
+    private fun response(body: String, headers: Map<String, String> = emptyMap(), finalUrl: String = "https://repo.example/document") = SourceHttpResponse(
         statusCode = 200,
-        finalUrl = "https://repo.example/document",
+        finalUrl = finalUrl,
         headers = headers,
         body = body.encodeToByteArray(),
     )

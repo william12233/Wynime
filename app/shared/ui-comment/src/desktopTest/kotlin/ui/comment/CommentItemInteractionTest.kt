@@ -11,7 +11,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import com.wynime.app.tools.LocalTimeFormatter
 import com.wynime.app.tools.TimeFormatter
+import com.wynime.app.ui.foundation.LocalPlatform
 import com.wynime.app.ui.foundation.ProvideCompositionLocalsForPreview
+import com.wynime.utils.platform.Arch
+import com.wynime.utils.platform.Platform
 import com.wynime.app.ui.framework.runWynimeComposeUiTest
 import com.wynime.utils.platform.annotations.TestOnly
 import kotlin.test.Test
@@ -30,22 +33,24 @@ class CommentItemInteractionTest {
         menu: CommentMenuHandlers? = null,
     ) {
         setContent {
-            ProvideCompositionLocalsForPreview {
-                CompositionLocalProvider(
-                    LocalTimeFormatter provides TimeFormatter(
-                        getTimeNow = { CommentItemTestFixtures.fixedNow },
-                    ),
-                ) {
-                    CommentItem(
-                        comment = comment,
-                        onClickUrl = {},
-                        onClickImage = {},
-                        modifier = Modifier.testTag(rootTag),
-                        onClickReply = onClickReply,
-                        onToggleVote = onToggleVote,
-                        onToggleReaction = onToggleReaction,
-                        menu = menu,
-                    )
+            CompositionLocalProvider(LocalPlatform provides Platform.Windows(Arch.X86_64)) {
+                ProvideCompositionLocalsForPreview {
+                    CompositionLocalProvider(
+                        LocalTimeFormatter provides TimeFormatter(
+                            getTimeNow = { CommentItemTestFixtures.fixedNow },
+                        ),
+                    ) {
+                        CommentItem(
+                            comment = comment,
+                            onClickUrl = {},
+                            onClickImage = {},
+                            modifier = Modifier.testTag(rootTag),
+                            onClickReply = onClickReply,
+                            onToggleVote = onToggleVote,
+                            onToggleReaction = onToggleReaction,
+                            menu = menu,
+                        )
+                    }
                 }
             }
         }

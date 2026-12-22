@@ -1,5 +1,9 @@
 package com.wynime.app.domain.media.selector
 
+import com.wynime.app.domain.settings.ProxyProvider
+import com.wynime.app.domain.foundation.HttpClientProvider
+import com.wynime.app.domain.foundation.DefaultHttpClientProvider
+import com.wynime.app.domain.media.resolver.MediaResolver
 import com.wynime.app.domain.episode.MediaFetchSelectBundle
 import com.wynime.app.domain.episode.ManualSelectionResult
 import kotlinx.coroutines.flow.launchIn
@@ -160,6 +164,13 @@ class MediaSelectorProductionWiringTest {
                 modules(
                     module {
                         single<MediaSourceManager> { fakeManager }
+                        single<MediaResolver> { MediaResolver.from() }
+                        single<HttpClientProvider> {
+                            DefaultHttpClientProvider(
+                                object : ProxyProvider { override val proxy = flowOf(null) },
+                                backgroundScope,
+                            )
+                        }
                         single<EpisodePreferencesRepository> { repository }
                         single<SettingsRepository> { fakeSettings }
                     },

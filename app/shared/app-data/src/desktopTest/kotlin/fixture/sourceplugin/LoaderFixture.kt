@@ -18,7 +18,7 @@ class LoaderFixtureEntryPoint : SourcePluginEntryPoint {
     override fun create(context: SourcePluginContext): SourcePlugin = LoaderFixturePlugin(context)
 }
 
-private class LoaderFixturePlugin(
+class LoaderFixturePlugin(
     private val context: SourcePluginContext,
 ) : SourcePlugin {
     override val metadata = SourcePluginMetadata(

@@ -480,7 +480,7 @@ private fun MediaSelectorDetailedList(
                 groupState = state.getGroupState(group.groupId),
                 mediaSourceInfoProvider = state.mediaSourceInfoProvider,
                 selected = group.list.any { it.result?.mediaId == presentation.selected?.mediaId },
-                playability = presentation.playability[group.first.original.mediaId],
+                playability = group.first.result?.mediaId?.let { presentation.playability[it] },
                 onSelect = onClickItem,
                 modifier = Modifier.fillMaxWidth(),
             )

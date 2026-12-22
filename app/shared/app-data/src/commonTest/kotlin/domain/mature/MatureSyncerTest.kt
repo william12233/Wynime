@@ -1,5 +1,6 @@
 package com.wynime.app.domain.mature
 
+import kotlin.coroutines.ContinuationInterceptor
 import androidx.datastore.core.DataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -146,6 +147,7 @@ class MatureSyncerTest {
             deviceIdProvider = { "device-1" },
             scope = scope,
             legacySessionFlow = legacyFlow,
+            ioDispatcher = checkNotNull(scope.coroutineContext[ContinuationInterceptor]),
             now = { 1_000L },
             mutationIdProvider = { "generated-${++sequence}" },
         )
@@ -329,7 +331,7 @@ class MatureSyncerTest {
 
     @Test
     fun `clear cloud only keeps local and pauses sync until re-enabled`() = runTest {
-        val store = InMemoryDataStore(boundData())
+        val store = InMemoryDataStore(boundData(pendingOps = listOf(favorite().toPendingOp("initial"))))
         val cloud = FakeMatureCloud()
         val syncer = syncer(store, cloud, MutableStateFlow(accountA), backgroundScope)
         syncer.start()

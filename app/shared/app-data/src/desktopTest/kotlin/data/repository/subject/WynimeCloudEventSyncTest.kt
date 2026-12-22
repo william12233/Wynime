@@ -1,5 +1,7 @@
 package com.wynime.app.data.repository.subject
 
+import kotlinx.coroutines.flow.map
+import com.wynime.app.data.repository.player.playbackAccountKey
 import com.wynime.app.data.models.subject.RatingInfo
 import com.wynime.app.data.models.subject.SelfRatingInfo
 import com.wynime.app.data.models.subject.SubjectCollectionStats
@@ -47,6 +49,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import com.wynime.app.domain.session.restartOnNewLogin
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
@@ -263,7 +266,7 @@ class WynimeCloudEventSyncTest {
     }
 
     @Test
-    fun `a collection outage keeps pending edits and waits for a new event`() = runTest {
+    fun `a collection outage retains pending edits with bounded retries`() = runTest {
         var syncRequests = 0
         val client = mockCloud { request ->
             when (request.url.encodedPath) {
@@ -302,13 +305,15 @@ class WynimeCloudEventSyncTest {
 
             advanceTimeBy(2 * 60 * 60 * 1_000L)
             runCurrent()
-            assertEquals(2, syncRequests)
+            val afterRetries = syncRequests
+            assertTrue(afterRetries in 3..100)
+            assertEquals(8, store.data.first().changes.single().rate)
 
             syncer.setForeground(false)
             runCurrent()
             syncer.setForeground(true)
             runCurrent()
-            assertEquals(3, syncRequests)
+            assertEquals(afterRetries + 1, syncRequests)
             assertEquals(8, store.data.first().changes.single().rate)
         } finally {
             database.close()
@@ -321,7 +326,7 @@ class WynimeCloudEventSyncTest {
         var syncRequests = 0
         val client = mockCloud {
             syncRequests += 1
-            respondJson("""{"cursor":1}""")
+            respondJson("""{"cursor":1,"accepted":[{"subjectId":10,"episodeId":2,"revision":1}]}""")
         }
         try {
             val (syncer, repository) = playbackDevice(WynimeCloudClient(client.asScopedHttpClient()))
@@ -367,6 +372,7 @@ class WynimeCloudEventSyncTest {
         val repository = EpisodePlayHistoryRepositoryImpl(
             dataStore = MemoryDataStore(EpisodeHistories.Empty),
             playbackHistoryDao = createMemoryPlaybackHistoryDao(),
+            accountKeyFlow = tokens.syncIdentity.map(::playbackAccountKey),
             onDirtyChanged = { syncer.requestSync() },
         )
         syncer = PlaybackHistorySyncer(

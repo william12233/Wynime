@@ -19,7 +19,7 @@ class PreviewCatalogTest {
         assertEquals(4, manifest.pluginApiVersion)
         for (version in 2..5) {
             assertEquals(version in 3..4, SourcePluginCompatibilityResolver.resolve(
-                manifest.copy(pluginApiVersion = version), SourcePluginPlatform.ANDROID, "2.2.3",
+                manifest.copy(pluginApiVersion = version), SourcePluginPlatform.ANDROID, "3.0.4",
             ).compatible)
         }
         val android = manifest.artifacts.getValue(SourcePluginPlatform.ANDROID)

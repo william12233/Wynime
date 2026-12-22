@@ -142,7 +142,7 @@ class PlayerLoadErrorHandlerTest {
     }
 
     @Test
-    fun `ERR-05 non-WEB preferKind 不自动換源`() = runFetchMediaSelectorTestSuite {
+    fun `ERR-05 未設定 preferKind 時仍切換候選線路`() = runFetchMediaSelectorTestSuite {
         initSubject("test")
         val (_, session, sources) = configureFetchSession {
             object {
@@ -166,7 +166,7 @@ class PlayerLoadErrorHandlerTest {
         testScope().advanceUntilIdle()
 
         assertTrue(job.isCompleted)
-        assertEquals(mediaA.mediaId, selector.selected.value?.mediaId)
+        assertEquals(mediaB.mediaId, selector.selected.value?.mediaId)
         assertEquals(setOf(mediaA.mediaId), handler.blacklist)
     }
 

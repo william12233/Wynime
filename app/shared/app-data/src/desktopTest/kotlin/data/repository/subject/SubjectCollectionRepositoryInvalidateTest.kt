@@ -298,7 +298,7 @@ class SubjectCollectionRepositoryInvalidateTest {
                 nsfwModeSettingsFlow = flowOf(NsfwMode.DISPLAY),
                 getEpisodeTypeFiltersUseCase = getEpisodeTypeFiltersUseCase,
                 trackingMetadataRepository = trackingMetadataRepository,
-                trackingSyncEnqueuer = object : BangumiTrackingSyncEnqueuer {
+                trackingSyncEnqueuer = if (!autoSync) null else object : BangumiTrackingSyncEnqueuer {
                     override fun enqueueLocalChange(subjectId: Int) {
                         enqueuedSubjectIds += subjectId
                     }

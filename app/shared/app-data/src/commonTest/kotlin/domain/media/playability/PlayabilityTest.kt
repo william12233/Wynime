@@ -1,5 +1,7 @@
 package com.wynime.app.domain.media.playability
 
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -51,11 +53,16 @@ class PlayabilityTest {
         return bytes
     }
 
-    private fun prober(handler: (String) -> Pair<HttpStatusCode, ByteArray>): KtorStreamProber {
-        val client = HttpClient(MockEngine { request ->
-            val (status, body) = handler(request.url.encodedPath)
-            respond(body, status, headersOf("Content-Type", "application/octet-stream"))
-        })
+    private fun TestScope.prober(handler: (String) -> Pair<HttpStatusCode, ByteArray>): KtorStreamProber {
+        val client = HttpClient(MockEngine) {
+            engine {
+                dispatcher = StandardTestDispatcher(testScheduler)
+                addHandler { request ->
+                    val (status, body) = handler(request.url.encodedPath)
+                    respond(body, status, headersOf("Content-Type", "application/octet-stream"))
+                }
+            }
+        }
         return KtorStreamProber(client.asScopedHttpClient())
     }
 

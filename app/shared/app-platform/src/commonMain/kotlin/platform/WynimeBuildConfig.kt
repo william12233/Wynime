@@ -61,5 +61,9 @@ inline val currentWynimeBuildConfig: WynimeBuildConfig get() = currentWynimeBuil
 
 fun getWynimeUserAgent(
     version: String = currentWynimeBuildConfig.versionName,
-    platform: String = currentPlatform().nameAndArch,
+    platform: String = try {
+        currentPlatform().nameAndArch
+    } catch (_: UnsupportedOperationException) {
+        "Unknown"
+    },
 ): String = "Wynime/$version ($platform) (${WynimeBrand.githubHome})"

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Exclude credentials and mature-mode data from cloud backup and
+     device-to-device transfer (Android 12+). -->
+<data-extraction-rules>
+    <cloud-backup>
+    <exclude domain="file" path="datastore/authSession.preferences_pb" />
+    <exclude domain="file" path="datastore/staging-authSession.preferences_pb" />
+    <exclude domain="file" path="datastore/tokens.preferences_pb" />
+    <exclude domain="file" path="datastore/staging-tokens.preferences_pb" />
+    <exclude domain="file" path="datastore/matureLibrary.preferences_pb" />
+    <exclude domain="file" path="datastore/staging-matureLibrary.preferences_pb" />
+    <exclude domain="file" path="datastore/matureDownloads.preferences_pb" />
+    <exclude domain="file" path="datastore/staging-matureDownloads.preferences_pb" />
+    <exclude domain="file" path="datastore/installedMaturePlugins.preferences_pb" />
+    <exclude domain="file" path="datastore/staging-installedMaturePlugins.preferences_pb" />
+    </cloud-backup>
+    <device-transfer>
+    <exclude domain="file" path="datastore/authSession.preferences_pb" />
+    <exclude domain="file" path="datastore/staging-authSession.preferences_pb" />
+    <exclude domain="file" path="datastore/tokens.preferences_pb" />
+    <exclude domain="file" path="datastore/staging-tokens.preferences_pb" />
+    <exclude domain="file" path="datastore/matureLibrary.preferences_pb" />
+    <exclude domain="file" path="datastore/staging-matureLibrary.preferences_pb" />
+    <exclude domain="file" path="datastore/matureDownloads.preferences_pb" />
+    <exclude domain="file" path="datastore/staging-matureDownloads.preferences_pb" />
+    <exclude domain="file" path="datastore/installedMaturePlugins.preferences_pb" />
+    <exclude domain="file" path="datastore/staging-installedMaturePlugins.preferences_pb" />
+    </device-transfer>
+</data-extraction-rules>

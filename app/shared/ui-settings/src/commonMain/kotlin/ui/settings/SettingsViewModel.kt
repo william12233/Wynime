@@ -212,7 +212,9 @@ open class SettingsViewModel : AbstractSettingsViewModel(), KoinComponent {
             oneshotActionConfig = settingsRepository.oneshotActionConfig.flow.first(),
             analyticsSettings = settingsRepository.analyticsSettings.flow.first(),
             debugSettings = settingsRepository.debugSettings.flow.first(),
-            tokenStore = tokenRepository.getTokenSaveSnapshot(),
+            // Never export tokens: a leaked backup must not hand over the account.
+            // The field stays for compatibility with old backups (always null here).
+            tokenStore = null,
         )
 
         return json.encodeToString(SettingsBackup.serializer(), backup)
@@ -236,7 +238,8 @@ open class SettingsViewModel : AbstractSettingsViewModel(), KoinComponent {
         backup.oneshotActionConfig?.let { settingsRepository.oneshotActionConfig.set(it) }
         backup.analyticsSettings?.let { settingsRepository.analyticsSettings.set(it) }
         backup.debugSettings?.let { settingsRepository.debugSettings.set(it) }
-        backup.tokenStore?.let { tokenRepository.restoreFromTokenSave(it) }
+        // Intentionally ignore backup.tokenStore from old backups: restoring
+        // tokens from a file would re-import credentials. Re-login instead.
 
         return true
     }

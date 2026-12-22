@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Exclude credentials and mature-mode data from Android Auto Backup.
+     DataStore files live under files/datastore/<name>.preferences_pb;
+     staging builds prefix names with "staging-". -->
+<full-backup-content>
+    <exclude domain="file" path="datastore/authSession.preferences_pb" />
+    <exclude domain="file" path="datastore/staging-authSession.preferences_pb" />
+    <exclude domain="file" path="datastore/tokens.preferences_pb" />
+    <exclude domain="file" path="datastore/staging-tokens.preferences_pb" />
+    <exclude domain="file" path="datastore/matureLibrary.preferences_pb" />
+    <exclude domain="file" path="datastore/staging-matureLibrary.preferences_pb" />
+    <exclude domain="file" path="datastore/matureDownloads.preferences_pb" />
+    <exclude domain="file" path="datastore/staging-matureDownloads.preferences_pb" />
+    <exclude domain="file" path="datastore/installedMaturePlugins.preferences_pb" />
+    <exclude domain="file" path="datastore/staging-installedMaturePlugins.preferences_pb" />
+</full-backup-content>

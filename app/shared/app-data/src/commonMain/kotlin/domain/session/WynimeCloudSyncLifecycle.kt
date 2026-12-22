@@ -15,7 +15,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -27,6 +29,7 @@ import kotlinx.coroutines.coroutineScope
  * 前景定期輕量 cursor pull、網路恢復補傳、離開 app flush。
  * 成熟模式 syncer 以 [PeriodicSyncParticipant] 註冊接入，不另建計時器。
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class WynimeCloudSyncLifecycle(
     private val playback: PlaybackHistorySyncer,
     private val collections: BangumiCollectionSyncer,
@@ -51,11 +54,12 @@ class WynimeCloudSyncLifecycle(
         }
         scope?.launch(CoroutineName("WynimeCloudSyncLifecycle.status")) {
             combine(participants, signedIn) { list, isSignedIn -> list to isSignedIn }
-                .collect { (list, isSignedIn) ->
+                .flatMapLatest { (list, isSignedIn) ->
                     combine(list.map { it.syncStatus }) { statuses ->
                         CloudSyncStatus.aggregate(statuses.toList(), isSignedIn)
-                    }.collect { _status.value = it }
+                    }
                 }
+                .collect { _status.value = it }
         }
         scope?.launch(CoroutineName("WynimeCloudSyncLifecycle.periodicPull")) {
             while (true) {

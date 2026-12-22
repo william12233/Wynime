@@ -11,6 +11,7 @@ import com.wynime.source.plugin.api.SourceSubjectDetails
 import com.wynime.source.plugin.api.SourceWebResourceMatch
 import tw.wynime.sources.shared.SitePluginBase
 import tw.wynime.sources.shared.cleanText
+import tw.wynime.sources.shared.conservativeMediaExpiry
 import tw.wynime.sources.shared.extractPlayerObjectUrl
 import tw.wynime.sources.shared.isMediaUrl
 import tw.wynime.sources.shared.links
@@ -89,6 +90,9 @@ internal class MxdmPlugin(context: SourcePluginContext) : SitePluginBase(
             pageUrl = page.finalUrl,
             rawUrl = playerUrl,
             headers = mapOf("Referer" to page.finalUrl),
+            // A direct media URL from the play page discloses no lifetime;
+            // assume a short one.
+            expiresAt = conservativeMediaExpiry(),
         )
     }
 

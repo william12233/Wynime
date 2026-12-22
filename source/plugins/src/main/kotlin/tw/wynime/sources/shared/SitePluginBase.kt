@@ -9,6 +9,7 @@ import com.wynime.source.plugin.api.SourceHttpRequest
 import com.wynime.source.plugin.api.SourceMediaIdentity
 import com.wynime.source.plugin.api.SourcePlugin
 import com.wynime.source.plugin.api.SourcePluginContext
+import com.wynime.source.plugin.api.SourcePluginException
 import com.wynime.source.plugin.api.SourcePluginMetadata
 import com.wynime.source.plugin.api.SourceResolveRequest
 import com.wynime.source.plugin.api.SourceResultStatus
@@ -75,6 +76,17 @@ internal abstract class SitePluginBase(
                 "站點回應 HTTP ${page.statusCode}",
             )
         }
+    } catch (error: SourcePluginException) {
+        // Keep the AUTH/challenge classification the HTTP layer or the site
+        // produced instead of flattening it into a generic failure.
+        SourceConnectionStatus(
+            when (error.status) {
+                SourceResultStatus.AUTH_REQUIRED -> SourceConnectionState.AUTH_REQUIRED
+                SourceResultStatus.BLOCKED_BY_CHALLENGE -> SourceConnectionState.BLOCKED
+                else -> SourceConnectionState.FAILED
+            },
+            error.message,
+        )
     } catch (error: CancellationException) {
         throw error
     } catch (error: LinkageError) {
@@ -101,7 +113,11 @@ internal abstract class SitePluginBase(
             ),
         )
         if (response.statusCode !in 200..399) {
-            throw SourceSiteException("${metadata.displayName} 回應 HTTP ${response.statusCode}: $url")
+            throw SourceSiteException(
+                "${metadata.displayName} 回應 HTTP ${response.statusCode}: $url",
+                sourceHttpErrorStatus(response.statusCode),
+                httpStatusCode = response.statusCode,
+            )
         }
         return Page(url, response.finalUrl, response.statusCode, response.bodyAsText())
     }
@@ -124,7 +140,11 @@ internal abstract class SitePluginBase(
             ),
         )
         if (response.statusCode !in 200..399) {
-            throw SourceSiteException("${metadata.displayName} 回應 HTTP ${response.statusCode}: $url")
+            throw SourceSiteException(
+                "${metadata.displayName} 回應 HTTP ${response.statusCode}: $url",
+                sourceHttpErrorStatus(response.statusCode),
+                httpStatusCode = response.statusCode,
+            )
         }
         return response.bodyAsText()
     }
@@ -182,7 +202,7 @@ internal abstract class SitePluginBase(
         ) {
             throw SourceSiteException(
                 "${metadata.displayName} 解析出的媒體格式無法辨識: $directUrl",
-                SourceResultStatus.RESOLVE_ERROR,
+                SourceResultStatus.PARSE_ERROR,
             )
         }
         return ResolvedMedia(
@@ -230,6 +250,10 @@ internal abstract class SitePluginBase(
      * a missing/non-http value falls back to extracting from
      * [extractionFallbackUrl] (the play page itself by default). Pass null
      * as [extractionFallbackUrl] when a missing value is a parse failure.
+     *
+     * [expiresAt] describes the direct media URL and is only carried by the
+     * direct-media result; a WebView-extraction result points at a page, not
+     * at the media itself, so it carries no expiry.
      */
     protected fun resolvedMediaOrWebExtraction(
         request: SourceResolveRequest,
@@ -406,11 +430,30 @@ private data class SearchLink(
  * Plugin-side failure carrying the plugin API's [SourceResultStatus]
  * classification, so a resolve/parse failure is distinguishable from a
  * designed WebView-extraction result and from other failure categories.
+ *
+ * It extends the plugin API's [SourcePluginException], which the host
+ * provides through its own classloader, so the host reads [status] (and
+ * [httpStatusCode]) directly instead of flattening the failure into
+ * [SourceResultStatus.RESOLVE_ERROR].
  */
 internal class SourceSiteException(
     message: String,
-    val status: SourceResultStatus = SourceResultStatus.RESOLVE_ERROR,
-) : Exception(message)
+    status: SourceResultStatus = SourceResultStatus.RESOLVE_ERROR,
+    httpStatusCode: Int? = null,
+    cause: Throwable? = null,
+) : SourcePluginException(status, message, cause, httpStatusCode)
+
+/**
+ * Classification for an upstream HTTP failure, mirroring the host HTTP
+ * client: 401/407 mean the site wants authentication, everything else is a
+ * plain HTTP error whose retryability the host derives from the status code.
+ */
+internal fun sourceHttpErrorStatus(statusCode: Int): SourceResultStatus =
+    if (statusCode == 401 || statusCode == 407) {
+        SourceResultStatus.AUTH_REQUIRED
+    } else {
+        SourceResultStatus.HTTP_ERROR
+    }
 
 /**
  * Conservative expiry for tokenized media URLs and short-lived CDN auth

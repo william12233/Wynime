@@ -23,6 +23,7 @@ import tw.wynime.sources.shared.links
 import tw.wynime.sources.shared.parseEpisodeNumber
 import tw.wynime.sources.shared.searchQueryVariants
 import tw.wynime.sources.shared.SourceSiteException
+import tw.wynime.sources.shared.conservativeMediaExpiry
 import java.net.URI
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
@@ -157,6 +158,9 @@ internal class NextPlugin(context: SourcePluginContext) : SitePluginBase(
             rawUrl = mediaUrl,
             headers = mapOf("Origin" to rootUrl),
             referer = page.finalUrl,
+            // The playback API issues this URL per request and discloses no
+            // lifetime; assume a short one.
+            expiresAt = conservativeMediaExpiry(),
         )
     }
 

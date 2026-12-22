@@ -1,10 +1,9 @@
 package tw.wynime.sources.baimao
 
 import com.wynime.source.plugin.api.SourceHttpRequest
-import com.wynime.source.plugin.api.ResolvedMediaFormat
+import com.wynime.source.plugin.api.SourcePluginException
 import com.wynime.source.plugin.api.SourceChannel
 import com.wynime.source.plugin.api.SourceChannelEpisodes
-import com.wynime.source.plugin.api.SourceEpisode
 import com.wynime.source.plugin.api.SourcePlugin
 import com.wynime.source.plugin.api.SourcePluginContext
 import com.wynime.source.plugin.api.SourcePluginEntryPoint
@@ -15,10 +14,10 @@ import com.wynime.source.plugin.api.SourceWebResourceMatch
 import tw.wynime.sources.shared.SitePluginBase
 import tw.wynime.sources.shared.SourceSiteException
 import tw.wynime.sources.shared.cleanText
+import tw.wynime.sources.shared.conservativeMediaExpiry
 import tw.wynime.sources.shared.extractJsonStringField
 import tw.wynime.sources.shared.isMediaUrl
 import tw.wynime.sources.shared.links
-import tw.wynime.sources.shared.mediaFormat
 import tw.wynime.sources.shared.parseEpisodeNumber
 import tw.wynime.sources.shared.searchQueryVariants
 import kotlin.coroutines.cancellation.CancellationException
@@ -79,9 +78,13 @@ internal class BaimaoPlugin(context: SourcePluginContext) : SitePluginBase(
                 episodes.distinctBy { it.id },
             )
         }
+        // Every parsed channel is returned as-is. Playability is verified by
+        // the host's PlayabilityVerifier, which shares one probe cache across
+        // sources; probing each channel's first episode here would repeat
+        // that work serially and throw the verified stream away.
         return SourceSubjectDetails(
             subject = subject(subjectId, title, page.finalUrl),
-            channels = channels.filterPlayable(subjectId),
+            channels = channels,
         )
     }
 
@@ -96,6 +99,9 @@ internal class BaimaoPlugin(context: SourcePluginContext) : SitePluginBase(
             pageUrl = pageUrl,
             rawUrl = mediaUrl,
             headers = mapOf("Referer" to pageUrl),
+            // The playinfo URL is issued against the site's time-based
+            // challenge cookies and discloses no lifetime.
+            expiresAt = conservativeMediaExpiry(),
         )
     }
 
@@ -190,6 +196,11 @@ internal class BaimaoPlugin(context: SourcePluginContext) : SitePluginBase(
             if (playInfoResponse.statusCode !in 200..399) return null
             val payload = decodePlayInfo(playInfoResponse.bodyAsText()) ?: return null
             extractJsonStringField(payload, "vurl")?.takeIf(::isMediaUrl)
+        } catch (error: SourcePluginException) {
+            // Classified failures (host HTTP/challenge handling included)
+            // keep their classification; turning them into null would
+            // flatten them into a generic resolve error in resolve().
+            throw error
         } catch (error: CancellationException) {
             throw error
         } catch (error: LinkageError) {
@@ -198,71 +209,6 @@ internal class BaimaoPlugin(context: SourcePluginContext) : SitePluginBase(
             throw error
         } catch (_: Throwable) {
             null
-        }
-    }
-
-    private suspend fun List<SourceChannelEpisodes>.filterPlayable(
-        subjectId: String,
-    ): List<SourceChannelEpisodes> {
-        val result = mutableListOf<SourceChannelEpisodes>()
-        for (channel in this) {
-            val firstEpisode = channel.episodes.minWithOrNull(
-                compareBy<SourceEpisode> { it.episodeSort ?: Float.POSITIVE_INFINITY }
-                    .thenBy { it.id },
-            ) ?: continue
-            val request = SourceResolveRequest(
-                subjectId = subjectId,
-                channelId = channel.channel.id,
-                episodeId = firstEpisode.id,
-                episodeSort = firstEpisode.episodeSort,
-                episodeEp = firstEpisode.episodeEp,
-                pluginId = metadata.id,
-                entryPoint = "CHANNEL_PROBE",
-            )
-            val pageUrl = firstEpisode.playPageUrl ?: continue
-            val mediaUrl = resolvePlayInfo(pageUrl, request) ?: continue
-            if (probeMedia(mediaUrl, pageUrl, request)) result += channel
-        }
-        return result
-    }
-
-    private suspend fun probeMedia(
-        mediaUrl: String,
-        pageUrl: String,
-        request: SourceResolveRequest,
-    ): Boolean {
-        return try {
-            val response = context.http.execute(
-                SourceHttpRequest(
-                    method = "GET",
-                    url = mediaUrl,
-                    headers = defaultHeaders + mapOf(
-                        "Accept" to "*/*",
-                        "Range" to "bytes=0-4095",
-                        "Referer" to pageUrl,
-                    ),
-                    traceId = request.traceId,
-                    entryPoint = "CHANNEL_PROBE",
-                ),
-            )
-            if (response.statusCode !in 200..399) return false
-            val body = response.bodyAsText().trimStart()
-            when (mediaFormat(mediaUrl)) {
-                ResolvedMediaFormat.HLS -> body.contains("#EXTM3U")
-                ResolvedMediaFormat.MP4 -> {
-                    response.contentType?.startsWith("video/", ignoreCase = true) == true ||
-                        (!body.startsWith("<") && body.isNotBlank())
-                }
-                else -> false
-            }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: LinkageError) {
-            throw error
-        } catch (error: Error) {
-            throw error
-        } catch (_: Throwable) {
-            false
         }
     }
 

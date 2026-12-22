@@ -9,6 +9,7 @@ import com.wynime.source.plugin.api.SourcePluginEntryPoint
 import com.wynime.source.plugin.api.SourcePlugin
 import com.wynime.source.plugin.api.SourceMediaRequestContext
 import com.wynime.source.plugin.api.SourceResolveRequest
+import com.wynime.source.plugin.api.SourceResultStatus
 import com.wynime.source.plugin.api.SourceSearchRequest
 import com.wynime.source.plugin.api.SourceSubject
 import com.wynime.source.plugin.api.SourceSubjectDetails
@@ -16,6 +17,8 @@ import com.wynime.source.plugin.api.SourceWebResourceMatch
 import tw.wynime.sources.shared.SitePluginBase
 import tw.wynime.sources.shared.SourceSiteException
 import tw.wynime.sources.shared.cleanText
+import tw.wynime.sources.shared.conservativeMediaExpiry
+import tw.wynime.sources.shared.sourceHttpErrorStatus
 import tw.wynime.sources.shared.extractJsonStringField
 import tw.wynime.sources.shared.isMediaUrl
 import tw.wynime.sources.shared.links
@@ -114,7 +117,10 @@ internal class Rk2Plugin(context: SourcePluginContext) : SitePluginBase(
     override suspend fun resolve(request: SourceResolveRequest) = run {
         val slug = request.subjectId.substringBefore('#')
         val channel = loadChannels().firstOrNull { it.host == request.channelId }
-            ?: throw IllegalArgumentException("Unknown 2RK channel: ${request.channelId}")
+            ?: throw SourceSiteException(
+                "Unknown 2RK channel: ${request.channelId}",
+                SourceResultStatus.EPISODE_NO_MATCH,
+            )
         // The selected line is the line that plays: a failure on this line
         // propagates so the host can mark the line failed and offer another,
         // instead of silently substituting a different line's stream.
@@ -149,6 +155,9 @@ internal class Rk2Plugin(context: SourcePluginContext) : SitePluginBase(
             page.finalUrl,
             mediaUrl?.let { absoluteUrl(page.finalUrl, it) },
             headers = lineHeaders,
+            // The line's media URL is selected by cookie and discloses no
+            // lifetime; assume a short one.
+            expiresAt = conservativeMediaExpiry(),
         )
         val resolved = baseResolved.copy(
             requestContext = SourceMediaRequestContext(
@@ -210,11 +219,16 @@ internal class Rk2Plugin(context: SourcePluginContext) : SitePluginBase(
         if (playlistResponse.statusCode !in 200..399) {
             throw SourceSiteException(
                 "2RK media playlist returned HTTP ${playlistResponse.statusCode}: $mediaUrl",
+                sourceHttpErrorStatus(playlistResponse.statusCode),
+                httpStatusCode = playlistResponse.statusCode,
             )
         }
         val playlist = playlistResponse.bodyAsText()
         if (!playlist.contains("#EXTM3U")) {
-            throw SourceSiteException("2RK media URL did not return an HLS playlist: $mediaUrl")
+            throw SourceSiteException(
+                "2RK media URL did not return an HLS playlist: $mediaUrl",
+                SourceResultStatus.MEDIA_UNREACHABLE,
+            )
         }
 
         val keyUrls = playlist.lineSequence()
@@ -240,11 +254,14 @@ internal class Rk2Plugin(context: SourcePluginContext) : SitePluginBase(
             if (keyResponse.statusCode !in 200..399) {
                 throw SourceSiteException(
                     "2RK HLS key returned HTTP ${keyResponse.statusCode}: $keyUrl",
+                    sourceHttpErrorStatus(keyResponse.statusCode),
+                    httpStatusCode = keyResponse.statusCode,
                 )
             }
             if (keyResponse.body.size != AES_128_KEY_BYTES) {
                 throw SourceSiteException(
                     "2RK HLS key is ${keyResponse.body.size} bytes; the selected line is currently unavailable",
+                    SourceResultStatus.MEDIA_UNREACHABLE,
                 )
             }
         }

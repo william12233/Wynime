@@ -1,12 +1,15 @@
 package tw.wynime.sources.girigiri
 
 import com.wynime.source.plugin.api.ResolvedMedia
+import com.wynime.source.plugin.api.ResolvedMediaFormat
 import com.wynime.source.plugin.api.SourceChannel
 import com.wynime.source.plugin.api.SourceChannelEpisodes
 import com.wynime.source.plugin.api.SourceEpisode
 import com.wynime.source.plugin.api.SourcePlugin
 import com.wynime.source.plugin.api.SourcePluginContext
 import com.wynime.source.plugin.api.SourcePluginEntryPoint
+import com.wynime.source.plugin.api.SourcePluginException
+import com.wynime.source.plugin.api.SourceResultStatus
 import com.wynime.source.plugin.api.SourceResolveRequest
 import com.wynime.source.plugin.api.SourceSearchRequest
 import com.wynime.source.plugin.api.SourceSubject
@@ -16,6 +19,7 @@ import com.wynime.source.plugin.api.mediaIdentity
 import tw.wynime.sources.shared.SitePluginBase
 import tw.wynime.sources.shared.SourceSiteException
 import tw.wynime.sources.shared.cleanText
+import tw.wynime.sources.shared.conservativeMediaExpiry
 import tw.wynime.sources.shared.extractPlayerObjectUrl
 import tw.wynime.sources.shared.extractJsonNumberField
 import tw.wynime.sources.shared.extractJsonStringField
@@ -155,6 +159,10 @@ internal class GirigiriPlugin(context: SourcePluginContext) : SitePluginBase(
             request,
             page.finalUrl,
             parsePlayerUrl(page.html) ?: extractPlayerObjectUrl(page.html),
+            // A direct media URL from the legacy play page discloses no
+            // lifetime; assume a short one. The API catalog URLs above are
+            // static and keep no expiry.
+            expiresAt = conservativeMediaExpiry(),
         )
     }
 
@@ -162,13 +170,24 @@ internal class GirigiriPlugin(context: SourcePluginContext) : SitePluginBase(
         request: SourceResolveRequest,
         subject: SourceSubject,
         mediaUrl: String,
-    ): ResolvedMedia = ResolvedMedia(
-        stableIdentity = request.mediaIdentity(metadata.id).asStableId(),
-        url = mediaUrl,
-        format = mediaFormat(mediaUrl),
-        headers = MEDIA_HEADERS + ("Referer" to (subject.detailUrl ?: "$rootUrl/")),
-        originalPageUrl = subject.detailUrl,
-    )
+    ): ResolvedMedia {
+        // parseEpisodes only keeps classifiable media URLs; anything else
+        // is a parse failure, never an UNKNOWN-format success.
+        val format = mediaFormat(mediaUrl)
+        if (format == ResolvedMediaFormat.UNKNOWN) {
+            throw SourceSiteException(
+                "Girigiri 解析出的媒體格式無法辨識: $mediaUrl",
+                SourceResultStatus.PARSE_ERROR,
+            )
+        }
+        return ResolvedMedia(
+            stableIdentity = request.mediaIdentity(metadata.id).asStableId(),
+            url = mediaUrl,
+            format = format,
+            headers = MEDIA_HEADERS + ("Referer" to (subject.detailUrl ?: "$rootUrl/")),
+            originalPageUrl = subject.detailUrl,
+        )
+    }
 
     override fun matchWebResource(url: String): SourceWebResourceMatch = when {
         isMediaUrl(url) -> SourceWebResourceMatch.Matched(url)
@@ -191,6 +210,15 @@ internal class GirigiriPlugin(context: SourcePluginContext) : SitePluginBase(
             item = requestApiDetail(subjectId, traceId, entryPoint),
             subjectId = subjectId,
         )
+    } catch (error: SourcePluginException) {
+        // Auth/challenge classification must reach the host; other
+        // classified failures keep the legacy-page fallback.
+        if (error.status == SourceResultStatus.AUTH_REQUIRED ||
+            error.status == SourceResultStatus.BLOCKED_BY_CHALLENGE
+        ) {
+            throw error
+        }
+        null
     } catch (error: CancellationException) {
         throw error
     } catch (error: LinkageError) {
@@ -214,7 +242,10 @@ internal class GirigiriPlugin(context: SourcePluginContext) : SitePluginBase(
             entryPoint = entryPoint,
         )
         return jsonArrayObjects(page.html, "list").firstOrNull()
-            ?: throw SourceSiteException("Girigiri 沒有回傳 subject 詳情: $subjectId")
+            ?: throw SourceSiteException(
+                "Girigiri 沒有回傳 subject 詳情: $subjectId",
+                SourceResultStatus.SUBJECT_NO_MATCH,
+            )
     }
 
     private fun parseApiDetail(item: String, subjectId: String): ApiDetail {

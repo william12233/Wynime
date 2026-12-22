@@ -9,6 +9,7 @@ import com.wynime.source.plugin.api.SourcePlugin
 import com.wynime.source.plugin.api.SourcePluginContext
 import com.wynime.source.plugin.api.SourcePluginEntryPoint
 import com.wynime.source.plugin.api.SourceResolveRequest
+import com.wynime.source.plugin.api.SourceResultStatus
 import com.wynime.source.plugin.api.SourceSearchRequest
 import com.wynime.source.plugin.api.SourceSubject
 import com.wynime.source.plugin.api.SourceSubjectDetails
@@ -79,6 +80,7 @@ internal class BfzyPlugin(context: SourcePluginContext) : SitePluginBase(
             ?.firstOrNull { it.episode.id == request.episodeId }
             ?: throw SourceSiteException(
                 "暴風資源找不到可播放的集數: ${request.subjectId}/${request.channelId}/${request.episodeId}",
+                SourceResultStatus.EPISODE_NO_MATCH,
             )
 
         return ResolvedMedia(
@@ -107,7 +109,10 @@ internal class BfzyPlugin(context: SourcePluginContext) : SitePluginBase(
             entryPoint = entryPoint,
         )
         return jsonArrayObjects(page.html, "list").firstOrNull()
-            ?: throw SourceSiteException("暴風資源沒有回傳 subject 詳情: $subjectId")
+            ?: throw SourceSiteException(
+                "暴風資源沒有回傳 subject 詳情: $subjectId",
+                SourceResultStatus.SUBJECT_NO_MATCH,
+            )
     }
 
     private fun parseSubject(item: String, query: String): SourceSubject? {

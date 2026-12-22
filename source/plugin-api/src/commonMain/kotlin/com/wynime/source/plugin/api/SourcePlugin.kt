@@ -8,9 +8,10 @@ import kotlin.time.Instant
  * Plugin API version policy.
  *
  * API 4 is additive over API 3: optional browse/catalog methods with default
- * implementations, the [SourcePluginMetadata.mature] flag, plugin capabilities
- * and cover transforms. Every changed data type keeps its API 3 constructor, so
- * a plugin compiled against API 3 loads and runs unchanged on an API 4 host.
+ * implementations, the [SourcePluginMetadata.mature] flag, plugin capabilities,
+ * cover transforms and the [SourcePluginException] failure type. Every changed
+ * data type keeps its API 3 constructor, so a plugin compiled against API 3
+ * loads and runs unchanged on an API 4 host.
  *
  * A host accepts a plugin when its declared `pluginApiVersion` is within
  * [MIN_SUPPORTED_VERSION]..[CURRENT_VERSION]. A plugin that uses API 4
@@ -281,6 +282,30 @@ enum class SourceResultStatus {
     PLAYBACK_ERROR,
     PLUGIN_ERROR,
 }
+
+/**
+ * Classified plugin failure. A plugin throws this (or a subclass) when it can
+ * name why an operation failed; the host reads [status] to decide how to
+ * surface the failure and whether a blind retry can help, instead of
+ * flattening every plugin failure into [SourceResultStatus.RESOLVE_ERROR].
+ *
+ * The type lives in the plugin API and is provided by the host classloader,
+ * so the host and the plugin see the same class. Plugins that never throw it
+ * keep working: the host classifies their failures from the exception it
+ * receives, as before. [status] must describe a failure, so
+ * [SourceResultStatus.SUCCESS] is not a valid value; hosts treat it as
+ * [SourceResultStatus.RESOLVE_ERROR].
+ *
+ * [httpStatusCode] carries the upstream HTTP status when [status] is
+ * [SourceResultStatus.HTTP_ERROR] or [SourceResultStatus.AUTH_REQUIRED], so
+ * the host can tell a retryable 5xx/408/425/429 apart from a permanent 4xx.
+ */
+open class SourcePluginException(
+    val status: SourceResultStatus,
+    message: String? = null,
+    cause: Throwable? = null,
+    val httpStatusCode: Int? = null,
+) : Exception(message, cause)
 
 @Serializable
 data class SourceDiagnostics(

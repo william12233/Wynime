@@ -59,6 +59,28 @@ class SourcePluginTest {
     }
 
     @Test
+    fun pluginExceptionCarriesClassification() {
+        val cause = IllegalStateException("upstream")
+        val error = SourcePluginException(
+            status = SourceResultStatus.HTTP_ERROR,
+            message = "site returned HTTP 503",
+            cause = cause,
+            httpStatusCode = 503,
+        )
+
+        assertEquals(SourceResultStatus.HTTP_ERROR, error.status)
+        assertEquals(503, error.httpStatusCode)
+        assertEquals("site returned HTTP 503", error.message)
+        assertEquals(cause, error.cause)
+
+        // Status alone is enough for plugins that cannot classify further.
+        val minimal = SourcePluginException(SourceResultStatus.AUTH_REQUIRED)
+        assertEquals(SourceResultStatus.AUTH_REQUIRED, minimal.status)
+        assertNull(minimal.httpStatusCode)
+        assertNull(minimal.cause)
+    }
+
+    @Test
     fun apiVersionCompatibilityAcceptsPreviousMajorAndRejectsOthers() {
         assertEquals(4, SourcePluginApi.CURRENT_VERSION)
         assertTrue(SourcePluginApi.isCompatible(3))

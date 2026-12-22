@@ -7,7 +7,9 @@ import com.wynime.source.plugin.api.SourceHttpResponse
 import com.wynime.source.plugin.api.SourcePluginContext
 import com.wynime.source.plugin.api.SourcePluginLogger
 import com.wynime.source.plugin.api.SourcePluginPlatform
+import com.wynime.source.plugin.api.SourcePluginException
 import com.wynime.source.plugin.api.SourceResolveRequest
+import com.wynime.source.plugin.api.SourceResultStatus
 import com.wynime.source.plugin.api.SourceSearchRequest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -84,6 +86,27 @@ class Rk2PluginTest {
             assertTrue(resolved.requestHeaders()["User-Agent"].orEmpty().contains("Android"))
             assertEquals("v1.2rk.cc", resolved.requestContext.cookies["curXianlu"])
             assertTrue(resolved.stableIdentity.contains("2rk"))
+            assertTrue(resolved.expiresAt != null)
+        } finally {
+            plugin.close()
+        }
+    }
+
+    @Test
+    fun `resolve rejects an unknown channel with a classified failure`() = runBlocking {
+        val plugin = Rk2EntryPoint().create(FixtureContext(FixtureHttpClient()))
+        try {
+            val error = assertFailsWith<SourcePluginException> {
+                plugin.resolve(
+                    SourceResolveRequest(
+                        subjectId = "demo#1",
+                        channelId = "unknown.example",
+                        episodeId = "1",
+                    ),
+                )
+            }
+            assertEquals(SourceResultStatus.EPISODE_NO_MATCH, error.status)
+            Unit
         } finally {
             plugin.close()
         }

@@ -17,6 +17,7 @@ import com.wynime.datasources.api.DefaultMedia
 import com.wynime.datasources.api.Media
 import com.wynime.datasources.api.topic.ResourceLocation
 import com.wynime.source.plugin.api.ResolvedMediaFormat
+import com.wynime.source.plugin.api.SourcePluginException
 import com.wynime.source.plugin.api.SourceResultStatus
 import com.wynime.source.plugin.api.SourceResolveRequest
 import com.wynime.source.plugin.api.SourceTracePhase
@@ -96,6 +97,20 @@ class SourcePluginMediaResolver(
             throw error
         } catch (error: CancellationException) {
             throw error
+        } catch (error: SourcePluginException) {
+            // The plugin classified its own failure; keep that classification
+            // (and the retry decision derived from it) instead of flattening
+            // it into RESOLVE_ERROR. Plugins that throw anything else keep
+            // the flattening below.
+            val failure = sourcePluginFailureFromException(
+                traceId = traceId,
+                provider = reference.pluginId,
+                entryPoint = phase.name,
+                url = reference.uri,
+                error = error,
+            )
+            trace(traceId, reference, phase, failure.status, failure.message)
+            throw failure
         } catch (error: LinkageError) {
             val failure = sourcePluginBoundaryFailure(
                 traceId = traceId,

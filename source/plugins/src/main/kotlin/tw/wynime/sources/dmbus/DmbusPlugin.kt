@@ -129,6 +129,9 @@ internal class DmbusPlugin(context: SourcePluginContext) : SitePluginBase(
                 request,
                 page.finalUrl,
                 extractPlayerObjectUrl(page.html),
+                // A direct media URL from the play page discloses no
+                // lifetime; assume a short one, as on the hhjx line.
+                expiresAt = conservativeMediaExpiry(),
                 extractionFallbackUrl = null,
             )
         }

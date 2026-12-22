@@ -45,6 +45,7 @@ class SourcePluginFixtureTest {
             assertEquals("主線", channel.channel.displayName)
             assertEquals("https://cdn.example/next.m3u8", resolved.url)
             assertEquals(ResolvedMediaFormat.HLS, resolved.format)
+            assertTrue(resolved.expiresAt != null)
             assertEquals("https://next.xifanacg.com", resolved.requestHeaders()["Origin"])
             assertEquals("https://next.xifanacg.com/anime/42/play/1?source=main", resolved.requestHeaders()["Referer"])
         } finally {

@@ -7,12 +7,15 @@ import com.wynime.source.plugin.api.SourceHttpRequest
 import com.wynime.source.plugin.api.SourceHttpResponse
 import com.wynime.source.plugin.api.SourcePluginContext
 import com.wynime.source.plugin.api.SourcePluginLogger
+import com.wynime.source.plugin.api.SourcePluginException
 import com.wynime.source.plugin.api.SourcePluginPlatform
+import com.wynime.source.plugin.api.SourceResultStatus
 import com.wynime.source.plugin.api.SourceResolveRequest
 import com.wynime.source.plugin.api.SourceSearchRequest
 import com.wynime.source.plugin.api.SourceWebResourceMatch
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import tw.wynime.sources.akianime.AkianimeEntryPoint
 import tw.wynime.sources.baimao.BaimaoEntryPoint
@@ -21,7 +24,7 @@ import tw.wynime.sources.mxdm.MxdmEntryPoint
 
 class KazumiSourcePluginFixtureTest {
     @Test
-    fun `baimao keeps only channels whose first episode probe succeeds`() = runBlocking {
+    fun `baimao returns every channel and leaves playability to the host`() = runBlocking {
         val plugin = BaimaoEntryPoint().create(
             FixtureContext(
                 pluginId = "baimao",
@@ -59,9 +62,17 @@ class KazumiSourcePluginFixtureTest {
 
             assertEquals("42", subject.id)
             assertEquals("播放Ⅰ", details.channels.first().channel.displayName)
-            assertEquals(1, details.channels.size)
+            // The second channel's media is unavailable in this fixture, but
+            // getSubject does not probe channels: both are returned and the
+            // host's playability verification decides which lines work.
+            assertEquals(2, details.channels.size)
+            assertEquals(
+                listOf("播放Ⅰ", "播放Ⅱ"),
+                details.channels.map { it.channel.displayName },
+            )
             assertEquals("https://cdn.example/baimao.m3u8", resolved.url)
             assertEquals(ResolvedMediaFormat.HLS, resolved.format)
+            assertTrue(resolved.expiresAt != null)
             assertEquals(SourceWebResourceMatch.Matched(resolved.url), plugin.matchWebResource(resolved.url))
             assertEquals(
                 SourceWebResourceMatch.Matched("https://cdn.example/baimao.m3u8"),
@@ -166,6 +177,32 @@ class KazumiSourcePluginFixtureTest {
                 "https://www.bmddm.com/play/42-0-0.html",
                 resolved.requestHeaders()["Referer"],
             )
+            assertTrue(resolved.expiresAt != null)
+        } finally {
+            plugin.close()
+        }
+    }
+
+    @Test
+    fun `akianime does not swallow a challenge classification from the doki parser`() = runBlocking {
+        val plugin = AkianimeEntryPoint().create(FixtureContext("akianime") { request ->
+            when {
+                "/bgmplay/high-1-1.html" in request.url ->
+                    "<script>var player_aaaa={\"url\":\"Doki-fixture-token\",\"from\":\"YDY\"}</script>"
+                "aniplayer.xn--gmqr9gevarqk8t.cn" in request.url ->
+                    throw SourcePluginException(
+                        SourceResultStatus.BLOCKED_BY_CHALLENGE,
+                        "challenge",
+                    )
+                else -> "<html><body>ok</body></html>"
+            }
+        })
+        try {
+            val error = assertFailsWith<SourcePluginException> {
+                plugin.resolve(SourceResolveRequest("high", "1", "1"))
+            }
+            assertEquals(SourceResultStatus.BLOCKED_BY_CHALLENGE, error.status)
+            Unit
         } finally {
             plugin.close()
         }

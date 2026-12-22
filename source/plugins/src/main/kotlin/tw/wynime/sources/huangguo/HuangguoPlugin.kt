@@ -19,9 +19,11 @@ import com.wynime.source.plugin.api.SourcePlugin
 import com.wynime.source.plugin.api.SourcePluginCapability
 import com.wynime.source.plugin.api.SourcePluginContext
 import com.wynime.source.plugin.api.SourcePluginEntryPoint
+import com.wynime.source.plugin.api.SourcePluginException
 import com.wynime.source.plugin.api.SourcePluginMetadata
 import com.wynime.source.plugin.api.SourcePluginPlatform
 import com.wynime.source.plugin.api.SourceResolveRequest
+import com.wynime.source.plugin.api.SourceResultStatus
 import com.wynime.source.plugin.api.SourceSearchRequest
 import com.wynime.source.plugin.api.SourceSubject
 import com.wynime.source.plugin.api.SourceSubjectDetails
@@ -34,6 +36,7 @@ import tw.wynime.sources.shared.cleanText
 import tw.wynime.sources.shared.conservativeMediaExpiry
 import tw.wynime.sources.shared.isHttpUrl
 import tw.wynime.sources.shared.mediaFormat
+import tw.wynime.sources.shared.sourceHttpErrorStatus
 
 class HuangguoEntryPoint : SourcePluginEntryPoint {
     override fun create(context: SourcePluginContext): SourcePlugin = HuangguoPlugin(context)
@@ -65,6 +68,15 @@ internal class HuangguoPlugin(
     override suspend fun checkConnection(): SourceConnectionStatus = try {
         requestJson("/api/videos?page=1&size=1")
         SourceConnectionStatus(SourceConnectionState.CONNECTED)
+    } catch (error: SourcePluginException) {
+        SourceConnectionStatus(
+            when (error.status) {
+                SourceResultStatus.AUTH_REQUIRED -> SourceConnectionState.AUTH_REQUIRED
+                SourceResultStatus.BLOCKED_BY_CHALLENGE -> SourceConnectionState.BLOCKED
+                else -> SourceConnectionState.FAILED
+            },
+            error.message,
+        )
     } catch (error: CancellationException) {
         throw error
     } catch (error: LinkageError) {
@@ -139,7 +151,10 @@ internal class HuangguoPlugin(
 
     override suspend fun getSubject(subjectId: String): SourceSubjectDetails {
         val data = requestData("/api/videos/${urlEncode(subjectId)}")
-        val subject = parseSubject(data) ?: throw SourceSiteException("黃果沒有回傳作品詳情: $subjectId")
+        val subject = parseSubject(data) ?: throw SourceSiteException(
+            "黃果沒有回傳作品詳情: $subjectId",
+            SourceResultStatus.SUBJECT_NO_MATCH,
+        )
         val episodes = data["episodes"].asArray()
             .map { it.asObject() }
             .mapNotNull { episode ->
@@ -169,7 +184,10 @@ internal class HuangguoPlugin(
 
     override suspend fun resolve(request: SourceResolveRequest): ResolvedMedia {
         val episode = request.episodeId.toIntOrNull()?.takeIf { it > 0 }
-            ?: throw SourceSiteException("黃果集數 ID 無效: ${request.episodeId}")
+            ?: throw SourceSiteException(
+                "黃果集數 ID 無效: ${request.episodeId}",
+                SourceResultStatus.EPISODE_NO_MATCH,
+            )
         val detailUrl = detailUrl(request.subjectId)
         val playback = try {
             requestData(
@@ -179,6 +197,15 @@ internal class HuangguoPlugin(
                 traceId = request.traceId,
                 entryPoint = request.entryPoint,
             )
+        } catch (error: SourcePluginException) {
+            // Auth/challenge classification must reach the host; other
+            // classified failures keep the /play fallback below.
+            if (error.status == SourceResultStatus.AUTH_REQUIRED ||
+                error.status == SourceResultStatus.BLOCKED_BY_CHALLENGE
+            ) {
+                throw error
+            }
+            null
         } catch (error: CancellationException) {
             throw error
         } catch (error: LinkageError) {
@@ -234,7 +261,10 @@ internal class HuangguoPlugin(
         }
         val format = mediaFormat(url)
         if (format == ResolvedMediaFormat.UNKNOWN) {
-            throw SourceSiteException("黃果回傳的媒體 URL 無法辨識格式: $url")
+            throw SourceSiteException(
+                "黃果回傳的媒體 URL 無法辨識格式: $url",
+                SourceResultStatus.PARSE_ERROR,
+            )
         }
         return ResolvedMedia(
             stableIdentity = request.mediaIdentity(metadata.id).asStableId(),
@@ -298,6 +328,14 @@ internal class HuangguoPlugin(
     private suspend fun runCatchingSection(block: suspend () -> Unit) {
         try {
             block()
+        } catch (error: SourcePluginException) {
+            // Auth/challenge classification must reach the host instead of
+            // silently emptying every home section.
+            if (error.status == SourceResultStatus.AUTH_REQUIRED ||
+                error.status == SourceResultStatus.BLOCKED_BY_CHALLENGE
+            ) {
+                throw error
+            }
         } catch (error: CancellationException) {
             throw error
         } catch (error: LinkageError) {
@@ -353,7 +391,11 @@ internal class HuangguoPlugin(
             ),
         )
         if (response.statusCode !in 200..399) {
-            throw SourceSiteException("黃果回應 HTTP ${response.statusCode}: $path")
+            throw SourceSiteException(
+                "黃果回應 HTTP ${response.statusCode}: $path",
+                sourceHttpErrorStatus(response.statusCode),
+                httpStatusCode = response.statusCode,
+            )
         }
         return response.bodyAsText()
     }

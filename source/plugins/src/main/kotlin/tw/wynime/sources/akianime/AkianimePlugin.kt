@@ -7,6 +7,8 @@ import com.wynime.source.plugin.api.ResolvedMedia
 import com.wynime.source.plugin.api.SourcePlugin
 import com.wynime.source.plugin.api.SourcePluginContext
 import com.wynime.source.plugin.api.SourcePluginEntryPoint
+import com.wynime.source.plugin.api.SourcePluginException
+import com.wynime.source.plugin.api.SourceResultStatus
 import com.wynime.source.plugin.api.SourceResolveRequest
 import com.wynime.source.plugin.api.SourceSearchRequest
 import com.wynime.source.plugin.api.SourceSubjectDetails
@@ -107,6 +109,9 @@ internal class AkianimePlugin(context: SourcePluginContext) : SitePluginBase(
                 pageUrl = page.finalUrl,
                 rawUrl = rawUrl,
                 headers = mapOf("Referer" to page.finalUrl),
+                // A direct media URL from the play page discloses no
+                // lifetime; assume a short one, as on the Doki line.
+                expiresAt = conservativeMediaExpiry(),
             )
         }
     }
@@ -191,6 +196,15 @@ internal class AkianimePlugin(context: SourcePluginContext) : SitePluginBase(
             val mediaUrl = extractJsonStringField(body, "url")
             mediaUrl
                 ?.takeIf { code == "200" && isHttpUrl(it) }
+        } catch (error: SourcePluginException) {
+            // Auth/challenge classification must reach the host; other
+            // classified failures keep the WebView-extraction fallback.
+            if (error.status == SourceResultStatus.AUTH_REQUIRED ||
+                error.status == SourceResultStatus.BLOCKED_BY_CHALLENGE
+            ) {
+                throw error
+            }
+            null
         } catch (error: CancellationException) {
             throw error
         } catch (error: LinkageError) {

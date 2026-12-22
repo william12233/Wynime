@@ -433,6 +433,8 @@ fun SettingsScope.ProfileGroup(
                 )
             }
         }
+        // 成熟模式同步設定只在成熟模式顯示，一般模式不出現。
+        MatureSyncSettingsGroup()
     }
 }
 

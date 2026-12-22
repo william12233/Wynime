@@ -1,9 +1,9 @@
 {
   "id": "girigiri",
   "name": "Girigiri Love",
-  "version": "1.9.0",
+  "version": "1.11.0",
   "pluginApiVersion": 3,
-  "minHostVersion": "0.1.3",
+  "minHostVersion": "3.0.4",
   "entryClass": "tw.wynime.sources.girigiri.GirigiriEntryPoint",
   "website": "https://ani.girigirilove.com/",
   "icon": "https://ani.girigirilove.com/brand/icon.png",
@@ -14,13 +14,13 @@
   ],
   "artifacts": {
     "desktop": {
-      "url": "https://raw.githubusercontent.com/william12233/Wynime/source-plugin-girigiri-v1.9.0/source/plugins/artifacts/source-girigiri.jar",
-      "sha256": "d167a157f3b149786d06abbad414e21dff613f051e5e10a99f57bef7db4bf331",
+      "url": "https://raw.githubusercontent.com/william12233/Wynime/source-plugin-girigiri-v1.11.0/source/plugins/artifacts/source-girigiri.jar",
+      "sha256": "00327e502e952de9e41367a5532c571aae37e1a64d1c7ab1a3a9e6750f5f34f7",
       "format": "jar"
     },
     "android": {
-      "url": "https://raw.githubusercontent.com/william12233/Wynime/source-plugin-girigiri-v1.9.0/source/plugins/artifacts/source-girigiri-android.jar",
-      "sha256": "0110daf8cc306958636429abafa0c590774a3e3def6d7f2e6ef19c93c1137779",
+      "url": "https://raw.githubusercontent.com/william12233/Wynime/source-plugin-girigiri-v1.11.0/source/plugins/artifacts/source-girigiri-android.jar",
+      "sha256": "0e8dc9d33332ae0f29d21f3971641c67723f59e59d3bfc7aa9c4c7369d645dec",
       "format": "jar"
     }
   }

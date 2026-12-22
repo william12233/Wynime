@@ -265,7 +265,7 @@ private class LiveContext(
     override val pluginId: String,
     httpClient: LiveHttpClient,
 ) : SourcePluginContext {
-    override val hostVersion: String = "0.1.3"
+    override val hostVersion: String = "3.0.4"
     override val platform: SourcePluginPlatform = SourcePluginPlatform.DESKTOP
     override val http: SourceHttpClient = httpClient
     override val logger: SourcePluginLogger = LiveLogger

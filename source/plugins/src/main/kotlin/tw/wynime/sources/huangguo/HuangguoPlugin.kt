@@ -59,7 +59,7 @@ internal class HuangguoPlugin(
         description = "黃果 AI 短劇與漫劇來源",
         iconUrl = "$ROOT_URL/favicon.ico",
         pluginApiVersion = 4,
-        minHostVersion = "0.1.3",
+        minHostVersion = "3.0.4",
         supportedPlatforms = setOf(SourcePluginPlatform.DESKTOP, SourcePluginPlatform.ANDROID),
         mature = true,
         capabilities = setOf(SourcePluginCapability.BROWSE, SourcePluginCapability.CATEGORIES),

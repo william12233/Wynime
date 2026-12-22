@@ -775,7 +775,7 @@ internal fun isMediaUrl(url: String): Boolean = Regex(
 internal fun isHttpUrl(url: String): Boolean = url.startsWith("https://") || url.startsWith("http://")
 
 internal const val PLUGIN_API_VERSION = 3
-internal const val MIN_HOST_VERSION = "0.1.3"
+internal const val MIN_HOST_VERSION = "3.0.4"
 internal val SUPPORTED_PLATFORMS = setOf(
     com.wynime.source.plugin.api.SourcePluginPlatform.DESKTOP,
     com.wynime.source.plugin.api.SourcePluginPlatform.ANDROID,

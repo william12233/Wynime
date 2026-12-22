@@ -1,9 +1,9 @@
 {
   "id": "dmbus",
   "name": "DMBUS",
-  "version": "1.7.0",
+  "version": "1.9.0",
   "pluginApiVersion": 3,
-  "minHostVersion": "0.1.3",
+  "minHostVersion": "3.0.4",
   "entryClass": "tw.wynime.sources.dmbus.DmbusEntryPoint",
   "website": "https://dmbus.cc/",
   "icon": "https://dmbus.cc/favicon.ico",
@@ -14,13 +14,13 @@
   ],
   "artifacts": {
     "desktop": {
-      "url": "https://raw.githubusercontent.com/william12233/Wynime/source-plugin-dmbus-v1.7.0/source/plugins/artifacts/source-dmbus.jar",
-      "sha256": "e266b279d21dd4b0608f04852c245bf8421324085acd91e5852a6c08fc817425",
+      "url": "https://raw.githubusercontent.com/william12233/Wynime/source-plugin-dmbus-v1.9.0/source/plugins/artifacts/source-dmbus.jar",
+      "sha256": "fda3d174ea278858b34fe96dea79eeff911d6dcf84a39c7b3090510036abe5fc",
       "format": "jar"
     },
     "android": {
-      "url": "https://raw.githubusercontent.com/william12233/Wynime/source-plugin-dmbus-v1.7.0/source/plugins/artifacts/source-dmbus-android.jar",
-      "sha256": "a0793cec2f004bdead971d60e815a8cb0e826cc12c8727d2df5f8f900fb20692",
+      "url": "https://raw.githubusercontent.com/william12233/Wynime/source-plugin-dmbus-v1.9.0/source/plugins/artifacts/source-dmbus-android.jar",
+      "sha256": "164208f54d32b2cdf06b0c26c2860a267878a0ec462f399747398ef74f17a73a",
       "format": "jar"
     }
   }

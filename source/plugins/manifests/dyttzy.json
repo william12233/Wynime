@@ -1,9 +1,9 @@
 {
   "id": "dyttzy",
   "name": "電影天堂",
-  "version": "1.5.0",
+  "version": "1.7.0",
   "pluginApiVersion": 3,
-  "minHostVersion": "0.1.3",
+  "minHostVersion": "3.0.4",
   "entryClass": "tw.wynime.sources.dyttzy.DyttzyEntryPoint",
   "website": "https://caiji.dyttzyapi.com/",
   "icon": "https://caiji.dyttzyapi.com/favicon.ico",
@@ -14,13 +14,13 @@
   ],
   "artifacts": {
     "desktop": {
-      "url": "https://raw.githubusercontent.com/william12233/Wynime/source-plugin-dyttzy-v1.5.0/source/plugins/artifacts/source-dyttzy.jar",
-      "sha256": "343c41fa4839684560851ebe2bf5455ad1008383510aa3386420812db42f9dac",
+      "url": "https://raw.githubusercontent.com/william12233/Wynime/source-plugin-dyttzy-v1.7.0/source/plugins/artifacts/source-dyttzy.jar",
+      "sha256": "bc0b83a3be289ca00e1fdc190d268cf6b442155b80d5ee28076de484191b6fe5",
       "format": "jar"
     },
     "android": {
-      "url": "https://raw.githubusercontent.com/william12233/Wynime/source-plugin-dyttzy-v1.5.0/source/plugins/artifacts/source-dyttzy-android.jar",
-      "sha256": "4f3358b34cd6a5dee476753ef5f6154ec64779d12eea2a735d984cc2537daad0",
+      "url": "https://raw.githubusercontent.com/william12233/Wynime/source-plugin-dyttzy-v1.7.0/source/plugins/artifacts/source-dyttzy-android.jar",
+      "sha256": "951839cf657756162053894a077c707012d8d6d0fb1a10c2069207d2446a34da",
       "format": "jar"
     }
   }

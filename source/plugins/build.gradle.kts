@@ -304,7 +304,7 @@ val verifyPluginArtifactFreshness = tasks.register("verifyPluginArtifactFreshnes
             ) {
                 "Manifest API version mismatch for $pluginId"
             }
-            check(Regex("\\\"minHostVersion\\\"\\s*:\\s*\\\"0\\.1\\.3\\\"").containsMatchIn(manifestText)) {
+            check(Regex("\\\"minHostVersion\\\"\\s*:\\s*\\\"3\\.0\\.4\\\"").containsMatchIn(manifestText)) {
                 "Manifest minimum host version mismatch for $pluginId"
             }
 

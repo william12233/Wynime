@@ -1,9 +1,9 @@
 {
   "id": "baimao",
   "name": "白猫動漫",
-  "version": "1.4.1",
+  "version": "1.6.0",
   "pluginApiVersion": 3,
-  "minHostVersion": "0.1.3",
+  "minHostVersion": "3.0.4",
   "entryClass": "tw.wynime.sources.baimao.BaimaoEntryPoint",
   "website": "https://www.bmddm.com/",
   "icon": "https://www.bmddm.com/hdst/hm_pic/favicon.ico",
@@ -14,13 +14,13 @@
   ],
   "artifacts": {
     "desktop": {
-      "url": "https://raw.githubusercontent.com/william12233/Wynime/source-plugin-baimao-v1.4.1/source/plugins/artifacts/source-baimao.jar",
-      "sha256": "79a94d17a37307dfff06873176212e030837581921ceb0b6f1c58140228e85cc",
+      "url": "https://raw.githubusercontent.com/william12233/Wynime/source-plugin-baimao-v1.6.0/source/plugins/artifacts/source-baimao.jar",
+      "sha256": "d064f46c8d72baed87633af25e207f095cbfa910439077f12b5f4bfed92fbc47",
       "format": "jar"
     },
     "android": {
-      "url": "https://raw.githubusercontent.com/william12233/Wynime/source-plugin-baimao-v1.4.1/source/plugins/artifacts/source-baimao-android.jar",
-      "sha256": "8e25a9db2b2f993390fcf55e87661ec805e4f31e79fd410e8563ad54b900a094",
+      "url": "https://raw.githubusercontent.com/william12233/Wynime/source-plugin-baimao-v1.6.0/source/plugins/artifacts/source-baimao-android.jar",
+      "sha256": "26e9514c7377038b3ea4918eb5629706e2e07f460d2d9944fc7903dc6e561781",
       "format": "jar"
     }
   }

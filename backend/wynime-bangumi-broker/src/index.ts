@@ -91,23 +91,17 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (url.pathname === "/app/oauth-complete" && request.method === "GET") {
     return oauthAppLinkFallback(url, env);
   }
+  if (url.pathname === "/api/v1/oauth/google/callback" && request.method === "GET") {
+    return completeGoogleOAuth(url, env);
+  }
+  if (url.pathname === "/api/v1/oauth/google/result" && request.method === "GET") {
+    return googleOAuthResult(url, env);
+  }
+  if (url.pathname === "/api/v1/oauth/google/ticket/exchange" && request.method === "POST") {
+    return exchangeGoogleTicket(request, env);
+  }
   if (url.pathname === "/api/v1/oauth/google/start" && request.method === "GET") {
-    const state = url.searchParams.get("state") ?? "";
-    if (!/^[a-zA-Z0-9_-]{16,256}$/.test(state)) throw new HttpError(400, "invalid_state");
-    const clientId = env.GOOGLE_CLIENT_ID?.trim();
-    const redirect = env.APP_LINK_REDIRECT_URI;
-    if (!clientId || !/^[a-zA-Z0-9_-]+[.]apps[.]googleusercontent[.]com$/.test(clientId)
-        || !isNonEmptyString(env.GOOGLE_CLIENT_SECRET) || redirect !== url.origin + "/app/oauth-complete") {
-      throw new HttpError(503, "google_not_configured");
-    }
-    const params = new URLSearchParams({
-      client_id: clientId, redirect_uri: redirect, response_type: "code",
-      scope: "openid email profile", state, prompt: "select_account",
-    });
-    return new Response(null, { status: 302, headers: {
-      location: "https://accounts.google.com/o/oauth2/v2/auth?" + params,
-      "cache-control": "no-store", "referrer-policy": "no-referrer",
-    } });
+    return startGoogleOAuth(url, env);
   }
   if (url.pathname === "/api/v1/oauth/bangumi/start" && request.method === "GET") {
     return startOAuth(url, env);
@@ -196,13 +190,271 @@ async function route(request: Request, env: Env): Promise<Response> {
   throw new HttpError(404, "not_found");
 }
 
+
+function validateCodeChallenge(
+  challenge: string | null,
+  method: string | null,
+): string | undefined {
+  if (challenge === null || challenge === undefined || challenge === "") return undefined;
+  if (method !== null && method !== undefined && method !== "" && method !== "S256") {
+    throw new HttpError(400, "invalid_code_challenge_method");
+  }
+  if (!/^[A-Za-z0-9_-]{43,128}$/.test(challenge)) {
+    throw new HttpError(400, "invalid_code_challenge");
+  }
+  return challenge;
+}
+
+/**
+ * PKCE binds a ticket to the client that started the flow: the challenge is
+ * stored with the OAuth state and the verifier is checked at exchange time.
+ * Flows started without a challenge keep working for older clients.
+ */
+async function verifyPkce(
+  codeChallenge: string | undefined,
+  codeVerifier: unknown,
+): Promise<boolean> {
+  if (!codeChallenge) return true;
+  if (typeof codeVerifier !== "string" ||
+      !/^[A-Za-z0-9\-._~]{43,128}$/.test(codeVerifier)) {
+    return false;
+  }
+  return await hashToken(codeVerifier) === codeChallenge;
+}
+
+function googleRedirectUri(url: URL, env: Env): string | null {
+  if (isNonEmptyString(env.GOOGLE_CALLBACK_URL)) return env.GOOGLE_CALLBACK_URL;
+  const redirect = env.APP_LINK_REDIRECT_URI;
+  return redirect === url.origin + "/app/oauth-complete" ? redirect : null;
+}
+
+async function startGoogleOAuth(url: URL, env: Env): Promise<Response> {
+  const state = url.searchParams.get("state") ?? "";
+  if (!/^[a-zA-Z0-9_-]{16,256}$/.test(state)) throw new HttpError(400, "invalid_state");
+  const clientId = env.GOOGLE_CLIENT_ID?.trim();
+  const redirect = googleRedirectUri(url, env);
+  if (!clientId || !/^[a-zA-Z0-9_-]+[.]apps[.]googleusercontent[.]com$/.test(clientId)
+      || !isNonEmptyString(env.GOOGLE_CLIENT_SECRET) || !redirect) {
+    throw new HttpError(503, "google_not_configured");
+  }
+  const codeChallenge = validateCodeChallenge(
+    url.searchParams.get("code_challenge"), url.searchParams.get("code_challenge_method"));
+  const deviceId = url.searchParams.get("deviceId") ?? undefined;
+  const deviceName = url.searchParams.get("deviceName") ?? undefined;
+  if (deviceId !== undefined && deviceId.length > 256) throw new HttpError(400, "invalid_device_id");
+  if (deviceName !== undefined && deviceName.length > 128) throw new HttpError(400, "invalid_device_name");
+  await rpc(env, {
+    op: "oauthStart",
+    stateHash: await hashToken(state),
+    record: {
+      redirectUri: redirect,
+      expiresAt: Date.now() + OAUTH_STATE_TTL_MS,
+      status: "pending",
+      purpose: "login",
+      provider: "google",
+      codeChallenge,
+      deviceId,
+      deviceName,
+    } satisfies OAuthStateRecord,
+  });
+  const params = new URLSearchParams({
+    client_id: clientId, redirect_uri: redirect, response_type: "code",
+    scope: "openid email profile", state, prompt: "select_account",
+  });
+  return new Response(null, { status: 302, headers: {
+    location: "https://accounts.google.com/o/oauth2/v2/auth?" + params,
+    "cache-control": "no-store", "referrer-policy": "no-referrer",
+  } });
+}
+
+/**
+ * Google callback: the broker exchanges the code, stores a one-time ticket
+ * keyed by the client state, and shows a completion page. The app collects
+ * the session by polling the result endpoint and exchanging the ticket, so
+ * the code never travels through the clipboard or a custom scheme.
+ */
+async function completeGoogleOAuth(url: URL, env: Env): Promise<Response> {
+  const state = url.searchParams.get("state");
+  if (!state || !/^[a-zA-Z0-9_-]{16,256}$/.test(state)) {
+    return oauthCompletionPage(false, "invalid_state");
+  }
+  const stateHash = await hashToken(state);
+  let record = await rpc<OAuthStateRecord | null>(env, {
+    op: "oauthState", stateHash, now: Date.now(),
+  }).catch(() => null);
+  if (record?.status === "complete") return oauthCompletionPage(true);
+  if (record?.status === "error") return oauthCompletionPage(false, record.error ?? "oauth_failed");
+  if (!record) {
+    record = {
+      redirectUri: googleRedirectUri(url, env) ?? url.origin + "/app/oauth-complete",
+      expiresAt: Date.now() + OAUTH_STATE_TTL_MS,
+      status: "pending",
+      purpose: "login",
+      provider: "google",
+    };
+    await rpc(env, { op: "oauthStart", stateHash, record }).catch(() => undefined);
+  }
+  if (url.searchParams.get("error")) {
+    await markOAuthError(env, stateHash, "access_denied").catch(() => undefined);
+    return oauthCompletionPage(false, "access_denied");
+  }
+  const code = url.searchParams.get("code");
+  if (!code || code.length > 4096) {
+    await markOAuthError(env, stateHash, "missing_code").catch(() => undefined);
+    return oauthCompletionPage(false, "missing_code");
+  }
+  try {
+    const redirectUri = googleRedirectUri(url, env) ?? record.redirectUri;
+    const idToken = await exchangeGoogleAuthorizationCode(env, code, redirectUri);
+    const identity = await verifyGoogleIdToken(env, idToken);
+    const ticket = randomToken();
+    const payloadCiphertext = await encryptJson({
+      ticket,
+      provider: "google",
+      identity,
+      codeChallenge: record.codeChallenge,
+    }, encryptionKey(env));
+    const result = await rpc<{ accepted: boolean }>(env, {
+      op: "oauthComplete",
+      stateHash,
+      ticketHash: await hashToken(ticket),
+      ticket: {
+        expiresAt: Date.now() + OAUTH_TICKET_TTL_MS,
+        payloadCiphertext,
+      } satisfies OAuthTicketRecord,
+    });
+    if (!result.accepted) return oauthCompletionPage(true);
+    return oauthCompletionPage(true);
+  } catch (error) {
+    console.error("google_oauth_complete_failed", {
+      type: error instanceof Error ? error.message : "unknown",
+    });
+    await markOAuthError(env, stateHash, "upstream_authorization_failed").catch(() => undefined);
+    return oauthCompletionPage(false, "upstream_authorization_failed");
+  }
+}
+
+async function googleOAuthResult(url: URL, env: Env): Promise<Response> {
+  const state = url.searchParams.get("state");
+  if (!state) throw new HttpError(400, "missing_state");
+  const result = await rpc<{
+    status: "pending" | "complete" | "error" | "missing" | "exchanged";
+    error?: string;
+  }>(env, {
+    op: "oauthResult",
+    stateHash: await hashToken(state),
+    now: Date.now(),
+  });
+  if (result.status === "pending") return json({ status: "pending", ticket: null }, 425);
+  if (result.status === "error") {
+    return json({ status: "error", error: result.error || "oauth_failed" }, 400);
+  }
+  if (result.status !== "complete") {
+    return json({ status: result.status, error: "oauth_ticket_unavailable" }, 404);
+  }
+  return json({ status: "complete", ticket: null });
+}
+
+async function exchangeGoogleTicket(request: Request, env: Env): Promise<Response> {
+  requireAccountSecrets(env);
+  const body = await readJson<{
+    state?: unknown; deviceId?: unknown; deviceName?: unknown; codeVerifier?: unknown;
+  }>(request);
+  if (!isNonEmptyString(body.state) || body.state.length > 256) {
+    throw new HttpError(400, "invalid_state");
+  }
+  const deviceId = validateDeviceId(body.deviceId);
+  const deviceName = validateDeviceName(body.deviceName);
+  const result = await rpc<{
+    status: "pending" | "complete" | "error" | "missing" | "exchanged";
+    payloadCiphertext?: string;
+    ticketHash?: string;
+    error?: string;
+  }>(env, {
+    op: "oauthResult",
+    stateHash: await hashToken(body.state),
+    now: Date.now(),
+  });
+  if (result.status === "pending") return json({ status: "pending", ticket: null }, 425);
+  if (result.status === "error") throw new HttpError(400, result.error || "oauth_failed");
+  if (result.status !== "complete" || !result.payloadCiphertext || !result.ticketHash) {
+    throw new HttpError(410, "ticket_expired");
+  }
+  const payload = await decryptJson<{
+    ticket: string; provider?: string; identity: GoogleIdentity; codeChallenge?: string;
+  }>(result.payloadCiphertext, encryptionKey(env));
+  if (payload.provider !== "google" || !payload.identity?.sub) {
+    throw new HttpError(403, "invalid_ticket_purpose");
+  }
+  if (!await verifyPkce(payload.codeChallenge, body.codeVerifier)) {
+    throw new HttpError(403, "pkce_verification_failed");
+  }
+  const consumed = await rpc<string | null>(env, {
+    op: "consumeTicket",
+    ticketHash: result.ticketHash,
+    now: Date.now(),
+  });
+  if (!consumed) throw new HttpError(410, "ticket_expired");
+  return loginWithGoogleIdentity(env, payload.identity, deviceId, deviceName);
+}
+
+/**
+ * App-link callbacks get a completion page (the app polls for the ticket);
+ * legacy custom-scheme callbacks keep the redirect older clients expect.
+ */
+function oauthCompletion(
+  redirectUri: string,
+  state: string,
+  ticket?: string,
+  error?: string,
+): Response {
+  if (redirectUri.startsWith("https://")) {
+    const target = new URL(redirectUri);
+    target.searchParams.set("state", state);
+    if (ticket) target.searchParams.set("ticket", ticket);
+    if (error) target.searchParams.set("error", error);
+    return oauthCompletionPage(!error, error, target.toString());
+  }
+  return redirectToApp(redirectUri, state, ticket, error);
+}
+
+function oauthCompletionPage(success: boolean, error?: string, appLink?: string): Response {
+  const title = success ? "登入完成" : "登入未完成";
+  const message = success
+    ? "已完成授權，請回到 Wynime 繼續。"
+    : "授權沒有完成，請回到 Wynime 再試一次。";
+  const link = appLink
+    ? `<p><a href="${escapeHtml(appLink)}">開啟 Wynime</a></p>`
+    : "";
+  const errorNote = !success && error
+    ? `<p>${escapeHtml(error)}</p>`
+    : "";
+  return new Response(
+    `<!doctype html>
+<html lang="zh-Hant"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title} - Wynime</title>
+</head><body>
+<h1>${title}</h1>
+<p>${message}</p>
+${errorNote}${link}</body></html>`,
+    {
+      headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+    },
+  );
+}
+
 async function startOAuth(url: URL, env: Env): Promise<Response> {
   const state = url.searchParams.get("state");
   if (!state || state.length < 16 || state.length > 256) {
     throw new HttpError(400, "invalid_state");
   }
   const redirectUri = selectAppRedirectUri(url.searchParams.get("redirectUri"), env);
-  const authorizeUrl = await createBangumiAuthorizeUrl(env, state, redirectUri, "login", undefined, url.origin);
+  const codeChallenge = validateCodeChallenge(
+    url.searchParams.get("code_challenge"), url.searchParams.get("code_challenge_method"));
+  const authorizeUrl = await createBangumiAuthorizeUrl(
+    env, state, redirectUri, "login", undefined, url.origin, codeChallenge);
   return json({ url: authorizeUrl });
 }
 
@@ -213,6 +465,7 @@ async function createBangumiAuthorizeUrl(
   purpose: "login" | "link",
   accountId?: string,
   origin?: string,
+  codeChallenge?: string,
 ): Promise<string> {
   const clientId = env.BANGUMI_CLIENT_ID;
   if (!isNonEmptyString(clientId)) throw new HttpError(503, "oauth_not_configured");
@@ -226,6 +479,8 @@ async function createBangumiAuthorizeUrl(
       status: "pending",
       purpose,
       accountId,
+      provider: "bangumi",
+      codeChallenge,
     } satisfies OAuthStateRecord,
   });
   const callbackUri =
@@ -242,7 +497,7 @@ async function createBangumiAuthorizeUrl(
 async function completeOAuth(url: URL, env: Env): Promise<Response> {
   const state = url.searchParams.get("state");
   if (!state || state.length < 16 || state.length > 256) {
-    throw new HttpError(400, "invalid_state");
+    return oauthCompletionPage(false, "invalid_state");
   }
   const stateHash = await hashToken(state);
   const stateRecord = await rpc<OAuthStateRecord | null>(env, {
@@ -250,21 +505,22 @@ async function completeOAuth(url: URL, env: Env): Promise<Response> {
     stateHash,
     now: Date.now(),
   });
-  if (!stateRecord) throw new HttpError(400, "expired_state");
+  if (!stateRecord) return oauthCompletionPage(false, "expired_state");
+  if (stateRecord.status === "complete") return oauthCompletionPage(true);
   if (stateRecord.status !== "pending") {
-    throw new HttpError(409, "oauth_state_already_completed");
+    return oauthCompletionPage(false, stateRecord.error ?? "oauth_failed");
   }
 
   const upstreamError = url.searchParams.get("error");
   if (upstreamError) {
     await markOAuthError(env, stateHash, "access_denied");
-    return redirectToApp(stateRecord.redirectUri, state, undefined, "access_denied");
+    return oauthCompletion(stateRecord.redirectUri, state, undefined, "access_denied");
   }
 
   const code = url.searchParams.get("code");
   if (!code || code.length > 4096) {
     await markOAuthError(env, stateHash, "missing_code");
-    return redirectToApp(stateRecord.redirectUri, state, undefined, "missing_code");
+    return oauthCompletion(stateRecord.redirectUri, state, undefined, "missing_code");
   }
 
   let failureStage = "validate_config";
@@ -291,7 +547,7 @@ async function completeOAuth(url: URL, env: Env): Promise<Response> {
     const ticket = randomToken();
     const ticketHash = await hashToken(ticket);
     failureStage = "ticket_encrypt";
-    const payloadCiphertext = await encryptJson({ ticket, grant, purpose: stateRecord.purpose ?? "login", accountId: stateRecord.accountId }, encryptionKey(env));
+    const payloadCiphertext = await encryptJson({ ticket, grant, purpose: stateRecord.purpose ?? "login", accountId: stateRecord.accountId, codeChallenge: stateRecord.codeChallenge }, encryptionKey(env));
     const ticketRecord: OAuthTicketRecord = {
       expiresAt: Date.now() + OAUTH_TICKET_TTL_MS,
       payloadCiphertext,
@@ -304,7 +560,7 @@ async function completeOAuth(url: URL, env: Env): Promise<Response> {
       ticket: ticketRecord,
     });
     if (!result.accepted) throw new HttpError(409, "oauth_state_already_completed");
-    return redirectToApp(stateRecord.redirectUri, state, ticket);
+    return oauthCompletion(stateRecord.redirectUri, state, ticket);
   } catch (error) {
     if (error instanceof HttpError && error.status === 409) throw error;
     console.error("oauth_complete_failed", {
@@ -312,7 +568,7 @@ async function completeOAuth(url: URL, env: Env): Promise<Response> {
       type: error instanceof Error ? error.message : "unknown",
     });
     await markOAuthError(env, stateHash, "upstream_authorization_failed");
-    return redirectToApp(stateRecord.redirectUri, state, undefined, "upstream_authorization_failed");
+    return oauthCompletion(stateRecord.redirectUri, state, undefined, "upstream_authorization_failed");
   }
 }
 
@@ -341,23 +597,32 @@ async function oauthResult(url: URL, env: Env): Promise<Response> {
 }
 
 async function exchangeTicket(request: Request, env: Env): Promise<Response> {
-  const body = await readJson<{ ticket?: unknown }>(request);
+  const body = await readJson<{ ticket?: unknown; codeVerifier?: unknown }>(request);
   if (!isNonEmptyString(body.ticket) || body.ticket.length > 512) {
     throw new HttpError(400, "invalid_ticket");
   }
+  const ticketHash = await hashToken(body.ticket);
   const payloadCiphertext = await rpc<string | null>(env, {
-    op: "consumeTicket",
-    ticketHash: await hashToken(body.ticket),
+    op: "peekTicket",
+    ticketHash,
     now: Date.now(),
   });
   if (!payloadCiphertext) throw new HttpError(410, "ticket_expired");
 
-  const payload = await decryptJson<{ ticket: string; grant: BangumiGrant; purpose?: string; accountId?: string }>(
-    payloadCiphertext,
-    encryptionKey(env),
-  );
+  const payload = await decryptJson<{
+    ticket: string; grant: BangumiGrant; purpose?: string; accountId?: string; codeChallenge?: string;
+  }>(payloadCiphertext, encryptionKey(env));
   if (payload.ticket !== body.ticket) throw new HttpError(410, "ticket_expired");
   if (payload.purpose !== "login") throw new HttpError(403, "invalid_ticket_purpose");
+  if (!await verifyPkce(payload.codeChallenge, body.codeVerifier)) {
+    throw new HttpError(403, "pkce_verification_failed");
+  }
+  const consumed = await rpc<string | null>(env, {
+    op: "consumeTicket",
+    ticketHash,
+    now: Date.now(),
+  });
+  if (!consumed) throw new HttpError(410, "ticket_expired");
   return createSession(payload.grant, env);
 }
 
@@ -1137,6 +1402,15 @@ async function loginWithGoogle(request: Request, env: Env): Promise<Response> {
     throw new HttpError(400, "missing_google_credential");
   }
   const identity = await verifyGoogleIdToken(env, idToken);
+  return loginWithGoogleIdentity(env, identity, deviceId, deviceName);
+}
+
+async function loginWithGoogleIdentity(
+  env: Env,
+  identity: GoogleIdentity,
+  deviceId: string,
+  deviceName?: string,
+): Promise<Response> {
   const result = await rpc<{ account: AccountRecord; created: boolean }>(env, {
     op: "getOrCreateGoogleAccount",
     googleSub: identity.sub,
@@ -1347,7 +1621,9 @@ async function deleteAccount(request: Request, env: Env): Promise<Response> {
 
 async function startBangumiLink(request: Request, env: Env): Promise<Response> {
   const { account } = await authenticateAccount(request, env);
-  const body = await readJson<{ state?: unknown; redirectUri?: unknown }>(request);
+  const body = await readJson<{
+    state?: unknown; redirectUri?: unknown; codeChallenge?: unknown; codeChallengeMethod?: unknown;
+  }>(request);
   const state = body.state;
   if (!isNonEmptyString(state) || state.length < 16 || state.length > 256) {
     throw new HttpError(400, "invalid_state");
@@ -1356,30 +1632,43 @@ async function startBangumiLink(request: Request, env: Env): Promise<Response> {
     typeof body.redirectUri === "string" ? body.redirectUri : null,
     env,
   );
-  const url = await createBangumiAuthorizeUrl(env, state, redirectUri, "link", account.accountId, new URL(request.url).origin);
+  const codeChallenge = validateCodeChallenge(
+    typeof body.codeChallenge === "string" ? body.codeChallenge : null,
+    typeof body.codeChallengeMethod === "string" ? body.codeChallengeMethod : null);
+  const url = await createBangumiAuthorizeUrl(
+    env, state, redirectUri, "link", account.accountId, new URL(request.url).origin, codeChallenge);
   return json({ url });
 }
 
 async function completeBangumiLink(request: Request, env: Env): Promise<Response> {
   const { account } = await authenticateAccount(request, env);
-  const body = await readJson<{ ticket?: unknown }>(request);
+  const body = await readJson<{ ticket?: unknown; codeVerifier?: unknown }>(request);
   if (!isNonEmptyString(body.ticket) || body.ticket.length > 512) {
     throw new HttpError(400, "invalid_ticket");
   }
+  const ticketHash = await hashToken(body.ticket);
   const payloadCiphertext = await rpc<string | null>(env, {
-    op: "consumeTicket",
-    ticketHash: await hashToken(body.ticket),
+    op: "peekTicket",
+    ticketHash,
     now: Date.now(),
   });
   if (!payloadCiphertext) throw new HttpError(410, "ticket_expired");
-  const payload = await decryptJson<{ ticket: string; grant: BangumiGrant; purpose?: string; accountId?: string }>(
-    payloadCiphertext,
-    encryptionKey(env),
-  );
+  const payload = await decryptJson<{
+    ticket: string; grant: BangumiGrant; purpose?: string; accountId?: string; codeChallenge?: string;
+  }>(payloadCiphertext, encryptionKey(env));
   if (payload.ticket !== body.ticket) throw new HttpError(410, "ticket_expired");
   if (payload.purpose !== "link" || payload.accountId !== account.accountId) {
     throw new HttpError(403, "invalid_link_ticket");
   }
+  if (!await verifyPkce(payload.codeChallenge, body.codeVerifier)) {
+    throw new HttpError(403, "pkce_verification_failed");
+  }
+  const consumed = await rpc<string | null>(env, {
+    op: "consumeTicket",
+    ticketHash,
+    now: Date.now(),
+  });
+  if (!consumed) throw new HttpError(410, "ticket_expired");
   const result = await rpc<
     | { ok: true; account: AccountRecord }
     | { ok: false; error: string }
@@ -1787,15 +2076,28 @@ function redirectToApp(
                                                                        
                                                                              
    
-function oauthAppLinkFallback(url: URL, env: Env): Response {
+async function oauthAppLinkFallback(url: URL, env: Env): Promise<Response> {
   const state = url.searchParams.get("state");
   const ticket = url.searchParams.get("ticket");
   const error = url.searchParams.get("error");
+  if (url.searchParams.get("code")) {
+    // Google returns the authorization code to the registered app-link URI;
+    // the broker exchanges it and the app collects the result by polling.
+    return completeGoogleOAuth(url, env);
+  }
+  if (state && error && !ticket) {
+    const record = await rpc<OAuthStateRecord | null>(env, {
+      op: "oauthState", stateHash: await hashToken(state), now: Date.now(),
+    }).catch(() => null);
+    if (record?.provider === "google") {
+      if (record.status === "pending") {
+        await markOAuthError(env, await hashToken(state), "access_denied");
+      }
+      return oauthCompletionPage(false, "access_denied");
+    }
+  }
   if (!state || (!ticket && !error)) {
-    return new Response("Wynime OAuth callback is missing its result.", {
-      status: 400,
-      headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
-    });
+    return oauthCompletionPage(false, "missing_result");
   }
 
   const target = new URL(env.CUSTOM_SCHEME_REDIRECT_URI || DEFAULT_CUSTOM_SCHEME_REDIRECT_URI);

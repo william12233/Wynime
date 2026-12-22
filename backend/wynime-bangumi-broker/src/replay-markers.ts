@@ -59,6 +59,11 @@ type RpcCommand =
       now: number;
     }
   | {
+      op: "peekTicket";
+      ticketHash: string;
+      now: number;
+    }
+  | {
       op: "consumeTicket";
       ticketHash: string;
       now: number;
@@ -202,6 +207,8 @@ export class ReplayMarker {
         return this.getOAuthResult(command.stateHash, command.now);
       case "oauthState":
         return this.getOAuthState(command.stateHash, command.now);
+      case "peekTicket":
+        return this.peekTicket(command.ticketHash, command.now);
       case "consumeTicket":
         return this.consumeTicket(command.ticketHash, command.now);
       case "putSession":
@@ -271,6 +278,7 @@ export class ReplayMarker {
     return {
       status: "complete" as const,
       payloadCiphertext: ticket.payloadCiphertext,
+      ticketHash: state.ticketHash,
     };
   }
 
@@ -282,6 +290,16 @@ export class ReplayMarker {
       return null;
     }
     return state;
+  }
+
+  private async peekTicket(ticketHash: string, now: number) {
+    const key = ticketKey(ticketHash);
+    const ticket = await this.state.storage.get<OAuthTicketRecord>(key);
+    if (!ticket || ticket.expiresAt <= now) {
+      await this.state.storage.delete(key);
+      return null;
+    }
+    return ticket.payloadCiphertext;
   }
 
   private async consumeTicket(ticketHash: string, now: number) {

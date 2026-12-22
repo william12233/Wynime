@@ -680,6 +680,240 @@
           }
         }
       }
+    },
+    "/api/v1/oauth/google/start": {
+      "get": {
+        "operationId": "startGoogleOAuth",
+        "security": [],
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code_challenge",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code_challenge_method",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "S256"
+              ]
+            }
+          },
+          {
+            "name": "deviceId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "deviceName",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirect to Google authorization"
+          },
+          "400": {
+            "description": "Invalid state or code challenge"
+          },
+          "503": {
+            "description": "Google sign-in not configured"
+          }
+        }
+      }
+    },
+    "/api/v1/oauth/google/result": {
+      "get": {
+        "operationId": "pollGoogleOAuthResult",
+        "security": [],
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ticket ready to exchange",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthPollResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Authorization failed"
+          },
+          "404": {
+            "description": "Ticket unavailable"
+          },
+          "425": {
+            "description": "Authorization still pending",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthPollResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/oauth/google/ticket/exchange": {
+      "post": {
+        "operationId": "exchangeGoogleTicket",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleTicketExchangeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Account session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountSession"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid exchange request"
+          },
+          "403": {
+            "description": "PKCE verification failed"
+          },
+          "410": {
+            "description": "Ticket expired"
+          },
+          "425": {
+            "description": "Authorization still pending",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthPollResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/oauth/bangumi/result": {
+      "get": {
+        "operationId": "pollBangumiOAuthResult",
+        "security": [],
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One-time ticket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthPollResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Authorization failed"
+          },
+          "404": {
+            "description": "Ticket unavailable"
+          },
+          "425": {
+            "description": "Authorization still pending",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthPollResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/oauth/bangumi/ticket/exchange": {
+      "post": {
+        "operationId": "exchangeBangumiTicket",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OAuthTicketExchangeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Legacy Bangumi session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacySession"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid ticket"
+          },
+          "403": {
+            "description": "PKCE verification failed or wrong purpose"
+          },
+          "410": {
+            "description": "Ticket expired"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1253,6 +1487,18 @@
           "redirectUri": {
             "type": "string",
             "nullable": true
+          },
+          "codeChallenge": {
+            "type": "string",
+            "nullable": true
+          },
+          "codeChallengeMethod": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "S256",
+              null
+            ]
           }
         }
       },
@@ -1275,6 +1521,10 @@
         "properties": {
           "ticket": {
             "type": "string"
+          },
+          "codeVerifier": {
+            "type": "string",
+            "nullable": true
           }
         }
       },
@@ -1853,6 +2103,97 @@
             "items": {
               "$ref": "#/components/schemas/RemovalJob"
             }
+          }
+        }
+      },
+      "OAuthPollResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "complete",
+              "error",
+              "missing",
+              "exchanged"
+            ]
+          },
+          "ticket": {
+            "type": "string",
+            "nullable": true
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "GoogleTicketExchangeRequest": {
+        "type": "object",
+        "required": [
+          "state",
+          "deviceId"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "deviceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "deviceName": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 128
+          },
+          "codeVerifier": {
+            "type": "string",
+            "nullable": true,
+            "minLength": 43,
+            "maxLength": 128
+          }
+        }
+      },
+      "OAuthTicketExchangeRequest": {
+        "type": "object",
+        "required": [
+          "ticket"
+        ],
+        "properties": {
+          "ticket": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "codeVerifier": {
+            "type": "string",
+            "nullable": true,
+            "minLength": 43,
+            "maxLength": 128
+          }
+        }
+      },
+      "LegacySession": {
+        "type": "object",
+        "required": [
+          "sessionToken",
+          "bangumiAccessToken",
+          "expiresAtMillis"
+        ],
+        "properties": {
+          "sessionToken": {
+            "type": "string"
+          },
+          "bangumiAccessToken": {
+            "type": "string"
+          },
+          "expiresAtMillis": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       }

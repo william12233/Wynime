@@ -6,7 +6,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -22,7 +25,17 @@ import com.wynime.app.data.network.WynimePlaybackChange
 import com.wynime.app.data.network.WynimePlaybackServerChange
 import com.wynime.app.data.network.WynimePlaybackSyncRequest
 import com.wynime.app.data.repository.Repository
-import com.wynime.app.data.repository.RepositoryException
+import com.wynime.app.data.repository.sync.CloudSyncParticipantStatus
+import com.wynime.app.data.repository.sync.CloudSyncPhase
+import com.wynime.app.data.repository.sync.PeriodicSyncParticipant
+import com.wynime.app.data.repository.sync.SyncBackoff
+import com.wynime.utils.platform.currentTimeMillis
+import com.wynime.app.data.repository.Repository
+import com.wynime.app.data.repository.sync.CloudSyncParticipantStatus
+import com.wynime.app.data.repository.sync.CloudSyncPhase
+import com.wynime.app.data.repository.sync.PeriodicSyncParticipant
+import com.wynime.app.data.repository.sync.SyncBackoff
+import com.wynime.utils.platform.currentTimeMillisException
 import com.wynime.app.data.repository.user.SettingsRepository
 import com.wynime.app.data.repository.user.TokenRepository
 import com.wynime.app.domain.session.AccountSessionManager
@@ -45,7 +58,7 @@ class PlaybackHistorySyncer(
     private val ioDispatcher: CoroutineContext = Dispatchers.IO_,
     requestCooldown: Duration = 5.seconds,
     private val accounts: AccountSessionManager? = null,
-) : Repository() {
+) : Repository(), PeriodicSyncParticipant {
     private suspend fun syncToken(): String? =
         if (accounts != null) accounts.syncToken() else tokenRepository.currentSyncToken()
 
@@ -53,6 +66,11 @@ class PlaybackHistorySyncer(
     private val foreground = MutableStateFlow(false)
     private val appliedBatches = MutableStateFlow(0L)
     private val progressCheckpoint = MutableStateFlow<(suspend () -> Unit)?>(null)
+    private val _syncStatus = MutableStateFlow(CloudSyncParticipantStatus())
+    override val syncStatus: StateFlow<CloudSyncParticipantStatus> = _syncStatus.asStateFlow()
+    private var consecutiveFailures = 0
+    private var retryJob: Job? = null
+
     private val requestGate = LeadingTrailingSyncGate(
         scope = scope,
         cooldown = requestCooldown,
@@ -60,6 +78,19 @@ class PlaybackHistorySyncer(
     )
 
     fun start() {
+        scope.launch(CoroutineName("PlaybackHistorySyncer.pendingCount")) {
+            repository.pendingOpsFlow.collect { ops ->
+                _syncStatus.value = _syncStatus.value.copy(
+                    pendingCount = ops.size,
+                    phase = when {
+                        _syncStatus.value.phase == CloudSyncPhase.SYNCING ||
+                            _syncStatus.value.phase == CloudSyncPhase.FAILED -> _syncStatus.value.phase
+                        ops.isNotEmpty() -> CloudSyncPhase.PENDING
+                        else -> CloudSyncPhase.SYNCED
+                    },
+                )
+            }
+        }
         scope.launch(CoroutineName("PlaybackHistorySyncer.session")) {
             combine(foreground, sessionStateProvider.stateFlow, tokenRepository.syncIdentity) { active, state, identity ->
                 identity?.takeIf {
@@ -80,7 +111,7 @@ class PlaybackHistorySyncer(
         foreground.value = active
     }
 
-    fun requestSync() {
+    override fun requestSync() {
         requestGate.request()
     }
 
@@ -95,30 +126,39 @@ class PlaybackHistorySyncer(
 
     suspend fun flushPending() = syncOnceCatching(pendingOnly = true)
 
-    suspend fun syncOnce() = syncOnce(pendingOnly = false)
+    suspend fun syncOnce() {
+        _syncStatus.value = _syncStatus.value.copy(phase = CloudSyncPhase.SYNCING)
+        try {
+            if (syncOnce(pendingOnly = false)) markSyncSuccess() else markSyncIdle()
+        } catch (e: Exception) {
+            RepositoryException.wrapOrThrowCancellation(e)
+            markSyncFailure(e)
+            throw e
+        }
+    }
 
     suspend fun pullBeforePlayback() {
         withTimeoutOrNull(2_000L) { syncOnceCatching(pendingOnly = false) }
     }
 
-    private suspend fun syncOnce(pendingOnly: Boolean) {
+    private suspend fun syncOnce(pendingOnly: Boolean): Boolean {
         val generation = appliedBatches.value
         syncMutex.withLock {
             val state = sessionStateProvider.stateFlow.first()
             if (tokenRepository.accountSave.first() == null &&
-                (state !is SessionState.Valid || !state.bangumiConnected)) return@withLock
+                (state !is SessionState.Valid || !state.bangumiConnected)) return@withLock false
 
             val cloudSessionToken = syncToken()?.takeIf(String::isNotBlank)
-                ?: return@withLock
+                ?: return@withLock false
             val pendingOps = repository.pendingOpsFlow.first()
             val changes = pendingOps.latestPerIdentity().mapNotNull { it.toCloudChange() }
-            if (changes.isEmpty() && (pendingOnly || appliedBatches.value != generation)) return@withLock
+            if (changes.isEmpty() && (pendingOnly || appliedBatches.value != generation)) return@withLock false
 
             val storedCursor = repository.lastSyncAtMillisFlow.first()
             var cursor = storedCursor.takeUnless { it >= LEGACY_TIMESTAMP_THRESHOLD } ?: 0L
             val deviceId = settingsRepository.deviceIdentitySettings.flow.first().deviceId
             for (batch in changes.chunked(MAX_CHANGES_PER_REQUEST).ifEmpty { listOf(emptyList()) }) {
-                if (tokenRepository.currentSyncToken() != cloudSessionToken) return@withLock
+                if (tokenRepository.currentSyncToken() != cloudSessionToken) return@withLock false
                 val identities = batch.mapTo(HashSet()) { it.subjectId to it.episodeId }
                 val sentPendingOpIds = pendingOps.filter {
                     (it.subjectId to it.episodeId) in identities && it.toCloudChange() != null
@@ -129,7 +169,7 @@ class PlaybackHistorySyncer(
                         request = WynimePlaybackSyncRequest(deviceId = deviceId, cursor = cursor, changes = batch),
                     )
                 }
-                if (tokenRepository.currentSyncToken() != cloudSessionToken) return@withLock
+                if (tokenRepository.currentSyncToken() != cloudSessionToken) return@withLock false
 
                 repository.applySyncResult(
                     sentPendingOpIds = sentPendingOpIds,
@@ -139,15 +179,53 @@ class PlaybackHistorySyncer(
                 cursor = response.cursor
                 appliedBatches.value += 1
             }
+            true
         }
     }
 
     private suspend fun syncOnceCatching(pendingOnly: Boolean) {
+        _syncStatus.value = _syncStatus.value.copy(phase = CloudSyncPhase.SYNCING)
         try {
-            syncOnce(pendingOnly)
+            if (syncOnce(pendingOnly)) markSyncSuccess() else markSyncIdle()
         } catch (e: Exception) {
             RepositoryException.wrapOrThrowCancellation(e)
             logger.info { "Failed to sync playback histories: ${e.message}" }
+            markSyncFailure(e)
+        }
+    }
+
+    private fun markSyncSuccess() {
+        consecutiveFailures = 0
+        retryJob?.cancel()
+        retryJob = null
+        _syncStatus.value = _syncStatus.value.copy(
+            phase = if (_syncStatus.value.pendingCount > 0) CloudSyncPhase.PENDING else CloudSyncPhase.SYNCED,
+            lastSuccessAtMillis = currentTimeMillis(),
+            lastError = null,
+            nextRetryAtMillis = null,
+        )
+    }
+
+    private fun markSyncIdle() {
+        if (_syncStatus.value.phase == CloudSyncPhase.SYNCING) {
+            _syncStatus.value = _syncStatus.value.copy(
+                phase = if (_syncStatus.value.pendingCount > 0) CloudSyncPhase.PENDING else CloudSyncPhase.SYNCED,
+            )
+        }
+    }
+
+    private fun markSyncFailure(e: Exception) {
+        consecutiveFailures += 1
+        val delayMillis = SyncBackoff.delayMillis(consecutiveFailures)
+        _syncStatus.value = _syncStatus.value.copy(
+            phase = CloudSyncPhase.FAILED,
+            lastError = e.message,
+            nextRetryAtMillis = currentTimeMillis() + delayMillis,
+        )
+        retryJob?.cancel()
+        retryJob = scope.launch(CoroutineName("PlaybackHistorySyncer.retry")) {
+            delay(delayMillis)
+            requestSync()
         }
     }
 

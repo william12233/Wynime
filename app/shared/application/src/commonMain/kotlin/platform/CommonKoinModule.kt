@@ -308,7 +308,15 @@ private fun KoinApplication.otherModules(
             accountKeyProvider = { get<BangumiTrackingMetadataRepository>().accountKey() },
         ).also { it.start() }
     }
-    single { WynimeCloudSyncLifecycle(playback = get(), collections = get()) }
+    single {
+        WynimeCloudSyncLifecycle(
+            playback = get(),
+            collections = get(),
+            scope = coroutineScope,
+            signedInFlow = get<TokenRepository>().syncIdentity.map { !it.isNullOrBlank() },
+            networkAvailableFlow = get<NetworkAvailabilityMonitor>().isAvailableFlow,
+        )
+    }
     single<BangumiCollectionSyncEnqueuer> { get<BangumiCollectionSyncer>() }
     single<BangumiCollectionSyncCoordinator> { get<BangumiCollectionSyncer>() }
     single<EpisodeCollectionSyncEnqueuer> { get<BangumiCollectionSyncer>() }
@@ -498,6 +506,7 @@ private fun KoinApplication.otherModules(
     }
 
     single<MeteredNetworkDetector> { createMeteredNetworkDetector(getContext()) }
+    single<NetworkAvailabilityMonitor> { createNetworkAvailabilityMonitor(getContext()) }
     single<SubjectDetailsStateFactory> { DefaultSubjectDetailsStateFactory() }
 }
 

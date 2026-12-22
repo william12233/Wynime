@@ -10,6 +10,10 @@ import com.wynime.app.data.repository.episode.EpisodeCollectionPendingChange
 import com.wynime.app.data.repository.episode.EpisodeCollectionPendingChanges
 import com.wynime.app.data.repository.episode.EpisodeCollectionSyncEnqueuer
 import com.wynime.app.data.repository.player.LeadingTrailingSyncGate
+import com.wynime.app.data.repository.sync.CloudSyncParticipantStatus
+import com.wynime.app.data.repository.sync.CloudSyncPhase
+import com.wynime.app.data.repository.sync.PeriodicSyncParticipant
+import com.wynime.app.data.repository.sync.SyncBackoff
 import com.wynime.app.data.repository.user.TokenRepository
 import com.wynime.app.domain.session.AccountSessionManager
 import com.wynime.app.domain.session.SessionEvent
@@ -26,7 +30,10 @@ import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -131,7 +138,8 @@ class BangumiCollectionSyncer(
     private val accountKeyProvider: suspend () -> String? = { null },
 ) : BangumiCollectionSyncEnqueuer,
     EpisodeCollectionSyncEnqueuer,
-    BangumiCollectionSyncCoordinator {
+    BangumiCollectionSyncCoordinator,
+    PeriodicSyncParticipant {
 
     private suspend fun syncToken(): String? =
         if (accounts != null) accounts.syncToken() else tokenRepository.currentSyncToken()
@@ -141,6 +149,10 @@ class BangumiCollectionSyncer(
     private val requestGate = LeadingTrailingSyncGate(scope, cooldown = 5.seconds) {
         syncOnRequest(pendingOnly = !foreground.value)
     }
+    private val _syncStatus = MutableStateFlow(CloudSyncParticipantStatus())
+    override val syncStatus: StateFlow<CloudSyncParticipantStatus> = _syncStatus.asStateFlow()
+    private var consecutiveFailures = 0
+    private var retryJob: Job? = null
     private var sessionJob: Job? = null
     private var cloudApiVersion: Int? = null
     private var cloudHealthCheckedAt: Long = 0L
@@ -155,6 +167,19 @@ class BangumiCollectionSyncer(
                 identity?.takeIf { active && it.isNotBlank() }
             }.distinctUntilChanged().collect { shouldPull ->
                 if (shouldPull != null) requestSync()
+            }
+        }
+        scope.launch(CoroutineName("BangumiCollectionSyncer.pendingCount")) {
+            pendingStore.data.collect { state ->
+                _syncStatus.value = _syncStatus.value.copy(
+                    pendingCount = state.changes.size,
+                    phase = when {
+                        _syncStatus.value.phase == CloudSyncPhase.SYNCING ||
+                            _syncStatus.value.phase == CloudSyncPhase.FAILED -> _syncStatus.value.phase
+                        state.changes.isNotEmpty() -> CloudSyncPhase.PENDING
+                        else -> CloudSyncPhase.SYNCED
+                    },
+                )
             }
         }
         scope.launch(CoroutineName("BangumiCollectionSyncer.login")) {
@@ -226,11 +251,14 @@ class BangumiCollectionSyncer(
                 )
             }
         return syncMutex.withLock {
+            _syncStatus.value = _syncStatus.value.copy(phase = CloudSyncPhase.SYNCING)
             try {
-                syncOnce(token, bootstrap = true, reconcile = reconcile)
+                syncOnce(token, bootstrap = true, reconcile = reconcile).also { markSyncSuccess() }
             } catch (e: CancellationException) {
+                markSyncIdle()
                 throw e
             } catch (e: Throwable) {
+                markSyncFailure(e)
                 val pendingCount = pendingStore.data.first().changes.size
                 BangumiCollectionSyncResult(
                     cloudSynced = false,
@@ -242,7 +270,7 @@ class BangumiCollectionSyncer(
         }
     }
 
-    fun requestSync() {
+    override fun requestSync() {
         requestGate.request()
     }
 
@@ -313,14 +341,57 @@ class BangumiCollectionSyncer(
     private suspend fun syncOnRequest(pendingOnly: Boolean) {
         try {
             val token = syncToken()?.takeIf(String::isNotBlank) ?: return
-            syncMutex.withLock {
-                if (pendingOnly && pendingStore.data.first().changes.isEmpty()) return@withLock
-                syncOnce(token, bootstrap = !pendingOnly && tokenRepository.accountSave.first() != null, reconcile = true)
+            _syncStatus.value = _syncStatus.value.copy(phase = CloudSyncPhase.SYNCING)
+            val synced = syncMutex.withLock {
+                if (pendingOnly && pendingStore.data.first().changes.isEmpty()) {
+                    false
+                } else {
+                    syncOnce(token, bootstrap = !pendingOnly && tokenRepository.accountSave.first() != null, reconcile = true)
+                    true
+                }
             }
+            if (synced) markSyncSuccess() else markSyncIdle()
         } catch (e: CancellationException) {
+            markSyncIdle()
             throw e
         } catch (e: Throwable) {
             logger.info(e) { "Cloud collection sync failed; pending changes are retained" }
+            markSyncFailure(e)
+        }
+    }
+
+    private fun markSyncSuccess() {
+        consecutiveFailures = 0
+        retryJob?.cancel()
+        retryJob = null
+        _syncStatus.value = _syncStatus.value.copy(
+            phase = if (_syncStatus.value.pendingCount > 0) CloudSyncPhase.PENDING else CloudSyncPhase.SYNCED,
+            lastSuccessAtMillis = currentTimeMillis(),
+            lastError = null,
+            nextRetryAtMillis = null,
+        )
+    }
+
+    private fun markSyncIdle() {
+        if (_syncStatus.value.phase == CloudSyncPhase.SYNCING) {
+            _syncStatus.value = _syncStatus.value.copy(
+                phase = if (_syncStatus.value.pendingCount > 0) CloudSyncPhase.PENDING else CloudSyncPhase.SYNCED,
+            )
+        }
+    }
+
+    private fun markSyncFailure(e: Throwable) {
+        consecutiveFailures += 1
+        val delayMillis = SyncBackoff.delayMillis(consecutiveFailures)
+        _syncStatus.value = _syncStatus.value.copy(
+            phase = CloudSyncPhase.FAILED,
+            lastError = e.message,
+            nextRetryAtMillis = currentTimeMillis() + delayMillis,
+        )
+        retryJob?.cancel()
+        retryJob = scope.launch(CoroutineName("BangumiCollectionSyncer.retry")) {
+            delay(delayMillis)
+            requestSync()
         }
     }
 
@@ -371,6 +442,8 @@ class BangumiCollectionSyncer(
             }
             while (response.pendingCount > 0 && linked != false) {
                 val previousCount = response.pendingCount
+                // 上游每批只推有限筆數；批次間留間隔，避免 pending 逐筆減少時無延遲連打。
+                delay(RECONCILE_BATCH_DELAY_MILLIS)
                 response = sendAndApply(token, fullSnapshot = false, reconcile = true)
                 appliedRecordCount += response.records.size
                 if (response.pendingCount >= previousCount) break
@@ -742,5 +815,6 @@ private fun CollectionSyncResponse.UpstreamStatus.toAppStatus(): BangumiCollecti
 
 private const val REQUIRED_CLOUD_API_VERSION = 1
 private const val HEALTH_CACHE_MILLIS = 60_000L
+private const val RECONCILE_BATCH_DELAY_MILLIS = 1_000L
 private const val MAX_QUARANTINED_CHANGES = 500
 private val SNAPSHOT_SUBJECT_FIELDS = listOf("collectionType", "rate", "comment", "tags", "private")

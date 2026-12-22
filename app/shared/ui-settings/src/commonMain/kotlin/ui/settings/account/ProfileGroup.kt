@@ -213,12 +213,12 @@ fun SettingsScope.ProfileGroup(
     }
     webLoginBrowser?.let { browser ->
         Dialog(
-            onDismissRequest = { accountVm.cancelBangumiWebLogin() },
+            onDismissRequest = { if (!accountBusy) accountVm.cancelBangumiWebLogin() },
             properties = DialogProperties(usePlatformDefaultWidth = false),
         ) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth()) {
-                    TextButton(onClick = { accountVm.cancelBangumiWebLogin() }) { Text(stringResource(Lang.settings_cancel)) }
+                    TextButton(enabled = !accountBusy, onClick = { accountVm.cancelBangumiWebLogin() }) { Text(stringResource(Lang.settings_cancel)) }
                     Text(
                         stringResource(Lang.settings_wynime_account_web_login_hint),
                         modifier = Modifier.weight(1f).padding(top = 12.dp),
@@ -227,6 +227,18 @@ fun SettingsScope.ProfileGroup(
                         onClick = { scope.launch { accountVm.finishBangumiWebLogin() } },
                         enabled = !accountBusy,
                     ) { Text(stringResource(Lang.settings_wynime_account_web_login_finish)) }
+                }
+                accountError?.let { error ->
+                    TextButton(
+                        onClick = { scope.launch { accountVm.retryLast() } },
+                        enabled = !accountBusy && error.retryable,
+                        modifier = Modifier.fillMaxWidth().testTag("wynime-web-authorization-error"),
+                    ) {
+                        Text(
+                            accountErrorTitle(error.kind) + " · " + error.message +
+                                if (error.retryable) stringResource(Lang.settings_wynime_account_error_tap_retry) else "",
+                        )
+                    }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     browser.View(Modifier.fillMaxSize())
@@ -306,15 +318,7 @@ fun SettingsScope.ProfileGroup(
                 TextItem(
                     title = {
                         Text(
-                            when (error.kind) {
-                                AccountErrorKind.Network -> stringResource(Lang.settings_account_tracking_sync_network_error)
-                                AccountErrorKind.Denied -> stringResource(Lang.settings_wynime_account_error_denied)
-                                AccountErrorKind.Timeout -> stringResource(Lang.settings_wynime_account_error_timeout)
-                                AccountErrorKind.ServerNotConfigured -> stringResource(Lang.settings_wynime_account_error_server_not_configured)
-                                AccountErrorKind.Cancelled -> stringResource(Lang.settings_wynime_account_error_cancelled)
-                                AccountErrorKind.Server -> stringResource(Lang.settings_wynime_account_error_server)
-                                AccountErrorKind.Unknown -> stringResource(Lang.settings_wynime_account_error_operation_failed)
-                            },
+                            accountErrorTitle(error.kind),
                         )
                     },
                     description = {
@@ -592,4 +596,15 @@ internal fun AccountAvatar(url: String?, modifier: Modifier = Modifier) {
             modifier = Modifier.fillMaxSize().clip(CircleShape).testTag("wynime-account-avatar"),
         )
     }
+}
+
+@Composable
+private fun accountErrorTitle(kind: AccountErrorKind): String = when (kind) {
+    AccountErrorKind.Network -> stringResource(Lang.settings_account_tracking_sync_network_error)
+    AccountErrorKind.Denied -> stringResource(Lang.settings_wynime_account_error_denied)
+    AccountErrorKind.Timeout -> stringResource(Lang.settings_wynime_account_error_timeout)
+    AccountErrorKind.ServerNotConfigured -> stringResource(Lang.settings_wynime_account_error_server_not_configured)
+    AccountErrorKind.Cancelled -> stringResource(Lang.settings_wynime_account_error_cancelled)
+    AccountErrorKind.Server -> stringResource(Lang.settings_wynime_account_error_server)
+    AccountErrorKind.Unknown -> stringResource(Lang.settings_wynime_account_error_operation_failed)
 }

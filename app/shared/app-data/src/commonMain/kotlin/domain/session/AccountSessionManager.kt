@@ -80,7 +80,8 @@ class AccountSessionManager(
                 "error" -> throw AccountFlowException(
                     accountErrorForHttp(400, result.error ?: "oauth_failed"),
                 )
-                else -> null
+                "pending" -> null
+                else -> throw AccountFlowException(AccountErrorKind.Server, "登入服務回應異常，請重新嘗試。")
             }
         }
         return saveSession(session, deviceId)
@@ -89,10 +90,10 @@ class AccountSessionManager(
     /**
      * Forwards a Google authorization code that reached the app through
      * App Link interception to the broker so polling can collect the
-     * ticket. Failures surface through the poll result instead.
+     * ticket. Transport failures end the current attempt.
      */
     suspend fun forwardGoogleAuthorizationCode(state: String, code: String) {
-        runCatching { cloudClient.forwardGoogleAuthorizationCode(state, code) }
+        cloudClient.forwardGoogleAuthorizationCode(state, code)
     }
 
     private suspend fun saveSession(

@@ -45,6 +45,8 @@ class AccountFlowException(
  * to a classified, user-facing error.
  */
 fun accountErrorForHttp(status: Int?, code: String?): AccountError = when {
+    status == 404 && (code == "not_found" || code == null) ->
+        AccountError(AccountErrorKind.ServerNotConfigured, "伺服器缺少此功能，請在服務更新後重試。", retryable = true)
     code == "access_denied" || code == "denied" ->
         AccountError(AccountErrorKind.Denied, "授權被拒絕或已取消，請重新嘗試並完成授權。")
     code != null && code.endsWith("_not_configured") ->
@@ -75,6 +77,7 @@ fun accountErrorForHttp(status: Int?, code: String?): AccountError = when {
 }
 
 private val KNOWN_ERROR_CODES = listOf(
+    "not_found",
     "access_denied",
     "google_not_configured",
     "oauth_not_configured",

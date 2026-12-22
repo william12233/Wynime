@@ -131,12 +131,17 @@ class WynimeCloudClient(
     suspend fun pollGoogleOAuthResult(state: String): WynimeOAuthPollResponse = try {
         use { httpClient ->
             DefaultApi(BASE_URL, httpClient).pollGoogleOAuthResult(state).body().let {
-                WynimeOAuthPollResponse(it.status?.value ?: "pending", it.ticket, it.error)
+                WynimeOAuthPollResponse(it.status?.value ?: "unknown", it.ticket, it.error)
             }
         }
     } catch (e: ClientRequestException) {
         when (e.response.status) {
-            HttpStatusCode.TooEarly, HttpStatusCode.NotFound ->
+            HttpStatusCode.NotFound -> {
+                val failure = e.toWynimeApiException()
+                if (failure.code != "oauth_ticket_unavailable") throw failure
+                WynimeOAuthPollResponse(status = "pending")
+            }
+            HttpStatusCode.TooEarly ->
                 WynimeOAuthPollResponse(status = "pending")
             else -> throw e.toWynimeApiException()
         }

@@ -21,7 +21,7 @@ object OAuthTicketPolling {
     /**
      * @param poll returns the finished value, or null while authorization is
      *   still pending. Terminal failures throw; transient network/server
-     *   failures are retried until the deadline.
+     *   failures are retried twice within the deadline.
      * @param wakeup checked between polls; returning true polls immediately.
      *   It may throw [AccountFlowException] to end the flow (e.g. the
      *   callback reported a denial).
@@ -40,6 +40,7 @@ object OAuthTicketPolling {
     ): T {
         val deadline = nowMillis() + timeoutMillis
         var lastTransient: AccountError? = null
+        var consecutiveFailures = 0
         while (true) {
             if (isCancelled()) {
                 throw AccountFlowException(AccountErrorKind.Cancelled, "已取消授權，可重新嘗試。")
@@ -47,11 +48,14 @@ object OAuthTicketPolling {
             try {
                 poll()?.let { return it }
                 lastTransient = null
+                consecutiveFailures = 0
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 val classified = classifyAccountError(e)
-                if (!classified.isTransientForPolling()) throw AccountFlowException(classified)
+                if (!classified.isTransientForPolling() || ++consecutiveFailures >= 3) {
+                    throw AccountFlowException(classified)
+                }
                 lastTransient = classified
             }
             val remaining = deadline - nowMillis()

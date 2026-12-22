@@ -7,6 +7,8 @@ import com.wynime.app.data.repository.subject.BangumiCollectionSyncCoordinator
 import com.wynime.app.domain.mediasource.web.captcha.CaptchaBrowser
 import com.wynime.app.domain.mediasource.web.captcha.CaptchaBrowserFactory
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
+import com.wynime.app.domain.session.OAuthTicketPolling
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -65,6 +67,8 @@ class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
     /** 開啟 app 內 WebView/CEF 登入 bgm.tv；登入完成後由使用者按「完成授權」擷取 cookie。 */
     suspend fun startBangumiWebLogin() {
         if (_webLoginBrowser.value != null) return
+        _accountError.value = null
+        retryAction = null
         val browser = browserFactory.create()
         _webLoginBrowser.value = browser
         browser.navigate(BANGUMI_WEB_LOGIN_URL)
@@ -73,22 +77,29 @@ class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
     fun cancelBangumiWebLogin() {
         _webLoginBrowser.value?.close()
         _webLoginBrowser.value = null
+        _accountError.value = null
+        retryAction = null
     }
 
     suspend fun finishBangumiWebLogin() {
         val browser = _webLoginBrowser.value ?: return
         runBusy(retry = { finishBangumiWebLogin() }) {
-            val cookies = browser.collectCookies(
-                listOf("https://bgm.tv/", "https://bgm.tv/login"),
-            ).filter { it.name.startsWith("chii_") && it.value.isNotBlank() }
-                .distinctBy { it.name }
-            val webLoginNotDetected = getString(Lang.settings_wynime_account_vm_web_login_not_detected)
-            check(cookies.isNotEmpty()) { webLoginNotDetected }
-            val status = accountManager.uploadBangumiWebSession(
-                cookies = cookies.map { BangumiWebSessionCookieInput(it.name, it.value) },
-                userAgent = browser.userAgent,
-                expiresAtMillis = cookies.mapNotNull { it.expiresEpochMillis }.minOrNull(),
-            )
+            val status = withTimeoutOrNull(30_000L) {
+                val cookies = browser.collectCookies(
+                    listOf("https://bgm.tv/", "https://bgm.tv/login"),
+                ).filter { it.name.startsWith("chii_") && it.value.isNotBlank() }
+                    .distinctBy { it.name }
+                val webLoginNotDetected = getString(Lang.settings_wynime_account_vm_web_login_not_detected)
+                if (cookies.isEmpty()) throw AccountFlowException(AccountErrorKind.Denied, webLoginNotDetected)
+                accountManager.uploadBangumiWebSession(
+                    cookies = cookies.map { BangumiWebSessionCookieInput(it.name, it.value) },
+                    userAgent = browser.userAgent,
+                    expiresAtMillis = cookies.mapNotNull { it.expiresEpochMillis }.minOrNull(),
+                ) ?: throw AccountFlowException(AccountErrorKind.Denied, getString(Lang.settings_wynime_account_vm_login_first))
+            } ?: throw AccountFlowException(AccountErrorKind.Timeout, "送出授權逾時，請檢查網路後重試。")
+            if (!status.authorized) {
+                throw AccountFlowException(AccountErrorKind.Denied, getString(Lang.settings_wynime_account_vm_web_login_not_detected))
+            }
             _webSessionStatus.value = status
             cancelBangumiWebLogin()
             refreshWebSessionAndJobs()
@@ -208,10 +219,10 @@ class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
                     codeVerifier = pkce.codeVerifier,
                     isCancelled = { cancelled },
                     wakeup = { bangumiCallbackWakeup(state) },
-                )
+                ) ?: false
             }
             val linkIncomplete = getString(Lang.settings_wynime_account_vm_link_incomplete)
-            check(linked == true) { linkIncomplete }
+            check(linked) { linkIncomplete }
         }
     }
 
@@ -310,11 +321,12 @@ class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
         return true
     }
 
-    private suspend fun <T> awaitAuthorization(block: suspend () -> T): T {
+    private suspend fun <T : Any> awaitAuthorization(block: suspend () -> T): T {
         cancelled = false
         _waiting.value = true
         try {
-            return block()
+            return withTimeoutOrNull(OAuthTicketPolling.DEFAULT_TIMEOUT_MILLIS) { block() }
+                ?: throw AccountFlowException(AccountErrorKind.Timeout, "等待授權結果逾時，請重新開始授權。")
         } finally {
             _waiting.value = false
         }
@@ -336,8 +348,8 @@ class WynimeAccountViewModel : AbstractViewModel(), KoinComponent {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            _accountError.value = classifyAccountError(e)
             retryAction = retry
+            _accountError.value = classifyAccountError(e).copy(retryable = retry != null)
         } finally {
             _busy.value = false
         }

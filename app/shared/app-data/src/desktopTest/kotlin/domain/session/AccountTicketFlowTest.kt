@@ -29,6 +29,44 @@ import kotlin.test.assertTrue
 /** Ticket polling flows against a fake broker (MockEngine). */
 class AccountTicketFlowTest {
     @Test
+    fun missingBrokerRouteStopsPollingAndOffersRetry() = runTest {
+        var requests = 0
+        val client = mockBroker {
+            requests++
+            respondJson("""{"error":"not_found"}""", HttpStatusCode.NotFound)
+        }
+        try {
+            val manager = AccountSessionManager(
+                TokenRepository(MemoryDataStore(TokenSave())),
+                WynimeCloudClient(client.asScopedHttpClient()),
+            )
+            val failure = assertFailsWith<AccountFlowException> {
+                manager.loginWithGoogleTicket("state", "verifier", timeoutMillis = 100, intervalMillis = 1)
+            }
+            assertEquals(1, requests)
+            assertEquals(AccountErrorKind.ServerNotConfigured, failure.error.kind)
+            assertTrue(failure.error.retryable)
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test
+    fun failedCodeSubmissionReachesCaller() = runTest {
+        val client = mockBroker { respondJson("{}", HttpStatusCode.ServiceUnavailable) }
+        try {
+            val manager = AccountSessionManager(
+                TokenRepository(MemoryDataStore(TokenSave())),
+                WynimeCloudClient(client.asScopedHttpClient()),
+            )
+            val failure = assertFailsWith<Exception> { manager.forwardGoogleAuthorizationCode("state", "code") }
+            assertEquals(AccountErrorKind.Server, classifyAccountError(failure).kind)
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test
     fun googleLoginPollsPendingThenExchangesWithVerifier() = runTest {
         var resultPolls = 0
         var exchangeBody = ""

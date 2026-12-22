@@ -16,15 +16,27 @@ import com.wynime.cloud.models.BangumiAccessToken
 import com.wynime.cloud.models.BangumiLinkCompleteRequest
 import com.wynime.cloud.models.BangumiLinkStartRequest
 import com.wynime.cloud.models.BangumiLinkStatus
+import com.wynime.cloud.models.BangumiWebSessionDeleteResponse
+import com.wynime.cloud.models.BangumiWebSessionStatus
+import com.wynime.cloud.models.BangumiWebSessionUpload
 import com.wynime.cloud.models.CollectionRemoval
 import com.wynime.cloud.models.CollectionStorageProbe
 import com.wynime.cloud.models.CollectionSyncRequest
 import com.wynime.cloud.models.CollectionSyncResponse
 import com.wynime.cloud.models.DeleteAccountRequest
 import com.wynime.cloud.models.GoogleLoginRequest
+import com.wynime.cloud.models.GoogleTicketExchangeRequest
 import com.wynime.cloud.models.Healthz
+import com.wynime.cloud.models.LegacySession
+import com.wynime.cloud.models.MatureClearResponse
+import com.wynime.cloud.models.MatureSyncRequest
+import com.wynime.cloud.models.MatureSyncResponse
+import com.wynime.cloud.models.OAuthPollResponse
+import com.wynime.cloud.models.OAuthTicketExchangeRequest
 import com.wynime.cloud.models.Ok
 import com.wynime.cloud.models.RefreshRequest
+import com.wynime.cloud.models.RemovalJob
+import com.wynime.cloud.models.RemovalJobList
 import com.wynime.cloud.models.RevokeDeviceRequest
 
 import com.wynime.cloud.infrastructure.*
@@ -51,6 +63,58 @@ open class DefaultApi : ApiClient {
         baseUrl: String,
         httpClient: HttpClient
     ): super(baseUrl = baseUrl, httpClient = httpClient)
+
+    @Suppress("UNCHECKED_CAST")
+    open suspend fun cancelBangumiRemovalJob(subjectId: kotlin.Int): HttpResponse<RemovalJob> {
+
+        val localVariableAuthNames = listOf<String>("cloudSession")
+
+        val localVariableBody =
+            io.ktor.client.utils.EmptyContent
+
+        val localVariableQuery = mutableMapOf<String, List<String>>()
+        val localVariableHeaders = mutableMapOf<String, String>()
+
+        val localVariableConfig = RequestConfig<kotlin.Any?>(
+            RequestMethod.POST,
+            "/api/v1/account/bangumi/removal-jobs/{subjectId}/cancel".replace("{" + "subjectId" + "}", "$subjectId"),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+        )
+
+        return request(
+            localVariableConfig,
+            localVariableBody,
+            localVariableAuthNames
+        ).wrap()
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    open suspend fun clearMatureLibrary(): HttpResponse<MatureClearResponse> {
+
+        val localVariableAuthNames = listOf<String>("cloudSession")
+
+        val localVariableBody =
+            io.ktor.client.utils.EmptyContent
+
+        val localVariableQuery = mutableMapOf<String, List<String>>()
+        val localVariableHeaders = mutableMapOf<String, String>()
+
+        val localVariableConfig = RequestConfig<kotlin.Any?>(
+            RequestMethod.POST,
+            "/api/v1/mature/clear",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+        )
+
+        return request(
+            localVariableConfig,
+            localVariableBody,
+            localVariableAuthNames
+        ).wrap()
+    }
 
     @Suppress("UNCHECKED_CAST")
     open suspend fun completeBangumiLink(bangumiLinkCompleteRequest: BangumiLinkCompleteRequest): HttpResponse<BangumiLinkStatus> {
@@ -155,6 +219,82 @@ open class DefaultApi : ApiClient {
     }
 
     @Suppress("UNCHECKED_CAST")
+    open suspend fun deleteBangumiWebSession(): HttpResponse<BangumiWebSessionDeleteResponse> {
+
+        val localVariableAuthNames = listOf<String>("cloudSession")
+
+        val localVariableBody =
+            io.ktor.client.utils.EmptyContent
+
+        val localVariableQuery = mutableMapOf<String, List<String>>()
+        val localVariableHeaders = mutableMapOf<String, String>()
+
+        val localVariableConfig = RequestConfig<kotlin.Any?>(
+            RequestMethod.DELETE,
+            "/api/v1/account/bangumi/web-session",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+        )
+
+        return request(
+            localVariableConfig,
+            localVariableBody,
+            localVariableAuthNames
+        ).wrap()
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    open suspend fun exchangeBangumiTicket(oauthTicketExchangeRequest: OAuthTicketExchangeRequest): HttpResponse<LegacySession> {
+
+        val localVariableAuthNames = listOf<String>()
+
+        val localVariableBody = oauthTicketExchangeRequest
+
+        val localVariableQuery = mutableMapOf<String, List<String>>()
+        val localVariableHeaders = mutableMapOf<String, String>()
+
+        val localVariableConfig = RequestConfig<kotlin.Any?>(
+            RequestMethod.POST,
+            "/api/v1/oauth/bangumi/ticket/exchange",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+        )
+
+        return jsonRequest(
+            localVariableConfig,
+            localVariableBody,
+            localVariableAuthNames
+        ).wrap()
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    open suspend fun exchangeGoogleTicket(googleTicketExchangeRequest: GoogleTicketExchangeRequest): HttpResponse<AccountSession> {
+
+        val localVariableAuthNames = listOf<String>()
+
+        val localVariableBody = googleTicketExchangeRequest
+
+        val localVariableQuery = mutableMapOf<String, List<String>>()
+        val localVariableHeaders = mutableMapOf<String, String>()
+
+        val localVariableConfig = RequestConfig<kotlin.Any?>(
+            RequestMethod.POST,
+            "/api/v1/oauth/google/ticket/exchange",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+        )
+
+        return jsonRequest(
+            localVariableConfig,
+            localVariableBody,
+            localVariableAuthNames
+        ).wrap()
+    }
+
+    @Suppress("UNCHECKED_CAST")
     open suspend fun getAccount(): HttpResponse<AccountProfile> {
 
         val localVariableAuthNames = listOf<String>("cloudSession")
@@ -220,6 +360,32 @@ open class DefaultApi : ApiClient {
         val localVariableConfig = RequestConfig<kotlin.Any?>(
             RequestMethod.GET,
             "/api/v1/account/bangumi/status",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+        )
+
+        return request(
+            localVariableConfig,
+            localVariableBody,
+            localVariableAuthNames
+        ).wrap()
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    open suspend fun getBangumiWebSessionStatus(): HttpResponse<BangumiWebSessionStatus> {
+
+        val localVariableAuthNames = listOf<String>("cloudSession")
+
+        val localVariableBody =
+            io.ktor.client.utils.EmptyContent
+
+        val localVariableQuery = mutableMapOf<String, List<String>>()
+        val localVariableHeaders = mutableMapOf<String, String>()
+
+        val localVariableConfig = RequestConfig<kotlin.Any?>(
+            RequestMethod.GET,
+            "/api/v1/account/bangumi/web-session",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = true,
@@ -311,6 +477,32 @@ open class DefaultApi : ApiClient {
     }
 
     @Suppress("UNCHECKED_CAST")
+    open suspend fun listBangumiRemovalJobs(): HttpResponse<RemovalJobList> {
+
+        val localVariableAuthNames = listOf<String>("cloudSession")
+
+        val localVariableBody =
+            io.ktor.client.utils.EmptyContent
+
+        val localVariableQuery = mutableMapOf<String, List<String>>()
+        val localVariableHeaders = mutableMapOf<String, String>()
+
+        val localVariableConfig = RequestConfig<kotlin.Any?>(
+            RequestMethod.GET,
+            "/api/v1/account/bangumi/removal-jobs",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+        )
+
+        return request(
+            localVariableConfig,
+            localVariableBody,
+            localVariableAuthNames
+        ).wrap()
+    }
+
+    @Suppress("UNCHECKED_CAST")
     open suspend fun loginWithGoogle(googleLoginRequest: GoogleLoginRequest): HttpResponse<AccountSession> {
 
         val localVariableAuthNames = listOf<String>()
@@ -361,6 +553,85 @@ open class DefaultApi : ApiClient {
     }
 
     @Suppress("UNCHECKED_CAST")
+    open suspend fun pollBangumiOAuthResult(state: kotlin.String): HttpResponse<OAuthPollResponse> {
+
+        val localVariableAuthNames = listOf<String>()
+
+        val localVariableBody =
+            io.ktor.client.utils.EmptyContent
+
+        val localVariableQuery = mutableMapOf<String, List<String>>()
+        state?.apply { localVariableQuery["state"] = listOf("$state") }
+        val localVariableHeaders = mutableMapOf<String, String>()
+
+        val localVariableConfig = RequestConfig<kotlin.Any?>(
+            RequestMethod.GET,
+            "/api/v1/oauth/bangumi/result",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+        )
+
+        return request(
+            localVariableConfig,
+            localVariableBody,
+            localVariableAuthNames
+        ).wrap()
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    open suspend fun pollGoogleOAuthResult(state: kotlin.String): HttpResponse<OAuthPollResponse> {
+
+        val localVariableAuthNames = listOf<String>()
+
+        val localVariableBody =
+            io.ktor.client.utils.EmptyContent
+
+        val localVariableQuery = mutableMapOf<String, List<String>>()
+        state?.apply { localVariableQuery["state"] = listOf("$state") }
+        val localVariableHeaders = mutableMapOf<String, String>()
+
+        val localVariableConfig = RequestConfig<kotlin.Any?>(
+            RequestMethod.GET,
+            "/api/v1/oauth/google/result",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+        )
+
+        return request(
+            localVariableConfig,
+            localVariableBody,
+            localVariableAuthNames
+        ).wrap()
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    open suspend fun putBangumiWebSession(bangumiWebSessionUpload: BangumiWebSessionUpload): HttpResponse<BangumiWebSessionStatus> {
+
+        val localVariableAuthNames = listOf<String>("cloudSession")
+
+        val localVariableBody = bangumiWebSessionUpload
+
+        val localVariableQuery = mutableMapOf<String, List<String>>()
+        val localVariableHeaders = mutableMapOf<String, String>()
+
+        val localVariableConfig = RequestConfig<kotlin.Any?>(
+            RequestMethod.POST,
+            "/api/v1/account/bangumi/web-session",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+        )
+
+        return jsonRequest(
+            localVariableConfig,
+            localVariableBody,
+            localVariableAuthNames
+        ).wrap()
+    }
+
+    @Suppress("UNCHECKED_CAST")
     open suspend fun refreshAccountSession(refreshRequest: RefreshRequest): HttpResponse<AccountTokens> {
 
         val localVariableAuthNames = listOf<String>()
@@ -379,6 +650,32 @@ open class DefaultApi : ApiClient {
         )
 
         return jsonRequest(
+            localVariableConfig,
+            localVariableBody,
+            localVariableAuthNames
+        ).wrap()
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    open suspend fun retryBangumiRemovalJob(subjectId: kotlin.Int): HttpResponse<RemovalJob> {
+
+        val localVariableAuthNames = listOf<String>("cloudSession")
+
+        val localVariableBody =
+            io.ktor.client.utils.EmptyContent
+
+        val localVariableQuery = mutableMapOf<String, List<String>>()
+        val localVariableHeaders = mutableMapOf<String, String>()
+
+        val localVariableConfig = RequestConfig<kotlin.Any?>(
+            RequestMethod.POST,
+            "/api/v1/account/bangumi/removal-jobs/{subjectId}/retry".replace("{" + "subjectId" + "}", "$subjectId"),
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+        )
+
+        return request(
             localVariableConfig,
             localVariableBody,
             localVariableAuthNames
@@ -435,6 +732,44 @@ open class DefaultApi : ApiClient {
         ).wrap()
     }
 
+    @Serializable
+    enum class CodeChallengeMethodStartGoogleOAuth(val value: kotlin.String) {
+
+        @SerialName(value = "S256")
+        S256("S256")
+
+    }
+
+    open suspend fun startGoogleOAuth(state: kotlin.String, codeChallenge: kotlin.String? = null, codeChallengeMethod: CodeChallengeMethodStartGoogleOAuth? = null, deviceId: kotlin.String? = null, deviceName: kotlin.String? = null): HttpResponse<Unit> {
+
+        val localVariableAuthNames = listOf<String>()
+
+        val localVariableBody =
+            io.ktor.client.utils.EmptyContent
+
+        val localVariableQuery = mutableMapOf<String, List<String>>()
+        state?.apply { localVariableQuery["state"] = listOf("$state") }
+        codeChallenge?.apply { localVariableQuery["code_challenge"] = listOf("$codeChallenge") }
+        codeChallengeMethod?.apply { localVariableQuery["code_challenge_method"] = listOf("${ codeChallengeMethod.value }") }
+        deviceId?.apply { localVariableQuery["deviceId"] = listOf("$deviceId") }
+        deviceName?.apply { localVariableQuery["deviceName"] = listOf("$deviceName") }
+        val localVariableHeaders = mutableMapOf<String, String>()
+
+        val localVariableConfig = RequestConfig<kotlin.Any?>(
+            RequestMethod.GET,
+            "/api/v1/oauth/google/start",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = false,
+        )
+
+        return request(
+            localVariableConfig,
+            localVariableBody,
+            localVariableAuthNames
+        ).wrap()
+    }
+
     @Suppress("UNCHECKED_CAST")
     open suspend fun syncCollections(collectionSyncRequest: CollectionSyncRequest): HttpResponse<CollectionSyncResponse> {
 
@@ -448,6 +783,31 @@ open class DefaultApi : ApiClient {
         val localVariableConfig = RequestConfig<kotlin.Any?>(
             RequestMethod.POST,
             "/api/v1/collections/sync",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+        )
+
+        return jsonRequest(
+            localVariableConfig,
+            localVariableBody,
+            localVariableAuthNames
+        ).wrap()
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    open suspend fun syncMatureLibrary(matureSyncRequest: MatureSyncRequest): HttpResponse<MatureSyncResponse> {
+
+        val localVariableAuthNames = listOf<String>("cloudSession")
+
+        val localVariableBody = matureSyncRequest
+
+        val localVariableQuery = mutableMapOf<String, List<String>>()
+        val localVariableHeaders = mutableMapOf<String, String>()
+
+        val localVariableConfig = RequestConfig<kotlin.Any?>(
+            RequestMethod.POST,
+            "/api/v1/mature/sync",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = true,

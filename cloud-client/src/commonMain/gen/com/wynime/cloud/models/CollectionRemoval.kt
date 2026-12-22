@@ -21,7 +21,11 @@ data class CollectionRemoval (
 
     @SerialName(value = "webUrl") @Required val webUrl: kotlin.String,
 
-    @SerialName(value = "expiresAt") @Required val expiresAt: kotlin.Long
+    @SerialName(value = "expiresAt") @Required val expiresAt: kotlin.Long,
+
+    @SerialName(value = "jobStatus") val jobStatus: CollectionRemoval.JobStatus? = null,
+
+    @SerialName(value = "mutationId") val mutationId: kotlin.String? = null
 
 ) {
 
@@ -29,6 +33,16 @@ data class CollectionRemoval (
     enum class Status(val value: kotlin.String) {
         @SerialName(value = "awaiting_web_action") awaiting_web_action("awaiting_web_action"),
         @SerialName(value = "confirmed") confirmed("confirmed");
+    }
+
+    @Serializable
+    enum class JobStatus(val value: kotlin.String) {
+        @SerialName(value = "queued") queued("queued"),
+        @SerialName(value = "running") running("running"),
+        @SerialName(value = "awaiting_auth") awaiting_auth("awaiting_auth"),
+        @SerialName(value = "failed") failed("failed"),
+        @SerialName(value = "confirmed") confirmed("confirmed"),
+        @SerialName(value = "cancelled") cancelled("cancelled");
     }
 
 }

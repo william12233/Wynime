@@ -1,6 +1,18 @@
 package com.wynime.app.data.network
 
 import com.wynime.cloud.apis.DefaultApi
+import com.wynime.cloud.models.BangumiLinkCompleteRequest
+import com.wynime.cloud.models.BangumiLinkStartRequest
+import com.wynime.cloud.models.BangumiWebSessionCookie
+import com.wynime.cloud.models.BangumiWebSessionStatus
+import com.wynime.cloud.models.BangumiWebSessionUpload
+import com.wynime.cloud.models.GoogleTicketExchangeRequest
+import com.wynime.cloud.models.MatureChange
+import com.wynime.cloud.models.MatureCoverTransform
+import com.wynime.cloud.models.MaturePayload
+import com.wynime.cloud.models.MatureSyncRequest
+import com.wynime.cloud.models.OAuthTicketExchangeRequest
+import com.wynime.cloud.models.RemovalJob
 import com.wynime.cloud.models.CollectionRemoval
 import com.wynime.cloud.models.CollectionStorageProbe
 import com.wynime.cloud.models.CollectionSyncRequest
@@ -19,7 +31,6 @@ import com.wynime.cloud.models.RevokeDeviceRequest
 import io.ktor.client.call.body
 import io.ktor.client.plugins.ClientRequestException
 import io.ktor.client.request.bearerAuth
-import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
@@ -110,9 +121,6 @@ class WynimeCloudClient(
         }
     }
 
-    // 以下 Google ticket 輪詢與 Bangumi 綁定 PKCE 欄位為手寫包裝：
-    // cloud-client 生成碼尚未包含第三期後端 endpoint 與欄位。Codex 需跑
-    // ./gradlew generateOpenApiForAnimeko 重生成後改用生成 client，勿手寫生成碼。
 
     /**
      * Polls the Google sign-in result for [state]. Pending (425) and
@@ -122,9 +130,9 @@ class WynimeCloudClient(
      */
     suspend fun pollGoogleOAuthResult(state: String): WynimeOAuthPollResponse = try {
         use { httpClient ->
-            httpClient.get("$BASE_URL/api/v1/oauth/google/result") {
-                parameter("state", state)
-            }.body()
+            DefaultApi(BASE_URL, httpClient).pollGoogleOAuthResult(state).body().let {
+                WynimeOAuthPollResponse(it.status?.value ?: "pending", it.ticket, it.error)
+            }
         }
     } catch (e: ClientRequestException) {
         when (e.response.status) {
@@ -146,17 +154,9 @@ class WynimeCloudClient(
         codeVerifier: String,
     ): AccountSession = try {
         use { httpClient ->
-            httpClient.post("$BASE_URL/api/v1/oauth/google/ticket/exchange") {
-                contentType(ContentType.Application.Json)
-                setBody(
-                    GoogleTicketExchangeRequest(
-                        state = state,
-                        deviceId = deviceId,
-                        deviceName = deviceName,
-                        codeVerifier = codeVerifier,
-                    ),
-                )
-            }.body()
+            DefaultApi(BASE_URL, httpClient).exchangeGoogleTicket(
+                GoogleTicketExchangeRequest(state, deviceId, deviceName, codeVerifier),
+            ).body()
         }
     } catch (e: ClientRequestException) {
         throw e.toWynimeApiException()
@@ -183,18 +183,12 @@ class WynimeCloudClient(
         codeChallenge: String? = null,
     ): AuthorizeUrl = try {
         use { httpClient ->
-            httpClient.post("$BASE_URL/api/v1/account/bangumi/link/start") {
-                bearerAuth(accessToken)
-                contentType(ContentType.Application.Json)
-                setBody(
-                    BangumiLinkStartRequestBody(
-                        state = state,
-                        redirectUri = redirectUri,
-                        codeChallenge = codeChallenge,
-                        codeChallengeMethod = codeChallenge?.let { "S256" },
-                    ),
-                )
-            }.body()
+            DefaultApi(BASE_URL, httpClient).apply { setBearerToken(accessToken) }.startBangumiLink(
+                BangumiLinkStartRequest(
+                    state, redirectUri, codeChallenge,
+                    codeChallenge?.let { BangumiLinkStartRequest.CodeChallengeMethod.S256 },
+                ),
+            ).body()
         }
     } catch (e: ClientRequestException) {
         throw e.toWynimeApiException()
@@ -207,9 +201,7 @@ class WynimeCloudClient(
      */
     suspend fun pollBangumiLinkTicket(state: String): String? = try {
         use { httpClient ->
-            httpClient.get("$BASE_URL/api/v1/oauth/bangumi/result") {
-                parameter("state", state)
-            }.body<WynimeOAuthResultResponse>().ticket
+            DefaultApi(BASE_URL, httpClient).pollBangumiOAuthResult(state).body().ticket
         }
     } catch (e: ClientRequestException) {
         if (e.response.status == HttpStatusCode.TooEarly) null else throw e.toWynimeApiException()
@@ -221,11 +213,9 @@ class WynimeCloudClient(
         codeVerifier: String? = null,
     ): BangumiLinkStatus = try {
         use { httpClient ->
-            httpClient.post("$BASE_URL/api/v1/account/bangumi/link/complete") {
-                bearerAuth(accessToken)
-                contentType(ContentType.Application.Json)
-                setBody(BangumiLinkCompleteRequestBody(ticket = ticket, codeVerifier = codeVerifier))
-            }.body()
+            DefaultApi(BASE_URL, httpClient).apply { setBearerToken(accessToken) }.completeBangumiLink(
+                BangumiLinkCompleteRequest(ticket, codeVerifier),
+            ).body()
         }
     } catch (e: ClientRequestException) {
         throw e.toWynimeApiException()
@@ -262,9 +252,7 @@ class WynimeCloudClient(
 
     suspend fun pollBangumiOAuthTicket(state: String): String? = try {
         use { httpClient ->
-            httpClient.get("$BASE_URL/api/v1/oauth/bangumi/result") {
-                parameter("state", state)
-            }.body<WynimeOAuthResultResponse>().ticket
+            DefaultApi(BASE_URL, httpClient).pollBangumiOAuthResult(state).body().ticket
         }
     } catch (e: ClientRequestException) {
         if (e.response.status == HttpStatusCode.TooEarly) null else throw e
@@ -274,10 +262,9 @@ class WynimeCloudClient(
         ticket: String,
         codeVerifier: String? = null,
     ): WynimeSessionResponse = use { httpClient ->
-        httpClient.post("$BASE_URL/api/v1/oauth/bangumi/ticket/exchange") {
-            contentType(ContentType.Application.Json)
-            setBody(WynimeOAuthTicketExchangeRequest(ticket, codeVerifier))
-        }.body()
+        DefaultApi(BASE_URL, httpClient).exchangeBangumiTicket(OAuthTicketExchangeRequest(ticket, codeVerifier)).body().let {
+            WynimeSessionResponse(it.sessionToken, it.bangumiAccessToken, it.expiresAtMillis)
+        }
     }
 
     suspend fun refreshSession(sessionToken: String): WynimeSessionResponse = use { httpClient ->
@@ -286,53 +273,44 @@ class WynimeCloudClient(
         }.body()
     }
 
-    // 以下 web-session / removal-jobs 為手寫包裝：cloud-client 生成碼尚未包含
-    // 第三期後端 endpoint。Codex 需跑 ./gradlew generateOpenApiForAnimeko
-    // 重生成後改用生成 client，勿手寫生成碼。
     suspend fun uploadBangumiWebSession(
         accessToken: String,
         request: BangumiWebSessionUploadRequest,
     ): BangumiWebSessionStatusResponse = use { httpClient ->
-        httpClient.post("$BASE_URL/api/v1/account/bangumi/web-session") {
-            bearerAuth(accessToken)
-            contentType(ContentType.Application.Json)
-            setBody(request)
-        }.body()
+        DefaultApi(BASE_URL, httpClient).apply { setBearerToken(accessToken) }.putBangumiWebSession(
+            BangumiWebSessionUpload(
+                request.cookies.map { BangumiWebSessionCookie(it.name, it.value) },
+                request.userAgent, request.expiresAt,
+            ),
+        ).body().toAppStatus()
     }
 
     suspend fun getBangumiWebSessionStatus(accessToken: String): BangumiWebSessionStatusResponse =
         use { httpClient ->
-            httpClient.get("$BASE_URL/api/v1/account/bangumi/web-session") {
-                bearerAuth(accessToken)
-            }.body()
+            DefaultApi(BASE_URL, httpClient).apply { setBearerToken(accessToken) }.getBangumiWebSessionStatus().body().toAppStatus()
         }
 
     suspend fun deleteBangumiWebSession(accessToken: String): BangumiWebSessionDeleteResponse =
         use { httpClient ->
-            httpClient.delete("$BASE_URL/api/v1/account/bangumi/web-session") {
-                bearerAuth(accessToken)
-            }.body()
+            DefaultApi(BASE_URL, httpClient).apply { setBearerToken(accessToken) }.deleteBangumiWebSession().body().let {
+                BangumiWebSessionDeleteResponse(it.ok, it.deleted, it.pausedJobs)
+            }
         }
 
     suspend fun listBangumiRemovalJobs(accessToken: String): BangumiRemovalJobListResponse =
         use { httpClient ->
-            httpClient.get("$BASE_URL/api/v1/account/bangumi/removal-jobs") {
-                bearerAuth(accessToken)
-            }.body()
+            val jobs = DefaultApi(BASE_URL, httpClient).apply { setBearerToken(accessToken) }.listBangumiRemovalJobs().body().jobs
+            BangumiRemovalJobListResponse(jobs.map { it.toAppJob() })
         }
 
     suspend fun retryBangumiRemovalJob(accessToken: String, subjectId: Int): BangumiRemovalJobResponse =
         use { httpClient ->
-            httpClient.post("$BASE_URL/api/v1/account/bangumi/removal-jobs/$subjectId/retry") {
-                bearerAuth(accessToken)
-            }.body()
+            DefaultApi(BASE_URL, httpClient).apply { setBearerToken(accessToken) }.retryBangumiRemovalJob(subjectId).body().toAppJob()
         }
 
     suspend fun cancelBangumiRemovalJob(accessToken: String, subjectId: Int): BangumiRemovalJobResponse =
         use { httpClient ->
-            httpClient.post("$BASE_URL/api/v1/account/bangumi/removal-jobs/$subjectId/cancel") {
-                bearerAuth(accessToken)
-            }.body()
+            DefaultApi(BASE_URL, httpClient).apply { setBearerToken(accessToken) }.cancelBangumiRemovalJob(subjectId).body().toAppJob()
         }
 
     suspend fun syncPlayback(
@@ -346,27 +324,50 @@ class WynimeCloudClient(
         }.body()
     }
 
-    // 以下 mature sync/clear 為手寫包裝：cloud-client 生成碼尚未包含
-    // 第三期後端 endpoint。Codex 需跑 ./gradlew generateOpenApiForAnimeko
-    // 重生成後改用生成 client，勿手寫生成碼。
     override suspend fun syncMatureLibrary(
         accessToken: String,
         request: WynimeMatureSyncRequest,
     ): WynimeMatureSyncResponse = use { httpClient ->
-        httpClient.post("$BASE_URL/api/v1/mature/sync") {
-            bearerAuth(accessToken)
-            contentType(ContentType.Application.Json)
-            setBody(request)
-        }.body()
+        val changes = request.changes.map { change ->
+            MatureChange(
+                change.mutationId, MatureChange.Kind.valueOf(change.kind), change.pluginId,
+                change.subjectId, change.modifiedAt, change.deleted,
+                change.payload?.run {
+                    MaturePayload(
+                        title, coverUrl, coverTransform?.run { MatureCoverTransform(kind, keyBase64, ivBase64) },
+                        addedAt, episodeId, episodeTitle,
+                        positionMs.takeIf { change.kind == "history" },
+                        durationMs.takeIf { change.kind == "history" },
+                    )
+                },
+            )
+        }
+        val result = DefaultApi(BASE_URL, httpClient).apply { setBearerToken(accessToken) }
+            .syncMatureLibrary(MatureSyncRequest(request.deviceId, request.cursor, changes)).body()
+        WynimeMatureSyncResponse(
+            result.cursor,
+            result.records.map { record ->
+                WynimeMatureRecord(
+                    record.kind.value, record.pluginId, record.subjectId, record.modifiedAt,
+                    record.deleted, record.revision,
+                    record.payload?.run {
+                        WynimeMaturePayload(
+                            title, coverUrl, coverTransform?.run { WynimeMatureCoverTransform(kind, keyBase64, ivBase64) },
+                            addedAt, episodeId, episodeTitle, positionMs ?: 0L, durationMs ?: 0L,
+                        )
+                    },
+                )
+            },
+            result.accepted.map { WynimeMatureAccepted(it.mutationId, it.revision) },
+        )
     }
 
     override suspend fun clearMatureLibrary(
         accessToken: String,
     ): WynimeMatureClearResponse = use { httpClient ->
-        httpClient.post("$BASE_URL/api/v1/mature/clear") {
-            bearerAuth(accessToken)
-            contentType(ContentType.Application.Json)
-        }.body()
+        DefaultApi(BASE_URL, httpClient).apply { setBearerToken(accessToken) }.clearMatureLibrary().body().let {
+            WynimeMatureClearResponse(it.ok, it.cleared)
+        }
     }
 
     private suspend fun ClientRequestException.toWynimeApiException(): WynimeApiException {
@@ -425,42 +426,8 @@ data class WynimeOAuthPollResponse(
 )
 
 @Serializable
-private data class GoogleTicketExchangeRequest(
-    val state: String,
-    val deviceId: String,
-    val deviceName: String? = null,
-    val codeVerifier: String? = null,
-)
-
-@Serializable
-private data class BangumiLinkStartRequestBody(
-    val state: String,
-    val redirectUri: String? = null,
-    val codeChallenge: String? = null,
-    val codeChallengeMethod: String? = null,
-)
-
-@Serializable
-private data class BangumiLinkCompleteRequestBody(
-    val ticket: String,
-    val codeVerifier: String? = null,
-)
-
-@Serializable
 data class WynimeOAuthStartResponse(
     val url: String,
-)
-
-@Serializable
-data class WynimeOAuthResultResponse(
-    val ticket: String? = null,
-    val error: String? = null,
-)
-
-@Serializable
-private data class WynimeOAuthTicketExchangeRequest(
-    val ticket: String,
-    val codeVerifier: String? = null,
 )
 
 @Serializable
@@ -640,4 +607,14 @@ data class WynimeMatureAccepted(
 data class WynimeMatureClearResponse(
     val ok: Boolean = false,
     val cleared: Int = 0,
+)
+
+private fun BangumiWebSessionStatus.toAppStatus() = BangumiWebSessionStatusResponse(
+    authorized, status.value, cookieNames, userAgent, expiresAtMillis, lastVerifiedAtMillis,
+    updatedAtMillis, resumedJobs ?: 0,
+)
+
+private fun RemovalJob.toAppJob() = BangumiRemovalJobResponse(
+    jobId, subjectId, mutationId, status.value, attempts, nextAttemptAtMillis, createdAtMillis,
+    updatedAtMillis, lastError, confirmedAtMillis, webUrl,
 )

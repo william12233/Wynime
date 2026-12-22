@@ -15,7 +15,9 @@ import kotlinx.serialization.encoding.*
 
 data class BangumiLinkCompleteRequest (
 
-    @SerialName(value = "ticket") @Required val ticket: kotlin.String
+    @SerialName(value = "ticket") @Required val ticket: kotlin.String,
+
+    @SerialName(value = "codeVerifier") val codeVerifier: kotlin.String? = null
 
 ) {
 

@@ -12,6 +12,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -441,7 +442,7 @@ object WynimeDesktop {
                 }
             }
 
-            val uiSettings by settingsRepository.uiSettings.flow.collectAsStateWithLifecycle(UISettings.Default)
+            val uiSettings by settingsRepository.uiSettings.flow.collectAsState(UISettings.Default)
 
             val alwaysOnTopState = remember { mutableStateOf(false) }
             val trayState = rememberWynimeTrayState()

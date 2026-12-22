@@ -2,7 +2,6 @@ package com.wynime.app.domain.session
 
 import com.wynime.app.data.repository.player.PlaybackHistorySyncer
 import com.wynime.app.data.repository.subject.BangumiCollectionSyncer
-import com.wynime.app.data.repository.sync.CloudSyncParticipantStatus
 import com.wynime.app.data.repository.sync.CloudSyncStatus
 import com.wynime.app.data.repository.sync.PeriodicSyncParticipant
 import com.wynime.utils.logging.logger

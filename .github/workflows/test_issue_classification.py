@@ -96,7 +96,7 @@ class IssueClassificationTest(unittest.TestCase):
             "REPO": "example/app",
             "ISSUE_NUMBER": "42",
             "READY_LABEL": "ready-for-dev",
-            "GIT_NAME": "openanibot",
+            "GIT_NAME": "wynimebot",
             "PATH": f"{self.root}{os.pathsep}{os.environ['PATH']}",
         }
         gh = self.root / "gh"

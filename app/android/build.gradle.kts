@@ -49,6 +49,11 @@ private fun androidVersionCode(versionName: String): Int {
 }
 
 val stagingBroker = providers.gradleProperty("wynime.staging").orNull == "true"
+// Broker hosts are configured in gradle.properties (see docs/broker-domain.md).
+val brokerHost = providers.gradleProperty("wynime.broker.host").orNull
+    ?: "wynime-bangumi-broker.wzhou785.workers.dev"
+val stagingBrokerHost = providers.gradleProperty("wynime.broker.staging.host").orNull
+    ?: "wynime-bangumi-broker-staging.wzhou785.workers.dev"
 val previewGoogleClient = providers.environmentVariable("WYNIME_STAGING_GOOGLE_CLIENT_ID").orNull.orEmpty()
 require(previewGoogleClient.isEmpty() || previewGoogleClient.matches(Regex("[A-Za-z0-9_-]+[.]apps[.]googleusercontent[.]com")))
 
@@ -60,8 +65,8 @@ android {
         manifestPlaceholders["appLabel"] = "@string/app_name"
         manifestPlaceholders["oauthScheme"] = "wynime"
         manifestPlaceholders["legacyOauthScheme"] = "ani"
-        manifestPlaceholders["brokerHost"] = "wynime-bangumi-broker.wzhou785.workers.dev"
-        buildConfigField("String", "BROKER_HOST", "\"wynime-bangumi-broker.wzhou785.workers.dev\"")
+        manifestPlaceholders["brokerHost"] = brokerHost
+        buildConfigField("String", "BROKER_HOST", "\"$brokerHost\"")
         buildConfigField("String", "OAUTH_SCHEME", "\"wynime\"")
         buildConfigField("String", "LEGACY_OAUTH_SCHEME", "\"ani\"")
         buildConfigField("String", "GOOGLE_CLIENT_ID", "\"\"")
@@ -141,7 +146,7 @@ android {
         debug {
             manifestPlaceholders["appLabel"] = "@string/wynime_preview_app_name"
             if (stagingBroker) {
-                val host = "wynime-bangumi-broker-staging.wzhou785.workers.dev"
+                val host = stagingBrokerHost
                 manifestPlaceholders["brokerHost"] = host
                 manifestPlaceholders["oauthScheme"] = "wynime-preview"
                 manifestPlaceholders["legacyOauthScheme"] = "ani-preview"

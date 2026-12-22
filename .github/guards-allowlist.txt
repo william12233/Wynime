@@ -1,0 +1,2 @@
+# Existing-stock exceptions for .github/scripts/guards.py, one `path:pattern` per line.
+# Additions need justification in the PR description; prefer removing the hit.

@@ -1,0 +1,28 @@
+name: Fast Check
+# PR-only quick signal (core module compile + unit tests), separate from the
+# full multi-platform packaging in build.yml / release.yml.
+'on':
+  pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - .readme/**
+concurrency:
+  group: fast-check-${{ github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  fast:
+    name: Compile + unit tests (app-data, desktop)
+    runs-on: ubuntu-latest
+    # Conservative cap; no measured baseline yet. Tighten after a few runs.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v3
+      - name: Compile and test core module
+        run: ./gradlew :app:shared:app-data:compileKotlinDesktop :app:shared:app-data:desktopTest --stacktrace

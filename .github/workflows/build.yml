@@ -24,6 +24,7 @@ jobs:
   consistency-check:
     name: Validate Android and Windows workflows
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
     - uses: actions/checkout@v4
     - run: python -m pip install PyYAML

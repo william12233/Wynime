@@ -13,10 +13,10 @@ name: Codex Agent
 permissions: {}
 env:
   READY_LABEL: ready-for-dev
-  TRIGGER_PHRASE: '@openanibot'
+  TRIGGER_PHRASE: '@wynimebot'
   BASE_BRANCH: main
-  GIT_NAME: openanibot
-  GIT_EMAIL: openanibot@users.noreply.github.com
+  GIT_NAME: wynimebot
+  GIT_EMAIL: wynimebot@users.noreply.github.com
 jobs:
   classify:
     if: ${{ github.event_name == 'issues' && github.event.action == 'opened' }}
@@ -165,19 +165,19 @@ jobs:
         \ .issue_field_id == $field and .single_select_option.name == $value)\n      ' >/dev/null\nfi\n\nif jq -e '.request_logs\
         \ == true' \"$CLASSIFICATION\" >/dev/null; then\n  HAS_LOG_REQUEST=$(gh issue view \"$ISSUE_NUMBER\" --repo \"$REPO\"\
         \ --json comments \\\n    | jq --arg bot \"$GIT_NAME\" 'any(\n        .comments[];\n        ((.author.login | ascii_downcase)\
-        \ == ($bot | ascii_downcase))\n        and (.body | contains(\"<!-- openanibot:request-logs -->\"))\n      )')\n \
+        \ == ($bot | ascii_downcase))\n        and (.body | contains(\"<!-- wynimebot:request-logs -->\"))\n      )')\n \
         \ if [ \"$HAS_LOG_REQUEST\" != \"true\" ]; then\n    gh issue comment \"$ISSUE_NUMBER\" --repo \"$REPO\" --body-file\
         \ - <<'EOF'\n应用日志大概率有助于排查这个问题。请在问题复现后尽快补充日志：\n\n- 桌面端：在「设置 → 关于」中打开日志目录，将 `app.log` 上传到这里。\n- Android / iOS：在「设置 →\
-        \ 关于」中分享日志，并将日志文件上传到这里（也可以提供 Pastebin 等服务的链接）。\n\n<!-- openanibot:request-logs -->\nEOF\n  fi\nfi\n\nLABEL_SUMMARY=$(jq\
+        \ 关于」中分享日志，并将日志文件上传到这里（也可以提供 Pastebin 等服务的链接）。\n\n<!-- wynimebot:request-logs -->\nEOF\n  fi\nfi\n\nLABEL_SUMMARY=$(jq\
         \ -r 'if (.labels | length) == 0 then \"none\" else (.labels | join(\", \")) end' \"$CLASSIFICATION\")\nREQUEST_LOGS=$(jq\
         \ -r '.request_logs' \"$CLASSIFICATION\")\necho \"Classified issue #$ISSUE_NUMBER as $ISSUE_TYPE with title '$ISSUE_TITLE';\
         \ Priority: $ISSUE_PRIORITY; labels: $LABEL_SUMMARY; request logs: $REQUEST_LOGS\"\n"
   authorize:
-    if: "${{ github.event.sender.type != 'Bot' && github.event.sender.login != 'openanibot' && (\n      (github.event_name\
+    if: "${{ github.event.sender.type != 'Bot' && github.event.sender.login != 'wynimebot' && (\n      (github.event_name\
       \ == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'ready-for-dev') ||\n      (github.event_name\
       \ == 'pull_request_review' && (github.event.review.state == 'changes_requested' || github.event.review.state == 'commented'))\
-      \ ||\n      (github.event_name == 'issue_comment'\n       && (contains(github.event.comment.body, '@openanibot') ||\
-      \ github.event.issue.user.login == 'openanibot'))\n    ) }}"
+      \ ||\n      (github.event_name == 'issue_comment'\n       && (contains(github.event.comment.body, '@wynimebot') ||\
+      \ github.event.issue.user.login == 'wynimebot'))\n    ) }}"
     runs-on: ubuntu-latest
     permissions:
       contents: read

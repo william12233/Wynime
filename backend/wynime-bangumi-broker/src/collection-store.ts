@@ -28,6 +28,7 @@ interface StoredMutationResult {
   revision: number;
   changed: boolean;
   upstreamSynced: boolean;
+  createdAt?: number;
 }
 
 interface StoredMeta {
@@ -38,6 +39,7 @@ interface StoredMeta {
 interface StoredLogEntry {
   recordKey: string;
   revision: number;
+  createdAt?: number;
 }
 
 type CollectionStoreCommand =
@@ -122,7 +124,7 @@ export class CollectionStore {
         if (existing && Object.keys(fields).length === Object.keys(existing.fields).length) continue;
         const revision = ++meta.cursor;
         await tx.put(key, { ...row, fields, revision });
-        await tx.put(logKey(revision), { recordKey: key, revision });
+        await tx.put(logKey(revision), { recordKey: key, revision, createdAt: Date.now() });
       }
       for (const mutation of page.pending ?? []) {
         const id = mutation.mutationId;
@@ -134,7 +136,7 @@ export class CollectionStore {
         const pending = withPendingFields(mutation, fields);
         await tx.put(PENDING_PREFIX + id, pending);
         await tx.put(pendingOrderKey(pending), id);
-        await tx.put(MUTATION_PREFIX + id, { changed: true, revision: row.revision, upstreamSynced: false });
+        await tx.put(MUTATION_PREFIX + id, { changed: true, revision: row.revision, upstreamSynced: false, createdAt: Date.now() });
         meta.pendingCount++;
       }
       await tx.put(META_KEY, meta);
@@ -158,7 +160,7 @@ export class CollectionStore {
         if (!result) {
           const normalized = normalizeMutationClock(mutation, now);
           result = await this.applyMutation(storage, normalized, now, meta, updatedRecords);
-          await storage.put(mutationKey, result);
+          await storage.put(mutationKey, { ...result, createdAt: now });
         }
         accepted.push({ mutationId: mutation.mutationId, revision: result.revision, changed: result.changed });
         if (!result.changed) authoritativeKeys.add(key);
@@ -168,10 +170,14 @@ export class CollectionStore {
         await storage.put(META_KEY, meta);
       }
 
+      await this.pruneExpiredLogs(storage, now);
       const records = await this.readRecords(storage, request, initialMeta.cursor, updatedRecords, authoritativeKeys);
       const pendingChanges = request.mode === "reconcile" && meta.pendingCount > 0
-        ? await this.readPendingBatch(storage)
+        ? await this.readPendingBatch(storage, meta)
         : [];
+      if (meta.pendingCount !== initialMeta.pendingCount) {
+        await storage.put(META_KEY, meta);
+      }
       return {
         cursor: meta.cursor,
         records,
@@ -199,6 +205,13 @@ export class CollectionStore {
       fields: {},
       revision: 0,
     } satisfies StoredRecord;
+    // A field-only edit (rate/comment/...) must not resurrect a tombstoned
+    // subject locally or upstream; re-collecting requires collectionType.
+    if (mutation.kind === "subject" &&
+        current.fields.collectionType?.value === "NOT_COLLECTED" &&
+        !mutation.changedFields.includes("collectionType")) {
+      return { revision: current.revision, changed: false, upstreamSynced: true };
+    }
     const fields = { ...current.fields };
     const replacedMutationIds = new Set<string>();
     const changedFields: string[] = [];
@@ -227,7 +240,7 @@ export class CollectionStore {
     const nextRecord: StoredRecord = { ...current, fields, revision: meta.cursor };
     updatedRecords.set(key, nextRecord);
     await storage.put(key, nextRecord);
-    await storage.put(logKey(meta.cursor), { recordKey: key, revision: meta.cursor } satisfies StoredLogEntry);
+    await storage.put(logKey(meta.cursor), { recordKey: key, revision: meta.cursor, createdAt: now } satisfies StoredLogEntry);
 
     for (const mutationId of replacedMutationIds) {
       const pending = await storage.get<CollectionSyncMutation>(PENDING_PREFIX + mutationId);
@@ -270,7 +283,7 @@ export class CollectionStore {
     });
   }
 
-  private async readPendingBatch(storage: DurableObjectTransaction): Promise<CollectionSyncMutation[]> {
+  private async readPendingBatch(storage: DurableObjectTransaction, meta: StoredMeta): Promise<CollectionSyncMutation[]> {
     // A page of unconfirmed removals must not starve later writes.
     const resume = await storage.get<string>("pending-resume");
     const options = { prefix: PENDING_ORDER_PREFIX, limit: MAX_UPSTREAM_BATCH };
@@ -283,10 +296,46 @@ export class CollectionStore {
     }
     const keys = [...index.values()].map((id) => PENDING_PREFIX + id);
     const pending = await getBatch<CollectionSyncMutation>(storage, keys);
-    return keys.flatMap((key) => {
+    const batch: CollectionSyncMutation[] = [];
+    for (const key of keys) {
       const mutation = pending.get(key);
-      return mutation ? [mutation] : [];
+      if (!mutation) continue;
+      if (mutation.kind === "subject" && !mutation.changedFields.includes("collectionType")) {
+        const record = await storage.get<StoredRecord>(
+          recordKey(mutation.kind, mutation.subjectId, mutation.episodeId));
+        if (record?.fields.collectionType?.value === "NOT_COLLECTED") {
+          // Queued before the tombstone landed; pushing it would resurrect
+          // the collection upstream, so drop it instead.
+          await storage.delete([key, pendingOrderKey(mutation)]);
+          meta.pendingCount = Math.max(0, meta.pendingCount - 1);
+          continue;
+        }
+      }
+      batch.push(mutation);
+    }
+    return batch;
+  }
+
+  /**
+   * Bounded, conservative pruning: at most one page per sync, only entries
+   * stamped older than the retention window. Unstamped entries are kept.
+   * Tombstone records themselves are never pruned here.
+   */
+  private async pruneExpiredLogs(storage: DurableObjectTransaction, now: number): Promise<void> {
+    const cutoff = now - LOG_RETENTION_MS;
+    const logs = await storage.list<StoredLogEntry>({ prefix: LOG_PREFIX, limit: STORAGE_BATCH_SIZE });
+    const expiredLogs = [...logs.entries()]
+      .filter(([, entry]) => entry.createdAt !== undefined && entry.createdAt < cutoff)
+      .map(([key]) => key);
+    if (expiredLogs.length) await storage.delete(expiredLogs);
+    const mutations = await storage.list<StoredMutationResult>({
+      prefix: MUTATION_PREFIX, limit: STORAGE_BATCH_SIZE,
     });
+    const expiredMutations = [...mutations.entries()]
+      .filter(([, result]) =>
+        result.createdAt !== undefined && result.createdAt < cutoff && result.upstreamSynced)
+      .map(([key]) => key);
+    if (expiredMutations.length) await storage.delete(expiredMutations);
   }
 
   private async readRecords(
@@ -534,3 +583,4 @@ function json(value: unknown, status = 200): Response {
 }
 
 const MAX_FUTURE_CLOCK_SKEW_MS = 5 * 60 * 1000;
+const LOG_RETENTION_MS = 180 * 24 * 60 * 60 * 1000;

@@ -1,3 +1,4 @@
+import { clearRemovalJobsForAccount } from "./removal-jobs";
 import type {
   AccountDeviceRecord,
   AccountRecord,
@@ -299,6 +300,9 @@ async function unlinkBangumi(storage: DurableObjectStorage, accountId: string) {
     const account = await tx.get<AccountRecord>(accountKey(accountId));
     if (!account) return { ok: false as const, error: "account_not_found" as const };
     if (account.bangumi) await tx.delete(bangumiLinkKey(account.bangumi.userKey));
+    // The web session and its queued deletions belong to the unlinked
+    // Bangumi account; they must not run against a later link.
+    await clearRemovalJobsForAccount(tx, accountId, Date.now(), false);
     const { bangumi: _removed, ...rest } = account;
     await tx.put(accountKey(accountId), rest);
     return { ok: true as const, account: rest as AccountRecord };
@@ -325,6 +329,11 @@ async function deleteAccount(storage: DurableObjectStorage, accountId: string, g
         "collection-removal:" + encodeURIComponent(account.bangumi.userKey) + ":",
       );
     }
+    await clearRemovalJobsForAccount(tx, accountId, Date.now(), true);
+    await deleteByPrefix(
+      tx,
+      "collection-removal:" + encodeURIComponent("account:" + accountId) + ":",
+    );
     await tx.delete(accountGoogleKey(googleSubHash));
     await tx.delete(accountKey(accountId));
     return {

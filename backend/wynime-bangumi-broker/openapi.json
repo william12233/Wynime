@@ -518,6 +518,168 @@
           }
         }
       }
+    },
+    "/api/v1/account/bangumi/web-session": {
+      "post": {
+        "operationId": "putBangumiWebSession",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BangumiWebSessionUpload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Web session stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BangumiWebSessionStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid web session upload"
+          },
+          "401": {
+            "description": "Session requires refresh"
+          },
+          "409": {
+            "description": "Bangumi account not linked"
+          }
+        }
+      },
+      "get": {
+        "operationId": "getBangumiWebSessionStatus",
+        "responses": {
+          "200": {
+            "description": "Web session status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BangumiWebSessionStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session requires refresh"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteBangumiWebSession",
+        "responses": {
+          "200": {
+            "description": "Web session destroyed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BangumiWebSessionDeleteResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session requires refresh"
+          }
+        }
+      }
+    },
+    "/api/v1/account/bangumi/removal-jobs": {
+      "get": {
+        "operationId": "listBangumiRemovalJobs",
+        "responses": {
+          "200": {
+            "description": "Removal jobs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemovalJobList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session requires refresh"
+          }
+        }
+      }
+    },
+    "/api/v1/account/bangumi/removal-jobs/{subjectId}/retry": {
+      "parameters": [
+        {
+          "name": "subjectId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          }
+        }
+      ],
+      "post": {
+        "operationId": "retryBangumiRemovalJob",
+        "responses": {
+          "200": {
+            "description": "Removal job",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemovalJob"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session requires refresh"
+          },
+          "404": {
+            "description": "Removal job not found"
+          }
+        }
+      }
+    },
+    "/api/v1/account/bangumi/removal-jobs/{subjectId}/cancel": {
+      "parameters": [
+        {
+          "name": "subjectId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          }
+        }
+      ],
+      "post": {
+        "operationId": "cancelBangumiRemovalJob",
+        "responses": {
+          "200": {
+            "description": "Removal job",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemovalJob"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session requires refresh"
+          },
+          "404": {
+            "description": "Removal job not found"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1184,6 +1346,21 @@
           "expiresAt": {
             "type": "integer",
             "format": "int64"
+          },
+          "jobStatus": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "awaiting_auth",
+              "failed",
+              "confirmed",
+              "cancelled"
+            ]
+          },
+          "mutationId": {
+            "type": "string",
+            "nullable": true
           }
         }
       },
@@ -1474,6 +1651,208 @@
             "type": "integer",
             "format": "int32",
             "minimum": 0
+          }
+        }
+      },
+      "BangumiWebSessionCookie": {
+        "type": "object",
+        "required": [
+          "name",
+          "value"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^chii_[a-z0-9_]+$"
+          },
+          "value": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        }
+      },
+      "BangumiWebSessionUpload": {
+        "type": "object",
+        "required": [
+          "cookies"
+        ],
+        "properties": {
+          "cookies": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/BangumiWebSessionCookie"
+            }
+          },
+          "userAgent": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "expiresAt": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "BangumiWebSessionStatus": {
+        "type": "object",
+        "required": [
+          "authorized",
+          "status",
+          "cookieNames",
+          "userAgent",
+          "expiresAtMillis",
+          "lastVerifiedAtMillis",
+          "updatedAtMillis"
+        ],
+        "properties": {
+          "authorized": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "invalid",
+              "missing"
+            ]
+          },
+          "cookieNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "userAgent": {
+            "type": "string",
+            "nullable": true
+          },
+          "expiresAtMillis": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "lastVerifiedAtMillis": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "updatedAtMillis": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "resumedJobs": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "BangumiWebSessionDeleteResponse": {
+        "type": "object",
+        "required": [
+          "ok",
+          "deleted",
+          "pausedJobs"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "pausedJobs": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "RemovalJob": {
+        "type": "object",
+        "required": [
+          "jobId",
+          "subjectId",
+          "mutationId",
+          "status",
+          "attempts",
+          "nextAttemptAtMillis",
+          "createdAtMillis",
+          "updatedAtMillis",
+          "lastError",
+          "confirmedAtMillis",
+          "webUrl"
+        ],
+        "properties": {
+          "jobId": {
+            "type": "string"
+          },
+          "subjectId": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          },
+          "mutationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "awaiting_auth",
+              "failed",
+              "confirmed",
+              "cancelled"
+            ]
+          },
+          "attempts": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "nextAttemptAtMillis": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "createdAtMillis": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "updatedAtMillis": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "lastError": {
+            "type": "string",
+            "nullable": true
+          },
+          "confirmedAtMillis": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "webUrl": {
+            "type": "string"
+          }
+        }
+      },
+      "RemovalJobList": {
+        "type": "object",
+        "required": [
+          "jobs"
+        ],
+        "properties": {
+          "jobs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RemovalJob"
+            }
           }
         }
       }

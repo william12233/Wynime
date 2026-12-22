@@ -11,6 +11,21 @@ import type {
 import { isPlaybackChangeNewer } from "./playback-policy";
 import { executeAccountCommand, type AccountCommand } from "./account-ops";
 import type { CollectionRemoval } from "./collection-removal";
+import {
+  cancelRemovalJob,
+  confirmRemovalJobRecord,
+  deleteWebSession,
+  getRemovalJob,
+  getWebSession,
+  listJobs,
+  nextRemovalAlarmAt,
+  putWebSession,
+  retryRemovalJob,
+  runRemovalJobs,
+  upsertRemovalJob,
+  webSessionStatus,
+  type StoredBangumiWebSession,
+} from "./removal-jobs";
 
 interface StoredPlaybackRecord extends PlaybackServerChange {
   deviceId: string;
@@ -68,6 +83,23 @@ type RpcCommand =
       op: "deleteSession";
       sessionHash: string;
     }
+  | { op: "putWebSession"; record: StoredBangumiWebSession; now: number }
+  | { op: "getWebSessionStatus"; accountId: string }
+  | { op: "deleteWebSession"; accountId: string; now: number }
+  | {
+      op: "upsertRemovalJob";
+      accountId: string;
+      bangumiUserKey: string;
+      subjectId: number;
+      mutationId: string | null;
+      now: number;
+    }
+  | { op: "getRemovalJob"; accountId: string; subjectId: number }
+  | { op: "listRemovalJobs"; accountId: string }
+  | { op: "cancelRemovalJob"; accountId: string; subjectId: number; now: number }
+  | { op: "retryRemovalJob"; accountId: string; subjectId: number; now: number }
+  | { op: "confirmRemovalJob"; accountId: string; subjectId: number; now: number }
+  | { op: "runRemovalJobs"; accountId?: string; limit?: number }
   | {
       op: "playbackSync";
       userKey: string;
@@ -95,8 +127,60 @@ export class ReplayMarker {
     }
   }
 
+  async alarm(): Promise<void> {
+    const result = await runRemovalJobs(this.state.storage, this.env, { limit: 3 });
+    await this.scheduleRemovalAlarm(result.nextAlarmAt);
+  }
+
+  private async scheduleRemovalAlarm(at: number | null): Promise<void> {
+    if (at === null || typeof this.state.storage.setAlarm !== "function") return;
+    const existing = await this.state.storage.getAlarm();
+    const target = Math.max(at, Date.now() + 1000);
+    if (existing === null || target < existing) {
+      await this.state.storage.setAlarm(target);
+    }
+  }
+
   private async execute(command: RpcCommand): Promise<unknown> {
     switch (command.op) {
+      case "putWebSession": {
+        const result = await putWebSession(this.state.storage, command.record, command.now);
+        await this.scheduleRemovalAlarm(await nextRemovalAlarmAt(this.state.storage));
+        return result;
+      }
+      case "getWebSessionStatus":
+        return webSessionStatus(await getWebSession(this.state.storage, command.accountId));
+      case "deleteWebSession":
+        return deleteWebSession(this.state.storage, command.accountId, command.now);
+      case "upsertRemovalJob": {
+        const job = await upsertRemovalJob(this.state.storage, command);
+        await this.scheduleRemovalAlarm(job.nextAttemptAt);
+        return job;
+      }
+      case "getRemovalJob":
+        return getRemovalJob(this.state.storage, command.accountId, command.subjectId);
+      case "listRemovalJobs":
+        return [...(await listJobs(this.state.storage, command.accountId)).values()]
+          .sort((left, right) => right.createdAt - left.createdAt);
+      case "cancelRemovalJob":
+        return cancelRemovalJob(this.state.storage, command.accountId, command.subjectId, command.now);
+      case "retryRemovalJob": {
+        const job = await retryRemovalJob(
+          this.state.storage, command.accountId, command.subjectId, command.now);
+        if (job?.status === "queued") await this.scheduleRemovalAlarm(job.nextAttemptAt);
+        return job;
+      }
+      case "confirmRemovalJob":
+        return confirmRemovalJobRecord(
+          this.state.storage, command.accountId, command.subjectId, command.now);
+      case "runRemovalJobs": {
+        const result = await runRemovalJobs(this.state.storage, this.env, {
+          accountId: command.accountId,
+          limit: command.limit,
+        });
+        await this.scheduleRemovalAlarm(result.nextAlarmAt);
+        return result;
+      }
       case "putCollectionRemoval":
         await this.state.storage.put("collection-removal:" + storageKeyPart(command.userKey) + ":" + command.record.subjectId, command.record);
         return null;

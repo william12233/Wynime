@@ -1,8 +1,16 @@
-import { decryptJson, encryptJson, hashToken, randomToken, type EncryptionKeyRing } from "./crypto";
+import { decryptJson, encryptJson, encryptEnvelopeJson, hashToken, randomToken } from "./crypto";
+import {
+  derivedEncryptionKey,
+  encryptionKeyRing as encryptionKey,
+  exchangeBangumiToken,
+  fetchResponseWithTimeout,
+  fetchWithTimeout,
+} from "./bangumi-api";
 import { CollectionStore, type StoredRecord } from "./collection-store";
 import { ReplayMarker } from "./replay-markers";
 import { MatureLibraryStore, type MatureStoredChange } from "./mature-store";
 import { collectionRemoval } from "./collection-removal";
+import { webSessionAad, webSessionKek, type StoredBangumiWebSession } from "./removal-jobs";
 import type {
   AccountAccessTokenPayload,
   AccountDeviceRecord,
@@ -18,6 +26,7 @@ import type {
   MatureStoredRecord,
   MatureSyncRequest,
   OAuthStateRecord,
+  RemovalJob,
   OAuthTicketRecord,
   PlaybackChange,
   PlaybackSyncRequest,
@@ -29,7 +38,6 @@ export { CollectionStore };
 export { MatureLibraryStore };
 
 const DEFAULT_AUTHORIZE_URL = "https://bgm.tv/oauth/authorize";
-const DEFAULT_TOKEN_URL = "https://bgm.tv/oauth/access_token";
 const DEFAULT_API_BASE_URL = "https://api.bgm.tv";
 const COLLECTION_SYNC_API_VERSION = 1;
 const DEFAULT_APP_LINK_REDIRECT_URI =
@@ -67,7 +75,7 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (removalMatch) {
     const action = removalMatch[2] ? "confirm" : request.method === "POST" ? "start" : "status";
     if (request.method !== (action === "status" ? "GET" : "POST")) throw new HttpError(405, "method_not_allowed");
-    return collectionRemoval(request, env, await authenticateSession(request, env), Number(removalMatch[1]), action, rpc);
+    return handleCollectionRemoval(request, env, Number(removalMatch[1]), action);
   }
   if (url.pathname === "/.well-known/assetlinks.json") {
     return assetLinks(env);
@@ -154,6 +162,21 @@ async function route(request: Request, env: Env): Promise<Response> {
   }
   if (url.pathname === "/api/v1/account/bangumi/access-token" && request.method === "POST") {
     return getBangumiAccessToken(request, env);
+  }
+  if (url.pathname === "/api/v1/account/bangumi/web-session") {
+    if (request.method === "POST") return putBangumiWebSession(request, env);
+    if (request.method === "GET") return getBangumiWebSession(request, env);
+    if (request.method === "DELETE") return deleteBangumiWebSession(request, env);
+    throw new HttpError(405, "method_not_allowed");
+  }
+  if (url.pathname === "/api/v1/account/bangumi/removal-jobs" && request.method === "GET") {
+    return listRemovalJobs(request, env);
+  }
+  const removalJobMatch = /^\/api\/v1\/account\/bangumi\/removal-jobs\/(\d+)\/(retry|cancel)$/.exec(url.pathname);
+  if (removalJobMatch && request.method === "POST") {
+    return removalJobMatch[2] === "retry"
+      ? retryRemovalJobEndpoint(request, env, Number(removalJobMatch[1]))
+      : cancelRemovalJobEndpoint(request, env, Number(removalJobMatch[1]));
   }
   if (url.pathname === "/api/v1/playback/sync" && request.method === "POST") {
     return syncPlayback(request, env);
@@ -373,6 +396,260 @@ async function revokeSession(request: Request, env: Env): Promise<Response> {
   return json({ ok: true });
 }
 
+
+async function handleCollectionRemoval(
+  request: Request,
+  env: Env,
+  subjectId: number,
+  action: "start" | "status" | "confirm",
+): Promise<Response> {
+  let session = await authenticateSession(request, env);
+  const accountId = session.userKey.startsWith("account:")
+    ? session.userKey.slice("account:".length)
+    : null;
+  if (accountId && session.linked) {
+    // Refresh the grant first so confirm does not fail on an expired token.
+    const grant = await activeGrant(env, accountId, session.payloadCiphertext).catch(() => null);
+    if (grant) {
+      session = { ...session, payloadCiphertext: await encryptJson(grant, encryptionKey(env)) };
+    }
+  }
+  const hooks = accountId && session.linked
+    ? {
+        ensureJob: async (targetSubjectId: number, mutationId?: string) => {
+          const grant = await decryptJson<BangumiGrant>(session.payloadCiphertext, encryptionKey(env))
+            .catch(() => null);
+          if (!grant?.userKey?.startsWith("bangumi:")) return null;
+          return rpc<RemovalJob>(env, {
+            op: "upsertRemovalJob",
+            accountId,
+            bangumiUserKey: grant.userKey,
+            subjectId: targetSubjectId,
+            mutationId: mutationId ?? null,
+            now: Date.now(),
+          });
+        },
+        getJob: (targetSubjectId: number) =>
+          rpc<RemovalJob | null>(env, { op: "getRemovalJob", accountId, subjectId: targetSubjectId }),
+        runJobs: async () => {
+          await rpc(env, { op: "runRemovalJobs", accountId, limit: 1 });
+        },
+        confirmJob: async (targetSubjectId: number) => {
+          await rpc(env, {
+            op: "confirmRemovalJob", accountId, subjectId: targetSubjectId, now: Date.now(),
+          });
+        },
+      }
+    : undefined;
+  return collectionRemoval(request, env, session, subjectId, action, rpc, hooks);
+}
+
+/**
+ * Tombstone mutations create deletion jobs; re-collecting cancels them.
+ * Failures are logged and retried from the pending queue on reconcile.
+ */
+async function syncRemovalJobs(
+  env: Env,
+  session: SessionRecord,
+  changes: CollectionSyncMutation[],
+): Promise<void> {
+  if (!session.userKey.startsWith("account:") || !session.linked) return;
+  const relevant = changes.filter(
+    (change) => change.kind === "subject" && change.changedFields.includes("collectionType"));
+  if (relevant.length === 0) return;
+  const accountId = session.userKey.slice("account:".length);
+  try {
+    const grant = await decryptJson<BangumiGrant>(session.payloadCiphertext, encryptionKey(env));
+    if (!grant.userKey?.startsWith("bangumi:")) return;
+    for (const change of relevant) {
+      if (change.collectionType === "NOT_COLLECTED") {
+        await rpc(env, {
+          op: "upsertRemovalJob",
+          accountId,
+          bangumiUserKey: grant.userKey,
+          subjectId: change.subjectId,
+          mutationId: change.mutationId,
+          now: Date.now(),
+        });
+      } else if (change.collectionType) {
+        await rpc(env, {
+          op: "cancelRemovalJob", accountId, subjectId: change.subjectId, now: Date.now(),
+        });
+      }
+    }
+  } catch (error) {
+    console.warn("removal_job_sync_failed", {
+      type: error instanceof Error ? error.message : "unknown",
+    });
+  }
+}
+
+async function runRemovalJobsForSync(
+  env: Env,
+  session: SessionRecord,
+  pendingChanges: CollectionSyncMutation[],
+): Promise<Set<string>> {
+  const confirmed = new Set<string>();
+  if (!session.userKey.startsWith("account:") || !session.linked) return confirmed;
+  const removals = pendingChanges.filter(
+    (mutation) => mutation.kind === "subject" &&
+      mutation.collectionType === "NOT_COLLECTED" &&
+      mutation.changedFields.includes("collectionType"));
+  if (removals.length === 0) return confirmed;
+  const accountId = session.userKey.slice("account:".length);
+  try {
+    await syncRemovalJobs(env, session, removals);
+    const result = await rpc<{
+      processed: Array<{ mutationId: string | null; status: string }>;
+    }>(env, { op: "runRemovalJobs", accountId, limit: 3 });
+    for (const entry of result.processed) {
+      if (entry.status === "confirmed" && entry.mutationId) confirmed.add(entry.mutationId);
+    }
+    // Jobs confirmed by an earlier alarm run also clear their pending entry.
+    for (const mutation of removals) {
+      if (confirmed.has(mutation.mutationId)) continue;
+      const job = await rpc<RemovalJob | null>(env, {
+        op: "getRemovalJob", accountId, subjectId: mutation.subjectId,
+      });
+      if (job?.status === "confirmed") confirmed.add(mutation.mutationId);
+    }
+  } catch (error) {
+    console.warn("removal_job_run_failed", {
+      type: error instanceof Error ? error.message : "unknown",
+    });
+  }
+  return confirmed;
+}
+
+const BANGUMI_COOKIE_NAME = /^chii_[a-z0-9_]+$/i;
+
+async function putBangumiWebSession(request: Request, env: Env): Promise<Response> {
+  const { account } = await authenticateAccount(request, env);
+  if (!account.bangumi) throw new HttpError(409, "bangumi_not_linked");
+  const body = await readJson<{ cookies?: unknown; userAgent?: unknown; expiresAt?: unknown }>(request);
+  if (!Array.isArray(body.cookies) || body.cookies.length === 0 || body.cookies.length > 20) {
+    throw new HttpError(400, "invalid_web_session_cookies");
+  }
+  const cookies: Array<{ name: string; value: string }> = [];
+  for (const entry of body.cookies) {
+    if (!isRecord(entry) || typeof entry.name !== "string" || typeof entry.value !== "string" ||
+        !BANGUMI_COOKIE_NAME.test(entry.name) || entry.value.length === 0 ||
+        entry.value.length > 4096 || /[;\r\n]/.test(entry.value)) {
+      throw new HttpError(400, "invalid_web_session_cookies");
+    }
+    cookies.push({ name: entry.name, value: entry.value });
+  }
+  const userAgent = body.userAgent === undefined || body.userAgent === null
+    ? "Wynime/1.0"
+    : typeof body.userAgent === "string" && body.userAgent.length <= 512 && !/[\r\n]/.test(body.userAgent)
+      ? body.userAgent
+      : null;
+  if (userAgent === null) throw new HttpError(400, "invalid_user_agent");
+  let expiresAt: number | null = null;
+  if (body.expiresAt !== undefined && body.expiresAt !== null) {
+    if (!isSafeNonNegativeInteger(body.expiresAt) ||
+        body.expiresAt <= Date.now() ||
+        body.expiresAt > Date.now() + 400 * 24 * 60 * 60 * 1000) {
+      throw new HttpError(400, "invalid_web_session_expiry");
+    }
+    expiresAt = body.expiresAt;
+  }
+  const now = Date.now();
+  const record: StoredBangumiWebSession = {
+    accountId: account.accountId,
+    bangumiUserKey: account.bangumi.userKey,
+    envelope: await encryptEnvelopeJson(
+      { cookies },
+      webSessionKek(env, account.accountId),
+      webSessionAad(account.accountId),
+    ),
+    cookieNames: cookies.map((cookie) => cookie.name),
+    userAgent,
+    expiresAt,
+    createdAt: now,
+    updatedAt: now,
+    lastVerifiedAt: null,
+    status: "active",
+  };
+  const result = await rpc<{ resumedJobs: number }>(env, {
+    op: "putWebSession", record, now,
+  });
+  const status = await rpc<object>(env, {
+    op: "getWebSessionStatus", accountId: account.accountId,
+  });
+  return json({ ...status, resumedJobs: result.resumedJobs });
+}
+
+async function getBangumiWebSession(request: Request, env: Env): Promise<Response> {
+  const { account } = await authenticateAccount(request, env);
+  return json(await rpc(env, { op: "getWebSessionStatus", accountId: account.accountId }));
+}
+
+async function deleteBangumiWebSession(request: Request, env: Env): Promise<Response> {
+  const { account } = await authenticateAccount(request, env);
+  const result = await rpc<{ deleted: boolean; pausedJobs: number }>(env, {
+    op: "deleteWebSession", accountId: account.accountId, now: Date.now(),
+  });
+  return json({ ok: true, ...result });
+}
+
+function publicRemovalJob(job: RemovalJob) {
+  return {
+    jobId: job.jobId,
+    subjectId: job.subjectId,
+    mutationId: job.mutationId,
+    status: job.status,
+    attempts: job.attempts,
+    nextAttemptAtMillis: job.nextAttemptAt,
+    createdAtMillis: job.createdAt,
+    updatedAtMillis: job.updatedAt,
+    lastError: job.lastError,
+    confirmedAtMillis: job.confirmedAt,
+    webUrl: "https://bgm.tv/subject/" + job.subjectId,
+  };
+}
+
+async function listRemovalJobs(request: Request, env: Env): Promise<Response> {
+  const { account } = await authenticateAccount(request, env);
+  const jobs = await rpc<RemovalJob[]>(env, {
+    op: "listRemovalJobs", accountId: account.accountId,
+  });
+  return json({ jobs: jobs.map(publicRemovalJob) });
+}
+
+async function retryRemovalJobEndpoint(
+  request: Request,
+  env: Env,
+  subjectId: number,
+): Promise<Response> {
+  const { account } = await authenticateAccount(request, env);
+  const job = await rpc<RemovalJob | null>(env, {
+    op: "retryRemovalJob", accountId: account.accountId, subjectId, now: Date.now(),
+  });
+  if (!job) throw new HttpError(404, "removal_job_not_found");
+  if (job.status === "queued") {
+    await rpc(env, { op: "runRemovalJobs", accountId: account.accountId, limit: 1 });
+    const refreshed = await rpc<RemovalJob | null>(env, {
+      op: "getRemovalJob", accountId: account.accountId, subjectId,
+    });
+    if (refreshed) return json(publicRemovalJob(refreshed));
+  }
+  return json(publicRemovalJob(job));
+}
+
+async function cancelRemovalJobEndpoint(
+  request: Request,
+  env: Env,
+  subjectId: number,
+): Promise<Response> {
+  const { account } = await authenticateAccount(request, env);
+  const job = await rpc<RemovalJob | null>(env, {
+    op: "cancelRemovalJob", accountId: account.accountId, subjectId, now: Date.now(),
+  });
+  if (!job) throw new HttpError(404, "removal_job_not_found");
+  return json(publicRemovalJob(job));
+}
+
 async function syncPlayback(request: Request, env: Env): Promise<Response> {
   const session = await authenticateSession(request, env);
   const body = validatePlaybackRequest(await readJson<unknown>(request));
@@ -387,26 +664,6 @@ async function syncPlayback(request: Request, env: Env): Promise<Response> {
 }
 
 
-function encryptionKey(env: Env): EncryptionKeyRing {
-  const version = Number(env.ENCRYPTION_KEY_VERSION);
-  return {
-    current: env.SESSION_ENCRYPTION_KEY,
-    previous: isNonEmptyString(env.SESSION_ENCRYPTION_KEY_PREVIOUS)
-      ? env.SESSION_ENCRYPTION_KEY_PREVIOUS
-      : undefined,
-    version: Number.isSafeInteger(version) && version >= 1 ? version : 1,
-  };
-}
-
-/** Per-account mature key material, separated from session encryption. */
-function matureEncryptionKey(env: Env, accountId: string): EncryptionKeyRing {
-  const ring = encryptionKey(env);
-  return {
-    current: ring.current + ":mature:" + accountId,
-    previous: ring.previous ? ring.previous + ":mature:" + accountId : undefined,
-    version: ring.version,
-  };
-}
 
 async function matureRpc<T>(env: Env, accountId: string, command: object): Promise<T> {
   if (!env.MATURE_LIBRARY_STORES) throw new HttpError(503, "mature_storage_unavailable");
@@ -436,7 +693,7 @@ async function requireMatureAccountId(request: Request, env: Env): Promise<strin
 async function syncMature(request: Request, env: Env): Promise<Response> {
   const accountId = await requireMatureAccountId(request, env);
   const body = validateMatureSyncRequest(await readJson<unknown>(request));
-  const key = matureEncryptionKey(env, accountId);
+  const key = derivedEncryptionKey(env, ":mature:" + accountId);
   const aad = "mature:" + accountId;
   const changes: MatureStoredChange[] = [];
   for (const change of body.changes) {
@@ -676,6 +933,7 @@ async function syncCollections(request: Request, env: Env): Promise<Response> {
     op: "sync",
     request: body,
   });
+  await syncRemovalJobs(env, session, body.changes);
   if (body.mode !== "reconcile") {
     return json(publicCollectionSyncResponse(stored));
   }
@@ -702,8 +960,11 @@ async function syncCollections(request: Request, env: Env): Promise<Response> {
       upstreamStatus: "unavailable",
     }));
   }
-  const syncedMutationIds: string[] = [];
-  const outcomes = await mapWithConcurrency(stored.pendingChanges, 4, async (mutation) => {
+  const confirmedByJob = await runRemovalJobsForSync(env, session, stored.pendingChanges);
+  const pendingToPush = stored.pendingChanges.filter(
+    (mutation) => !confirmedByJob.has(mutation.mutationId));
+  const syncedMutationIds: string[] = [...confirmedByJob];
+  const outcomes = await mapWithConcurrency(pendingToPush, 4, async (mutation) => {
     try {
       await pushCollectionMutation(env, grant, grant.userKey, mutation);
       syncedMutationIds.push(mutation.mutationId);
@@ -834,21 +1095,6 @@ function bangumiEpisodeCollectionType(value: string | null | undefined): number 
   return type;
 }
 
-async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = 5_000): Promise<Response> {
-  const response = await fetchResponseWithTimeout(url, init, timeoutMs);
-  if (!response.ok) throw new Error(`bangumi_http_${response.status}`);
-  return response;
-}
-
-async function fetchResponseWithTimeout(url: string, init: RequestInit, timeoutMs = 5_000): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, { ...init, signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 async function mapWithConcurrency<T, R>(
   values: T[],
@@ -1435,33 +1681,6 @@ async function rotateSession(
     bangumiAccessToken: grant.accessToken,
     expiresAtMillis: grant.expiresAt,
   });
-}
-
-async function exchangeBangumiToken(
-  env: Env,
-  fields: Record<string, string>,
-): Promise<{ accessToken: string; refreshToken: string; expiresAt: number }> {
-  const body = new URLSearchParams({
-    client_id: env.BANGUMI_CLIENT_ID,
-    client_secret: env.BANGUMI_CLIENT_SECRET,
-    ...fields,
-  });
-  const response = await fetch(env.BANGUMI_TOKEN_URL || DEFAULT_TOKEN_URL, {
-    method: "POST",
-    headers: {
-      accept: "application/json",
-      "content-type": "application/x-www-form-urlencoded",
-    },
-    body,
-  });
-  if (!response.ok) throw new Error("Bangumi token exchange failed");
-  const payload = (await response.json()) as Record<string, unknown>;
-  const accessToken = typeof payload.access_token === "string" ? payload.access_token : "";
-  const refreshToken = typeof payload.refresh_token === "string" ? payload.refresh_token : "";
-  if (!accessToken) throw new Error("Bangumi token response is incomplete");
-  const expiresIn = Number(payload.expires_in);
-  const expiresAt = Date.now() + (Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn * 1000 : 30 * 86400000);
-  return { accessToken, refreshToken, expiresAt };
 }
 
 async function fetchBangumiUserKey(env: Env, accessToken: string): Promise<string> {

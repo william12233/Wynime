@@ -1,5 +1,6 @@
 package com.wynime.app.data.persistent
 
+import com.wynime.app.data.repository.user.TokenSave
 import androidx.datastore.core.DataMigration
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
@@ -113,12 +114,12 @@ internal class PlaintextDetectionState {
  * after the first read on the new version the file bytes carry the
  * [TokenEnvelope.PREFIX] and the session is preserved.
  */
-internal class PlaintextTokenMigration<T>(
+internal class PlaintextTokenMigration(
     private val state: PlaintextDetectionState,
-) : DataMigration<T> {
-    override suspend fun shouldMigrate(currentData: T): Boolean = state.plaintextDetected
+) : DataMigration<TokenSave> {
+    override suspend fun shouldMigrate(currentData: TokenSave): Boolean = state.plaintextDetected
 
-    override suspend fun migrate(currentData: T): T = currentData
+    override suspend fun migrate(currentData: TokenSave): TokenSave = currentData.copy(legacyPlaintext = false)
 
     override suspend fun cleanUp() {
         state.plaintextDetected = false
@@ -134,9 +135,9 @@ internal class PlaintextTokenMigration<T>(
  * Encryption failure on write propagates as [TokenCipherException] and
  * leaves the previous file untouched.
  */
-internal expect fun <T> KSerializer<T>.asEncryptedDataStoreSerializer(
-    defaultValue: () -> T,
+internal expect fun KSerializer<TokenSave>.asEncryptedDataStoreSerializer(
+    defaultValue: () -> TokenSave,
     cipher: TokenCipher,
     plaintextState: PlaintextDetectionState,
     format: Json = DataStoreJson,
-): DataStoreSerializer<T>
+): DataStoreSerializer<TokenSave>

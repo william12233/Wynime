@@ -1,5 +1,6 @@
 package com.wynime.app.data.repository.user
 
+import kotlinx.serialization.Transient
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -118,6 +119,8 @@ data class TokenSave internal constructor(
     val accessTokens: AccessTokens? = null,
     val account: AccountSave? = null,
     val usesWynimeAccount: Boolean = false,
+    // DataStore skips equal migration results. This in-memory flag forces the encrypted rewrite.
+    @Transient internal val legacyPlaintext: Boolean = false,
 ) {
     @Serializable
     data class AccountSave(

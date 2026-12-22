@@ -1,5 +1,6 @@
 package com.wynime.app.data.persistent
 
+import com.wynime.app.data.repository.user.TokenSave
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -113,14 +114,15 @@ class TokenEnvelopeTest {
     @Test
     fun migrationTriggersOnlyAfterPlaintextReadAndResets() = runTest {
         val state = PlaintextDetectionState()
-        val migration = PlaintextTokenMigration<String>(state)
-        assertFalse(migration.shouldMigrate("session"))
+        val migration = PlaintextTokenMigration(state)
+        val session = TokenSave(refreshToken = "session")
+        assertFalse(migration.shouldMigrate(session))
 
         state.plaintextDetected = true
-        assertTrue(migration.shouldMigrate("session"))
-        assertEquals("session", migration.migrate("session"))
+        assertTrue(migration.shouldMigrate(session.copy(legacyPlaintext = true)))
+        assertEquals(session, migration.migrate(session.copy(legacyPlaintext = true)))
 
         migration.cleanUp()
-        assertFalse(migration.shouldMigrate("session"))
+        assertFalse(migration.shouldMigrate(session))
     }
 }

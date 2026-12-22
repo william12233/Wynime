@@ -34,7 +34,7 @@ jobs:
         run: |
           echo "jvm.toolchain.version=21" >> local.properties
           chmod +x gradlew
-          ./gradlew assembleDefaultDebug --console=plain -Dfile.encoding=UTF-8 "-Dorg.gradle.jvmargs=-Xmx8g -Dkotlin.daemon.jvm.options=-Xmx6g"
+          ./gradlew :app:android:assembleDefaultDebug -Pwynime.staging=true --console=plain -Dfile.encoding=UTF-8 "-Dorg.gradle.jvmargs=-Xmx8g -Dkotlin.daemon.jvm.options=-Xmx6g"
       - name: Collect APK
         run: |
           mkdir -p preview-out

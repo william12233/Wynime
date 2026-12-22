@@ -199,7 +199,7 @@ internal fun createSelectorFixture(
     )
     return MediaSelectorState(
         mediaSelector = if (verifierStates == null) selector else object : MediaSelector by selector {
-            override val playability = verifierStates
+            override val playability = requireNotNull(verifierStates)
             override val playabilityEnabled = true
         },
         mediaSourceFetchResults = flowOf(sourceResults),

@@ -91,7 +91,7 @@ class JellyfinMediaSource(
             baseUrl = baseUrl,
             username = config[Parameters.username],
             password = config[Parameters.password],
-            deviceId = "animeko-$instanceId",
+            deviceId = "wynime-$instanceId" // NOTE: prefix changed from animeko-; existing Jellyfin/Emby sessions may need re-login,
             client = client,
         )
     } else {

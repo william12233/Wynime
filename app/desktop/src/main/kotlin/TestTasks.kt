@@ -16,6 +16,7 @@ import com.wynime.utils.io.toKtPath
 import com.wynime.utils.logging.error
 import com.wynime.utils.logging.info
 import com.wynime.utils.logging.logger
+import com.wynime.utils.logging.warn
 import org.koin.core.context.GlobalContext
 import org.koin.mp.KoinPlatform
 import org.openani.mediamp.ffmpeg.FFmpegKit
@@ -95,12 +96,18 @@ object TestTasks {
 
     private fun downloadUpdateAndInstall(args: List<String>, context: DesktopContext): Nothing {
         val url = args[0]
+        // Optional second arg: expected SHA-256 (hex) of the downloaded package.
+        val expectedSha256 = args.getOrNull(1)?.lowercase()
+        if (expectedSha256 == null) {
+            logger.warn { "download-update-and-install: no SHA-256 checksum provided; installing unverified package from $url" }
+        }
 
         val result = runBlocking {
             logger.info { "Downloading update from $url" }
             DefaultFileDownloader(clientProvider.get(ScopedHttpClientUserAgent.WYNIME)).download(
                 listOf(url),
                 saveDir = File(".").toKtPath().inSystem,
+                expectedSha256 = expectedSha256,
             ).also {
                 logger.info { "Downloading done" }
             } ?: error("Download failed")

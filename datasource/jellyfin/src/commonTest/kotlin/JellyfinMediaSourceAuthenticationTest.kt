@@ -75,7 +75,7 @@ class JellyfinMediaSourceAuthenticationTest {
                         loginCount++
                         assertEquals(HttpMethod.Post, request.method)
                         assertEquals(
-                            """MediaBrowser Client="Wynime", Device="Wynime", DeviceId="animeko-source-instance", Version="1.0"""",
+                            """MediaBrowser Client="Wynime", Device="Wynime", DeviceId="wynime-source-instance", Version="1.0"""",
                             request.headers[HttpHeaders.Authorization],
                         )
                         assertFalse(request.url.toString().contains("test-password"))
@@ -96,7 +96,7 @@ class JellyfinMediaSourceAuthenticationTest {
                         itemsCount++
                         assertEquals("session-user-id", request.url.parameters["userId"])
                         assertEquals(
-                            """MediaBrowser Client="Wynime", Device="Wynime", DeviceId="animeko-source-instance", Version="1.0", Token="session-token"""",
+                            """MediaBrowser Client="Wynime", Device="Wynime", DeviceId="wynime-source-instance", Version="1.0", Token="session-token"""",
                             request.headers[HttpHeaders.Authorization],
                         )
                         respondJson("""{"Items":[]}""")

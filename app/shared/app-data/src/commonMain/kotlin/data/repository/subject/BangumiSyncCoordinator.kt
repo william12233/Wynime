@@ -1,5 +1,7 @@
 package com.wynime.app.data.repository.subject
 
+import com.wynime.utils.logging.logger
+import com.wynime.utils.logging.warn
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -58,6 +60,7 @@ sealed interface BangumiSyncUiState {
 }
 
 class BangumiSyncCoordinator {
+    private val logger = logger<BangumiSyncCoordinator>()
     private val mutex = Mutex()
     private val _state = MutableStateFlow<BangumiSyncUiState>(BangumiSyncUiState.Idle)
     private var active: ActiveOperation? = null
@@ -105,8 +108,10 @@ class BangumiSyncCoordinator {
                         claim.completion.await()
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (_: Throwable) {
-
+                    } catch (e: Throwable) {
+                        // The awaited operation failed; its own caller observes the
+                        // failure. Log here so the waiter's path is not silent.
+                        logger.warn(e) { "Awaited Bangumi sync operation failed while waiting to start $operation" }
                     }
                 }
 

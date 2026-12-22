@@ -53,10 +53,10 @@ internal class DesktopMediaTraceCapture private constructor(
         private val logger = logger<DesktopMediaTraceCapture>()
 
         fun install(koin: Koin, scope: CoroutineScope): DesktopMediaTraceCapture? {
-            val directory = System.getenv("ANIMEKO_MEDIA_TRACE_DIR")?.takeIf { it.isNotBlank() } ?: return null
-            val duration = (System.getenv("ANIMEKO_MEDIA_TRACE_SECONDS")?.toLongOrNull() ?: 45).seconds
+            val directory = (System.getenv("WYNIME_MEDIA_TRACE_DIR") ?: System.getenv("ANIMEKO_MEDIA_TRACE_DIR"))?.takeIf { it.isNotBlank() } ?: return null
+            val duration = ((System.getenv("WYNIME_MEDIA_TRACE_SECONDS") ?: System.getenv("ANIMEKO_MEDIA_TRACE_SECONDS"))?.toLongOrNull() ?: 45).seconds
             require(duration.isPositive() && duration.isFinite())
-            val episodes = System.getenv("ANIMEKO_MEDIA_TRACE_EPISODES").orEmpty()
+            val episodes = (System.getenv("WYNIME_MEDIA_TRACE_EPISODES") ?: System.getenv("ANIMEKO_MEDIA_TRACE_EPISODES")).orEmpty()
                 .split(',').filter { it.isNotBlank() }.map { value ->
                     val ids = value.split(':')
                     require(ids.size == 2) { "Expected subjectId:episodeId" }

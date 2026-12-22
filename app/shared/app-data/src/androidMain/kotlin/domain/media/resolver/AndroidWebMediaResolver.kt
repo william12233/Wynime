@@ -2,6 +2,8 @@ package com.wynime.app.domain.media.resolver
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -13,7 +15,6 @@ import androidx.compose.runtime.DisposableEffect
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -195,9 +196,8 @@ class AndroidWebViewVideoExtractor(
     ): WebView = WebView(context).apply {
         val webView = this
         deferred.invokeOnCompletion {
-            GlobalScope.launch(Dispatchers.Main.immediate) {
-                webView.destroy()
-            }
+            // WebView must be destroyed on the main thread; post instead of GlobalScope.
+            Handler(Looper.getMainLooper()).post { webView.destroy() }
         }
         webView.settings.javaScriptEnabled = true
         webView.settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE

@@ -625,7 +625,7 @@ private fun holdingInstanceMatrixSequence() = sequence {
 }
 
 fun createAppRootCoroutineScope(): CoroutineScope {
-    val logger = logger("ani-root")
+    val logger = logger("wynime-root")
     return CoroutineScope(
         CoroutineExceptionHandler { coroutineContext, throwable ->
             logger.warn(throwable) {

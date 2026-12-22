@@ -386,16 +386,22 @@ class WynimeCloudClient(
     }
 
     companion object {
-        var brokerHost: String = "wynime-bangumi-broker.wzhou785.workers.dev"
+        // Single source of truth for broker hosts. To move to a custom domain,
+        // change these two constants (and the matching gradle.properties values
+        // used by Android app-links); see docs/broker-domain.md.
+        const val PRODUCTION_BROKER_HOST = "wynime-bangumi-broker.wzhou785.workers.dev"
+        const val STAGING_BROKER_HOST = "wynime-bangumi-broker-staging.wzhou785.workers.dev"
+
+        var brokerHost: String = PRODUCTION_BROKER_HOST
             private set
 
-        val staging: Boolean get() = brokerHost == "wynime-bangumi-broker-staging.wzhou785.workers.dev"
+        val staging: Boolean get() = brokerHost == STAGING_BROKER_HOST
 
         fun storageName(name: String): String =
             if (staging) "staging-$name" else name
 
         fun useStaging() {
-            brokerHost = "wynime-bangumi-broker-staging.wzhou785.workers.dev"
+            brokerHost = STAGING_BROKER_HOST
         }
 
         private val BASE_URL get() = "https://$brokerHost"

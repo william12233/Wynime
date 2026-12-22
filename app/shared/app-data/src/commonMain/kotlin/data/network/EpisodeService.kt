@@ -27,6 +27,8 @@ import com.wynime.datasources.bangumi.next.models.BangumiNextEpisodeType
 import com.wynime.datasources.bangumi.processing.toCollectionType
 import com.wynime.datasources.bangumi.processing.toEpisodeCollectionType
 import com.wynime.utils.coroutines.IO_
+import com.wynime.utils.logging.logger
+import com.wynime.utils.logging.warn
 import com.wynime.utils.platform.currentTimeMillis
 import com.wynime.utils.serialization.BigNum
 import kotlin.coroutines.CoroutineContext
@@ -62,6 +64,7 @@ class EpisodeServiceImpl(
     private val bangumiApi: BangumiApiProvider,
     private val ioDispatcher: CoroutineContext = Dispatchers.IO_,
 ) : EpisodeService {
+    private val logger = logger<EpisodeServiceImpl>()
 
     override suspend fun getEpisodeCollectionInfosPaged(
         subjectId: Int,
@@ -168,7 +171,8 @@ class EpisodeServiceImpl(
             episode.toEpisodeCollectionInfoFromNext()
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            logger.warn(e) { "Next-episode fallback failed for subject $subjectId episode $episodeId; rethrowing original error" }
             throw originalError
         }
     }

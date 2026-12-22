@@ -159,12 +159,12 @@ data class ServerListFeatureConfig(
     }
 
     companion object {
-        const val MAGIC_ANI_SERVER_HOST = "MAGIC_ANI_SERVER"
-        const val MAGIC_ANI_SERVER = "https://$MAGIC_ANI_SERVER_HOST/"
+        const val MAGIC_WYNIME_SERVER_HOST = "MAGIC_WYNIME_SERVER"
+        const val MAGIC_WYNIME_SERVER = "https://$MAGIC_WYNIME_SERVER_HOST/"
 
         val Default = ServerListFeatureConfig(
             serviceServerRules = WynimeServerRule(
-                hostMatches = setOf(MAGIC_ANI_SERVER_HOST),
+                hostMatches = setOf(MAGIC_WYNIME_SERVER_HOST),
             ),
         )
     }

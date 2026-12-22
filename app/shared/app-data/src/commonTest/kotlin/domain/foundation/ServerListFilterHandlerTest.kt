@@ -16,7 +16,7 @@ import kotlin.test.*
 class ServerListFeatureHandlerTest {
 
     private fun defaultConfig(
-        hostMatches: Set<String> = setOf(ServerListFeatureConfig.MAGIC_ANI_SERVER_HOST),
+        hostMatches: Set<String> = setOf(ServerListFeatureConfig.MAGIC_WYNIME_SERVER_HOST),
     ) = ServerListFeatureConfig(
         serviceServerRules = ServerListFeatureConfig.WynimeServerRule(
             hostMatches = hostMatches,
@@ -92,7 +92,7 @@ class ServerListFeatureHandlerTest {
             }
         }
 
-        val response = client.get("https://${ServerListFeatureConfig.MAGIC_ANI_SERVER_HOST}/test")
+        val response = client.get("https://${ServerListFeatureConfig.MAGIC_WYNIME_SERVER_HOST}/test")
         assertEquals(HttpStatusCode.OK, response.status)
         assertEquals("OK from first server", response.bodyAsText())
     }
@@ -139,7 +139,7 @@ class ServerListFeatureHandlerTest {
             }
         }
 
-        val response = client.get("https://${ServerListFeatureConfig.MAGIC_ANI_SERVER_HOST}/someApi")
+        val response = client.get("https://${ServerListFeatureConfig.MAGIC_WYNIME_SERVER_HOST}/someApi")
         assertEquals(HttpStatusCode.OK, response.status, "Expected to eventually succeed on the third server")
         assertEquals("success from ok.com", response.bodyAsText())
 
@@ -166,7 +166,7 @@ class ServerListFeatureHandlerTest {
             }
         }
 
-        val response = client.get("https://${ServerListFeatureConfig.MAGIC_ANI_SERVER_HOST}/failAll")
+        val response = client.get("https://${ServerListFeatureConfig.MAGIC_WYNIME_SERVER_HOST}/failAll")
 
         assertEquals(HttpStatusCode.GatewayTimeout, response.status)
         assertEquals("fail2", response.bodyAsText(), "Expected body from the last call")
@@ -186,7 +186,7 @@ class ServerListFeatureHandlerTest {
         }
 
         val ex = assertFailsWith<IllegalStateException> {
-            client.get("https://${ServerListFeatureConfig.MAGIC_ANI_SERVER_HOST}/api")
+            client.get("https://${ServerListFeatureConfig.MAGIC_WYNIME_SERVER_HOST}/api")
         }
         assertTrue(ex.message.orEmpty().contains("No server URL to try for ani server request"))
     }
@@ -231,7 +231,7 @@ class ServerListFeatureHandlerTest {
         }
 
         val ex = assertFailsWith<CancellationException> {
-            client.get("https://${ServerListFeatureConfig.MAGIC_ANI_SERVER_HOST}/someApi")
+            client.get("https://${ServerListFeatureConfig.MAGIC_WYNIME_SERVER_HOST}/someApi")
         }
         assertEquals("User canceled", ex.message)
     }
@@ -313,15 +313,15 @@ class ServerListFeatureHandlerTest {
             }
         }
 
-        val r1 = client.get("https://${ServerListFeatureConfig.MAGIC_ANI_SERVER_HOST}/req1")
+        val r1 = client.get("https://${ServerListFeatureConfig.MAGIC_WYNIME_SERVER_HOST}/req1")
         assertEquals(HttpStatusCode.OK, r1.status)
         assertEquals("ok2", r1.bodyAsText())
 
-        val r2 = client.get("https://${ServerListFeatureConfig.MAGIC_ANI_SERVER_HOST}/req2")
+        val r2 = client.get("https://${ServerListFeatureConfig.MAGIC_WYNIME_SERVER_HOST}/req2")
         assertEquals(HttpStatusCode.OK, r2.status)
         assertEquals("ok3", r2.bodyAsText())
 
-        val r3 = client.get("https://${ServerListFeatureConfig.MAGIC_ANI_SERVER_HOST}/req3")
+        val r3 = client.get("https://${ServerListFeatureConfig.MAGIC_WYNIME_SERVER_HOST}/req3")
         assertEquals(HttpStatusCode.OK, r3.status)
         assertEquals("ok1", r3.bodyAsText())
 

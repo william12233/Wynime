@@ -96,7 +96,8 @@ class EpisodeCollectionRepository(
                                 episodeService.getEpisodeInfoById(subjectId, episodeId)
                             } catch (e: CancellationException) {
                                 throw e
-                            } catch (_: Exception) {
+                            } catch (e: Exception) {
+                                logger.warn(e) { "Initial episode info load failed for subject $subjectId episode $episodeId" }
                                 null
                             }?.also { info ->
                                 val initial = EpisodeCollectionInfo(info, UnifiedCollectionType.NOT_COLLECTED)

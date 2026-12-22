@@ -4,8 +4,8 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.DelicateCoroutinesApi
-import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,7 +15,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
-import kotlinx.coroutines.launch
 import com.wynime.app.data.models.preference.MediaSelectorSettings
 import com.wynime.app.domain.media.TestMediaList
 import com.wynime.app.domain.media.fetch.MediaSourceFetchResult
@@ -247,10 +246,12 @@ private class TestMediaSourceResult(
     override val results: SharedFlow<List<Media>> = MutableStateFlow(results)
     private val restartCount = atomic(0)
 
-    @OptIn(DelicateCoroutinesApi::class)
+    // Preview/test double: own scope instead of GlobalScope.
+    private val scope = CoroutineScope(SupervisorJob())
+
     override fun restart() {
         state.value = MediaSourceFetchState.Working
-        GlobalScope.launch {
+        scope.launch {
             delay(3000)
             state.value = MediaSourceFetchState.Succeed(restartCount.incrementAndGet())
         }

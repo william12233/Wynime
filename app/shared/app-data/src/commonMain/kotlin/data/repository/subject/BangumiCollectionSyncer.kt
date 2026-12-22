@@ -25,6 +25,7 @@ import com.wynime.cloud.models.CollectionSyncResponse
 import com.wynime.datasources.api.topic.UnifiedCollectionType
 import com.wynime.utils.logging.info
 import com.wynime.utils.logging.logger
+import com.wynime.utils.logging.warn
 import com.wynime.utils.platform.currentTimeMillis
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
@@ -586,7 +587,8 @@ class BangumiCollectionSyncer(
                     metadata.getCloudSubjectMetadata(id)
                 } catch (e: CancellationException) {
                     throw e
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    logger.warn(e) { "Cloud subject metadata fetch failed for subject $id; will retry on a later sync" }
                     null
                 }
                 check(tokenRepository.currentSyncToken() == token) { "Cloud session changed during collection sync" }

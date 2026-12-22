@@ -1,6 +1,5 @@
 package com.wynime.app.ui.profile.auth
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.size
@@ -17,10 +16,7 @@ import com.wynime.app.platform.LocalContext
 import com.wynime.app.platform.navigation.rememberAsyncBrowserNavigator
 import com.wynime.app.ui.foundation.icons.WynimeIcons
 import com.wynime.app.ui.foundation.icons.GithubMark
-import com.wynime.app.ui.foundation.icons.QqRoundedOutline
-import com.wynime.app.ui.foundation.icons.Telegram
 import com.wynime.app.ui.lang.Lang
-import com.wynime.app.ui.lang.settings_about_qq_group
 import com.wynime.app.ui.lang.settings_about_website
 import com.wynime.app.ui.settings.tabs.WynimeHelperDestination
 import org.jetbrains.compose.resources.stringResource
@@ -34,7 +30,6 @@ fun WynimeContactList(
     val browserNavigator = rememberAsyncBrowserNavigator()
     val context = LocalContext.current
     val websiteText = stringResource(Lang.settings_about_website)
-    val qqGroupText = stringResource(Lang.settings_about_qq_group)
 
     FlowRow(
         modifier,
@@ -60,27 +55,5 @@ fun WynimeContactList(
             label = { Text(websiteText) },
         )
 
-        SuggestionChip(
-            { browserNavigator.openJoinGroup(context) },
-            icon = {
-                Icon(
-                    WynimeIcons.QqRoundedOutline,
-                    qqGroupText,
-                    Modifier.size(ContactIconSize),
-                )
-            },
-            label = { Text(qqGroupText) },
-        )
-
-        SuggestionChip(
-            { browserNavigator.openJoinTelegram(context) },
-            icon = {
-                Image(
-                    WynimeIcons.Telegram, "Telegram",
-                    Modifier.size(ContactIconSize),
-                )
-            },
-            label = { Text("Telegram") },
-        )
     }
 }

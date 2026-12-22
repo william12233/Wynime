@@ -11,8 +11,6 @@ import com.wynime.app.platform.navigation.rememberAsyncBrowserNavigator
 import com.wynime.app.ui.lang.Lang
 import com.wynime.app.ui.lang.settings_help_feedback
 import com.wynime.app.ui.lang.settings_help_github
-import com.wynime.app.ui.lang.settings_help_qq
-import com.wynime.app.ui.lang.settings_help_telegram
 import com.wynime.app.ui.lang.settings_help_website
 import org.jetbrains.compose.resources.stringResource
 
@@ -37,14 +35,6 @@ fun HelpDropdown(
     val context = LocalContext.current
 
     DropdownMenu(expanded, onDismissRequest, modifier) {
-        DropdownMenuItem(
-            text = { Text(stringResource(Lang.settings_help_qq)) },
-            onClick = { browserNavigator.openJoinGroup(context) },
-        )
-        DropdownMenuItem(
-            text = { Text(stringResource(Lang.settings_help_telegram)) },
-            onClick = { browserNavigator.openJoinTelegram(context) },
-        )
         DropdownMenuItem(
             text = { Text(stringResource(Lang.settings_help_github)) },
             onClick = { browserNavigator.openBrowser(context, WynimeHelperDestination.GITHUB_HOME) },

@@ -9,3 +9,13 @@ SESSION_ENCRYPTION_KEY=replace-with-a-long-random-secret
 # ANDROID_APP_PACKAGES=me.him188.ani,me.him188.ani.tv
 # ANDROID_APP_SHA256_CERT_FINGERPRINTS=AA:BB:CC:...
 # The singular names remain supported for one package/fingerprint deployments.
+# SESSION_ENCRYPTION_KEY must be at least 32 characters. For rotation, move
+# the old secret to SESSION_ENCRYPTION_KEY_PREVIOUS, set a new
+# SESSION_ENCRYPTION_KEY, and increment ENCRYPTION_KEY_VERSION.
+# SESSION_ENCRYPTION_KEY_PREVIOUS=
+# ENCRYPTION_KEY_VERSION=1
+# Optional: registered Google callback URL (defaults to the app-link URI),
+# browser origins allowed by CORS (comma-separated), Bangumi web base URL.
+# GOOGLE_CALLBACK_URL=
+# CORS_ALLOWED_ORIGINS=
+# BANGUMI_WEB_BASE_URL=https://bgm.tv

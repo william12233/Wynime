@@ -88,7 +88,7 @@ function createEnv() {
     MATURE_LIBRARY_STORES: collectionNamespace,
     BANGUMI_CLIENT_ID: "test-client",
     BANGUMI_CLIENT_SECRET: "test-secret",
-    SESSION_ENCRYPTION_KEY: "test-session-encryption-key",
+    SESSION_ENCRYPTION_KEY: "test-session-encryption-key-0123456789",
     BANGUMI_AUTHORIZE_URL: "https://bgm.tv/oauth/authorize",
     BANGUMI_TOKEN_URL: "https://mock.bangumi.test/access_token",
     BANGUMI_API_BASE_URL: "https://mock.bangumi.test",

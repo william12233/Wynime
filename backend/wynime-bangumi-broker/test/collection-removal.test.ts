@@ -3,7 +3,7 @@ import { collectionRemoval, type CollectionRemoval } from "../src/collection-rem
 import { encryptJson } from "../src/crypto";
 import type { Env, SessionRecord } from "../src/protocol";
 
-const env = { SESSION_ENCRYPTION_KEY: "test-session-encryption-key", BANGUMI_API_BASE_URL: "https://bangumi.test" } as Env;
+const env = { SESSION_ENCRYPTION_KEY: "test-session-encryption-key-0123456789", BANGUMI_API_BASE_URL: "https://bangumi.test" } as Env;
 const storage = new Map<string, CollectionRemoval>();
 const rpc = async <T>(_: Env, command: any): Promise<T> => {
   const key = `${command.userKey}:${command.subjectId ?? command.record.subjectId}`;

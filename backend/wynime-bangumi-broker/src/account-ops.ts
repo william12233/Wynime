@@ -179,6 +179,7 @@ async function rotateAccountSession(
       usedAt: command.now,
     } satisfies UsedSessionRecord);
     await tx.put(accountSessionKey(command.newSessionHash), next);
+    await pruneUsedSessions(tx, command.now);
     const devices = await readDevices(tx, current.accountId);
     await tx.put(
       accountDevicesKey(current.accountId),
@@ -330,6 +331,7 @@ async function deleteAccount(storage: DurableObjectStorage, accountId: string, g
       );
     }
     await clearRemovalJobsForAccount(tx, accountId, Date.now(), true);
+    await deleteUsedSessionsForAccount(tx, accountId);
     await deleteByPrefix(
       tx,
       "collection-removal:" + encodeURIComponent("account:" + accountId) + ":",
@@ -341,6 +343,41 @@ async function deleteAccount(storage: DurableObjectStorage, accountId: string, g
       bangumiUserKey: account.bangumi?.userKey,
     };
   });
+}
+
+const USED_SESSION_RETENTION_MS = 180 * 24 * 60 * 60 * 1000;
+
+/**
+ * Reuse markers only need to outlive the refresh token they came from.
+ * Pruning is bounded to one page per rotation.
+ */
+async function pruneUsedSessions(storage: AccountStorage, now: number) {
+  const page = await storage.list<UsedSessionRecord>({
+    prefix: "account-session-used:",
+    limit: 128,
+  });
+  const expired = [...page.entries()]
+    .filter(([, record]) => record.usedAt < now - USED_SESSION_RETENTION_MS)
+    .map(([key]) => key);
+  if (expired.length) await storage.delete(expired);
+}
+
+async function deleteUsedSessionsForAccount(storage: AccountStorage, accountId: string) {
+  let startAfter: string | undefined;
+  for (let pageIndex = 0; pageIndex < 50; pageIndex++) {
+    const page = await storage.list<UsedSessionRecord>({
+      prefix: "account-session-used:",
+      startAfter,
+      limit: 128,
+    });
+    if (page.size === 0) break;
+    const keys = [...page.entries()]
+      .filter(([, record]) => record.accountId === accountId)
+      .map(([key]) => key);
+    if (keys.length) await storage.delete(keys);
+    startAfter = [...page.keys()].pop();
+    if (page.size < 128) break;
+  }
 }
 
 async function revokeDeviceFamily(

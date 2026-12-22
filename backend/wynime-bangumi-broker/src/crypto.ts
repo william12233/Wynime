@@ -149,8 +149,8 @@ export function decodeBase64Url(value: string): Uint8Array {
 }
 
 async function deriveKey(secret: string): Promise<CryptoKey> {
-  if (secret.trim().length < 16) {
-    throw new Error("SESSION_ENCRYPTION_KEY must be configured");
+  if (secret.trim().length < 32) {
+    throw new Error("SESSION_ENCRYPTION_KEY must be at least 32 characters");
   }
   const digest = await crypto.subtle.digest("SHA-256", textEncoder.encode(secret));
   return crypto.subtle.importKey(

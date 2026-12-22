@@ -1496,8 +1496,7 @@
             "type": "string",
             "nullable": true,
             "enum": [
-              "S256",
-              null
+              "S256"
             ]
           }
         }

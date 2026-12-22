@@ -12,8 +12,8 @@ describe("broker crypto", () => {
 
   it("round-trips encrypted session payloads", async () => {
     const value = { userKey: "bangumi:42", expiresAt: 1234 };
-    const encrypted = await encryptJson(value, "test-session-encryption-key");
+    const encrypted = await encryptJson(value, "test-session-encryption-key-0123456789");
     expect(encrypted).not.toContain("bangumi:42");
-    await expect(decryptJson<typeof value>(encrypted, "test-session-encryption-key")).resolves.toEqual(value);
+    await expect(decryptJson<typeof value>(encrypted, "test-session-encryption-key-0123456789")).resolves.toEqual(value);
   });
 });

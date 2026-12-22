@@ -4,21 +4,8 @@ import androidx.datastore.core.DataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import com.wynime.utils.platform.Uuid
 import kotlin.time.Clock
-
-/**
- * 成熟模式同步通道，對應帳號同步的 mature.favorite / mature.history 命名空間。
- *
- * 本地儲存是第一寫入點；同步通道把紀錄（含刪除墓碑）推到伺服器並拉回其他裝置的變更。
- * 整合點：後端 mature 命名空間與客戶端同步介面合併後提供實作並在 DI 綁定；
- * 未綁定時收藏與歷史只存在本機。
- */
-interface MatureSyncGateway {
-    suspend fun pushFavorite(favorite: MatureFavorite)
-    suspend fun pushHistory(entry: MatureHistoryEntry)
-    suspend fun pullFavorites(): List<MatureFavorite>
-    suspend fun pullHistory(): List<MatureHistoryEntry>
-}
 
 interface MatureLibraryRepository {
     /** 未刪除的收藏，依加入時間新到舊。 */
@@ -38,14 +25,24 @@ interface MatureLibraryRepository {
     suspend fun removeSearchHistory(keyword: String)
     suspend fun clearSearchHistory()
 
-    /** 拉取遠端收藏與歷史並以 updatedAt 做紀錄層級 last-write-wins 合併。無同步通道時不做事。 */
-    suspend fun syncFromRemote()
+    /**
+     * 詳情頁載入後回填收藏/歷史的顯示快照（標題、封面、transform）。
+     * 舊紀錄缺 transform 時靠此補齊再同步；歷史不更動進度與 updatedAt，
+     * 避免舊進度蓋掉其他裝置較新的進度。
+     */
+    suspend fun refreshSnapshotsFromDetail(card: MatureSubjectCard)
 }
 
+/**
+ * 成熟模式本機儲存：本機寫入是第一寫入點，每次收藏/歷史變更同時
+ * 把待傳變更持久化入佇列，再通知同步器請求同步。同步失敗不影響
+ * 本機操作；搜尋紀錄只存本機，不入同步佇列。
+ */
 class DataStoreMatureLibraryRepository(
     private val store: DataStore<MatureLibraryData>,
-    private val syncGateway: MatureSyncGateway? = null,
+    private val onLocalChange: () -> Unit = {},
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val mutationIdProvider: () -> String = { Uuid.randomString() },
 ) : MatureLibraryRepository {
     override val favorites: Flow<List<MatureFavorite>> = store.data.map { data ->
         data.favorites.filter { !it.deleted }.sortedByDescending { it.addedAt }
@@ -62,7 +59,6 @@ class DataStoreMatureLibraryRepository(
 
     override suspend fun addFavorite(card: MatureSubjectCard) {
         val timestamp = now()
-        var saved: MatureFavorite? = null
         store.updateData { data ->
             val existing = data.favorites.firstOrNull { it.ref == card.ref }
             val favorite = MatureFavorite(
@@ -74,57 +70,69 @@ class DataStoreMatureLibraryRepository(
                 updatedAt = timestamp,
                 deleted = false,
             )
-            saved = favorite
             data.copy(
                 favorites = data.favorites.filter { it.ref != card.ref } + favorite,
+                pendingOps = data.pendingOps.enqueueMatureOp(
+                    favorite.toPendingOp(mutationIdProvider()),
+                ),
             )
         }
-        saved?.let { syncGateway?.pushFavorite(it) }
+        onLocalChange()
     }
 
     override suspend fun removeFavorite(ref: MatureSubjectRef) {
         val timestamp = now()
-        var tombstone: MatureFavorite? = null
+        var changed = false
         store.updateData { data ->
             val existing = data.favorites.firstOrNull { it.ref == ref }
             if (existing == null) {
                 data
             } else {
-                val updated = existing.copy(updatedAt = timestamp, deleted = true)
-                tombstone = updated
+                changed = true
+                val tombstone = existing.copy(updatedAt = timestamp, deleted = true)
                 data.copy(
-                    favorites = data.favorites.filter { it.ref != ref } + updated,
+                    favorites = data.favorites.filter { it.ref != ref } + tombstone,
+                    pendingOps = data.pendingOps.enqueueMatureOp(
+                        tombstone.toPendingOp(mutationIdProvider()),
+                    ),
                 )
             }
         }
-        tombstone?.let { syncGateway?.pushFavorite(it) }
+        if (changed) onLocalChange()
     }
 
     override suspend fun recordHistory(entry: MatureHistoryEntry) {
+        val saved = entry.copy(deleted = false)
         store.updateData { data ->
             data.copy(
-                history = data.history.filter { it.ref != entry.ref } + entry.copy(deleted = false),
+                history = data.history.filter { it.ref != entry.ref } + saved,
+                pendingOps = data.pendingOps.enqueueMatureOp(
+                    saved.toPendingOp(mutationIdProvider()),
+                ),
             )
         }
-        syncGateway?.pushHistory(entry.copy(deleted = false))
+        onLocalChange()
     }
 
     override suspend fun removeHistory(ref: MatureSubjectRef) {
         val timestamp = now()
-        var tombstone: MatureHistoryEntry? = null
+        var changed = false
         store.updateData { data ->
             val existing = data.history.firstOrNull { it.ref == ref }
             if (existing == null) {
                 data
             } else {
-                val updated = existing.copy(updatedAt = timestamp, deleted = true)
-                tombstone = updated
+                changed = true
+                val tombstone = existing.copy(updatedAt = timestamp, deleted = true)
                 data.copy(
-                    history = data.history.filter { it.ref != ref } + updated,
+                    history = data.history.filter { it.ref != ref } + tombstone,
+                    pendingOps = data.pendingOps.enqueueMatureOp(
+                        tombstone.toPendingOp(mutationIdProvider()),
+                    ),
                 )
             }
         }
-        tombstone?.let { syncGateway?.pushHistory(it) }
+        if (changed) onLocalChange()
     }
 
     override suspend fun addSearchHistory(keyword: String) {
@@ -148,16 +156,57 @@ class DataStoreMatureLibraryRepository(
         store.updateData { it.copy(searchHistory = emptyList()) }
     }
 
-    override suspend fun syncFromRemote() {
-        val gateway = syncGateway ?: return
-        val remoteFavorites = gateway.pullFavorites()
-        val remoteHistory = gateway.pullHistory()
+    override suspend fun refreshSnapshotsFromDetail(card: MatureSubjectCard) {
+        var changed = false
         store.updateData { data ->
-            data.copy(
-                favorites = mergeByRef(data.favorites, remoteFavorites, { it.ref }, { it.updatedAt }),
-                history = mergeByRef(data.history, remoteHistory, { it.ref }, { it.updatedAt }),
+            var pendingOps = data.pendingOps
+            val favorites = data.favorites.map { favorite ->
+                if (favorite.ref != card.ref || favorite.deleted ||
+                    (favorite.title == card.title && favorite.coverUrl == card.coverUrl &&
+                        favorite.coverTransform == card.coverTransform)
+                ) {
+                    favorite
+                } else {
+                    changed = true
+                    val updated = favorite.copy(
+                        title = card.title,
+                        coverUrl = card.coverUrl,
+                        coverTransform = card.coverTransform,
+                        updatedAt = now(),
+                    )
+                    pendingOps = pendingOps.enqueueMatureOp(
+                        updated.toPendingOp(mutationIdProvider()),
+                    )
+                    updated
+                }
+            }
+            val history = data.history.map { entry ->
+                if (entry.ref != card.ref || entry.deleted ||
+                    entry.coverTransform != null || card.coverTransform == null
+                ) {
+                    entry
+                } else {
+                    changed = true
+                    val updated = entry.copy(
+                        title = card.title,
+                        coverUrl = card.coverUrl,
+                        coverTransform = card.coverTransform,
+                    )
+                    // updatedAt 不變：待傳變更以原 modifiedAt 入佇列，
+                    // 已有較新進度待傳時 enqueue 會保留較新者。
+                    pendingOps = pendingOps.enqueueMatureOp(
+                        updated.toPendingOp(mutationIdProvider()),
+                    )
+                    updated
+                }
+            }
+            if (!changed) data else data.copy(
+                favorites = favorites,
+                history = history,
+                pendingOps = pendingOps,
             )
         }
+        if (changed) onLocalChange()
     }
 
     private companion object {

@@ -24,42 +24,42 @@ class MatureLibraryRepositoryTest {
         }
     }
 
-    private class RecordingSyncGateway : MatureSyncGateway {
-        val pushedFavorites = mutableListOf<MatureFavorite>()
-        val pushedHistory = mutableListOf<MatureHistoryEntry>()
-        var remoteFavorites: List<MatureFavorite> = emptyList()
-        var remoteHistory: List<MatureHistoryEntry> = emptyList()
-
-        override suspend fun pushFavorite(favorite: MatureFavorite) {
-            pushedFavorites += favorite
-        }
-
-        override suspend fun pushHistory(entry: MatureHistoryEntry) {
-            pushedHistory += entry
-        }
-
-        override suspend fun pullFavorites(): List<MatureFavorite> = remoteFavorites
-        override suspend fun pullHistory(): List<MatureHistoryEntry> = remoteHistory
-    }
-
     private val card = MatureSubjectCard(
         ref = MatureSubjectRef("plugin-a", "subject-1"),
         title = "作品一",
         coverUrl = "https://example.com/cover.jpg",
     )
 
+    private fun repository(
+        store: InMemoryDataStore<MatureLibraryData>,
+        now: () -> Long,
+        onLocalChange: () -> Unit = {},
+    ): DataStoreMatureLibraryRepository {
+        var sequence = 0
+        return DataStoreMatureLibraryRepository(
+            store = store,
+            onLocalChange = onLocalChange,
+            now = now,
+            mutationIdProvider = { "mutation-${++sequence}" },
+        )
+    }
+
     @Test
-    fun `favorite add and remove keeps a tombstone and pushes to sync`() = runTest {
+    fun `favorite add and remove keeps a tombstone and queues pending ops`() = runTest {
         val store = InMemoryDataStore(MatureLibraryData.Empty)
-        val gateway = RecordingSyncGateway()
         var now = 100L
-        val repository = DataStoreMatureLibraryRepository(store, gateway) { now }
+        var localChanges = 0
+        val repository = repository(store, { now }) { localChanges++ }
 
         repository.addFavorite(card)
         assertTrue(repository.isFavorite(card.ref))
         assertEquals(listOf(card.ref), repository.favorites.first().map { it.ref })
-        assertEquals(1, gateway.pushedFavorites.size)
-        assertFalse(gateway.pushedFavorites.single().deleted)
+        val added = store.data.first().pendingOps.single()
+        assertEquals(MatureSyncKind.FAVORITE, added.kind)
+        assertEquals(card.ref, added.ref)
+        assertFalse(added.deleted)
+        assertEquals(100L, added.modifiedAt)
+        assertEquals(card.title, added.payload?.title)
 
         now = 200L
         repository.removeFavorite(card.ref)
@@ -69,68 +69,87 @@ class MatureLibraryRepositoryTest {
         val tombstone = store.data.first().favorites.single()
         assertTrue(tombstone.deleted)
         assertEquals(200L, tombstone.updatedAt)
-        assertTrue(gateway.pushedFavorites.last().deleted)
+        // 同一作品待傳只留最新一筆（墓碑）。
+        val pending = store.data.first().pendingOps.single()
+        assertTrue(pending.deleted)
+        assertEquals(200L, pending.modifiedAt)
+        assertEquals(2, localChanges)
     }
 
     @Test
-    fun `remote merge uses last write wins and respects tombstones`() = runTest {
+    fun `history progress saves coalesce pending ops per subject`() = runTest {
         val store = InMemoryDataStore(MatureLibraryData.Empty)
-        val gateway = RecordingSyncGateway()
-        var now = 100L
-        val repository = DataStoreMatureLibraryRepository(store, gateway) { now }
+        val repository = repository(store) { 100L }
 
-        repository.addFavorite(card)
-        now = 300L
-        repository.removeFavorite(card.ref)
+        repeat(3) { index ->
+            repository.recordHistory(
+                MatureHistoryEntry(
+                    ref = card.ref,
+                    title = card.title,
+                    episodeId = "ep-3",
+                    episodeTitle = "第 3 集",
+                    positionMs = (index + 1) * 10_000L,
+                    durationMs = 60_000,
+                    updatedAt = 100L + index,
+                ),
+            )
+        }
 
-        // 遠端有一筆較舊的未刪除紀錄，不可把已刪除收藏帶回來。
-        gateway.remoteFavorites = listOf(
-            MatureFavorite(
-                ref = card.ref,
-                title = card.title,
-                addedAt = 100L,
-                updatedAt = 100L,
-                deleted = false,
-            ),
-            MatureFavorite(
-                ref = MatureSubjectRef("plugin-a", "subject-2"),
-                title = "作品二",
-                addedAt = 150L,
-                updatedAt = 150L,
-            ),
-        )
-        repository.syncFromRemote()
-
-        val favorites = repository.favorites.first()
-        assertEquals(listOf("subject-2"), favorites.map { it.ref.subjectId })
+        val pending = store.data.first().pendingOps.single()
+        assertEquals(MatureSyncKind.HISTORY, pending.kind)
+        assertEquals(30_000L, pending.payload?.positionMs)
+        assertEquals(102L, pending.modifiedAt)
+        assertEquals(0.5f, repository.history.first().single().toCard().progress)
     }
 
     @Test
-    fun `history and search history are stored separately`() = runTest {
+    fun `search history is stored locally and never queued for sync`() = runTest {
         val store = InMemoryDataStore(MatureLibraryData.Empty)
-        val repository = DataStoreMatureLibraryRepository(store) { 100L }
-
-        repository.recordHistory(
-            MatureHistoryEntry(
-                ref = card.ref,
-                title = card.title,
-                episodeId = "ep-3",
-                episodeTitle = "第 3 集",
-                positionMs = 30_000,
-                durationMs = 60_000,
-                updatedAt = 100L,
-            ),
-        )
-        val history = repository.history.first().single()
-        assertEquals(0.5f, history.toCard().progress)
+        val repository = repository(store) { 100L }
 
         repository.addSearchHistory(" 關鍵字 ")
         repository.addSearchHistory("關鍵字")
         repository.addSearchHistory("另一個")
-        assertEquals(listOf("另一個", "關鍵字"), repository.searchHistory.first())
 
-        repository.removeSearchHistory("關鍵字")
-        assertEquals(listOf("另一個"), repository.searchHistory.first())
+        assertEquals(listOf("另一個", "關鍵字"), repository.searchHistory.first())
+        assertTrue(store.data.first().pendingOps.isEmpty())
+    }
+
+    @Test
+    fun `detail snapshot refresh backfills cover transform without moving progress`() = runTest {
+        val store = InMemoryDataStore(MatureLibraryData.Empty)
+        var now = 100L
+        val repository = repository(store, { now })
+        repository.addFavorite(card)
+        repository.recordHistory(
+            MatureHistoryEntry(
+                ref = card.ref,
+                title = card.title,
+                coverUrl = card.coverUrl,
+                episodeId = "ep-3",
+                positionMs = 30_000,
+                durationMs = 60_000,
+                updatedAt = 150L,
+            ),
+        )
+
+        now = 200L
+        val transform = MatureCoverTransform(
+            kind = MatureCoverTransform.Kind.AES_128_CBC,
+            keyBase64 = "a2V5",
+            ivBase64 = "aXY=",
+        )
+        repository.refreshSnapshotsFromDetail(card.copy(coverTransform = transform))
+
+        val data = store.data.first()
+        assertEquals(transform, data.favorites.single().coverTransform)
+        assertEquals(transform, data.history.single().coverTransform)
+        // 歷史進度與 updatedAt 不因快照回填改變。
+        assertEquals(30_000L, data.history.single().positionMs)
+        assertEquals(150L, data.history.single().updatedAt)
+        val historyOp = data.pendingOps.single { it.kind == MatureSyncKind.HISTORY }
+        assertEquals(transform, historyOp.payload?.coverTransform)
+        assertEquals(150L, historyOp.modifiedAt)
     }
 
     @Test

@@ -33,9 +33,22 @@ import kotlinx.serialization.Serializable
 import com.wynime.utils.ktor.ScopedHttpClient
 import com.wynime.utils.ktor.UnsafeScopedHttpClientApi
 
+/**
+ * 成熟模式同步的雲端通道。只接受 Wynime 帳號 access token；
+ * legacy Bangumi-only session 會被後端以 403 account_required 拒絕。
+ */
+interface MatureCloudGateway {
+    suspend fun syncMatureLibrary(
+        accessToken: String,
+        request: WynimeMatureSyncRequest,
+    ): WynimeMatureSyncResponse
+
+    suspend fun clearMatureLibrary(accessToken: String): WynimeMatureClearResponse
+}
+
 class WynimeCloudClient(
     private val client: ScopedHttpClient,
-) {
+) : MatureCloudGateway {
     suspend fun health(): Healthz = use { http ->
         DefaultApi(BASE_URL, http).getHealthz().body()
     }
@@ -219,6 +232,29 @@ class WynimeCloudClient(
         }.body()
     }
 
+    // 以下 mature sync/clear 為手寫包裝：cloud-client 生成碼尚未包含
+    // 第三期後端 endpoint。Codex 需跑 ./gradlew generateOpenApiForAnimeko
+    // 重生成後改用生成 client，勿手寫生成碼。
+    override suspend fun syncMatureLibrary(
+        accessToken: String,
+        request: WynimeMatureSyncRequest,
+    ): WynimeMatureSyncResponse = use { httpClient ->
+        httpClient.post("$BASE_URL/api/v1/mature/sync") {
+            bearerAuth(accessToken)
+            contentType(ContentType.Application.Json)
+            setBody(request)
+        }.body()
+    }
+
+    override suspend fun clearMatureLibrary(
+        accessToken: String,
+    ): WynimeMatureClearResponse = use { httpClient ->
+        httpClient.post("$BASE_URL/api/v1/mature/clear") {
+            bearerAuth(accessToken)
+            contentType(ContentType.Application.Json)
+        }.body()
+    }
+
     @OptIn(UnsafeScopedHttpClientApi::class)
     private suspend fun <T> use(block: suspend (io.ktor.client.HttpClient) -> T): T {
         val ticket = client.borrow()
@@ -365,4 +401,78 @@ data class BangumiRemovalJobResponse(
 @Serializable
 data class BangumiRemovalJobListResponse(
     val jobs: List<BangumiRemovalJobResponse> = emptyList(),
+)
+
+/**
+ * 成熟模式同步 wire 格式，對應後端 POST /api/v1/mature/sync。
+ * kind 為 "favorite" / "history"；payload 欄位依 kind 有白名單：
+ * 收藏只帶 title/coverUrl/coverTransform/addedAt，
+ * 歷史只帶 title/coverUrl/coverTransform/episodeId/episodeTitle/positionMs/durationMs。
+ * 不屬於該 kind 的欄位必須維持預設值，序列化時才會省略。
+ */
+@Serializable
+data class WynimeMatureSyncRequest(
+    val deviceId: String,
+    val cursor: Long,
+    val changes: List<WynimeMatureChange>,
+)
+
+@Serializable
+data class WynimeMatureChange(
+    val mutationId: String,
+    val kind: String,
+    val pluginId: String,
+    val subjectId: String,
+    val modifiedAt: Long,
+    val deleted: Boolean,
+    val payload: WynimeMaturePayload? = null,
+)
+
+@Serializable
+data class WynimeMaturePayload(
+    val title: String,
+    val coverUrl: String? = null,
+    val coverTransform: WynimeMatureCoverTransform? = null,
+    val addedAt: Long? = null,
+    val episodeId: String? = null,
+    val episodeTitle: String? = null,
+    val positionMs: Long = 0,
+    val durationMs: Long = 0,
+)
+
+@Serializable
+data class WynimeMatureCoverTransform(
+    val kind: String,
+    val keyBase64: String? = null,
+    val ivBase64: String? = null,
+)
+
+@Serializable
+data class WynimeMatureSyncResponse(
+    val cursor: Long,
+    val records: List<WynimeMatureRecord> = emptyList(),
+    val accepted: List<WynimeMatureAccepted> = emptyList(),
+)
+
+@Serializable
+data class WynimeMatureRecord(
+    val kind: String,
+    val pluginId: String,
+    val subjectId: String,
+    val modifiedAt: Long,
+    val deleted: Boolean,
+    val revision: Long,
+    val payload: WynimeMaturePayload? = null,
+)
+
+@Serializable
+data class WynimeMatureAccepted(
+    val mutationId: String,
+    val revision: Long,
+)
+
+@Serializable
+data class WynimeMatureClearResponse(
+    val ok: Boolean = false,
+    val cleared: Int = 0,
 )

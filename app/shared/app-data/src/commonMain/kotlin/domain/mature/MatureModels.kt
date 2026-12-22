@@ -42,6 +42,8 @@ data class MatureSubjectCard(
     val episodeText: String? = null,
     /** 觀看進度 0f..1f，繼續觀看卡片使用。 */
     val progress: Float? = null,
+    /** 繼續觀看卡片對應的集數 ID，點擊直接續播該集。 */
+    val episodeId: String? = null,
 )
 
 /** 首頁分區，例如最新上線、熱門榜單。 */
@@ -101,6 +103,7 @@ data class MatureHistoryEntry(
         coverUrl = coverUrl,
         coverTransform = coverTransform,
         episodeText = episodeTitle,
+        episodeId = episodeId,
         progress = if (durationMs > 0) {
             (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
         } else {
@@ -109,16 +112,110 @@ data class MatureHistoryEntry(
     )
 }
 
-/** 成熟模式本地資料：收藏、歷史與搜尋紀錄，與一般模式完全分開存放。 */
+/** 同步紀錄種類，對應後端 mature 命名空間的 favorite / history。 */
+@Serializable
+enum class MatureSyncKind {
+    FAVORITE,
+    HISTORY,
+}
+
+/**
+ * 同步 payload 快照：收藏或歷史的顯示資料，封面 transform 整包帶上，
+ * 其他裝置可直接解密顯示封面。收藏使用 [addedAt]，歷史使用集數與進度欄位。
+ */
+@Serializable
+data class MatureSyncPayload(
+    val title: String,
+    val coverUrl: String? = null,
+    val coverTransform: MatureCoverTransform? = null,
+    val addedAt: Long? = null,
+    val episodeId: String? = null,
+    val episodeTitle: String? = null,
+    val positionMs: Long = 0,
+    val durationMs: Long = 0,
+)
+
+/**
+ * 待傳同步變更，持久化在本機資料中：離線變更、程序被殺後重開仍可補傳。
+ * [mutationId] 供伺服器冪等判定；身分以結構化 [MatureSubjectRef] 保存。
+ */
+@Serializable
+data class MaturePendingOp(
+    val mutationId: String,
+    val kind: MatureSyncKind,
+    val ref: MatureSubjectRef,
+    val modifiedAt: Long,
+    val deleted: Boolean,
+    val payload: MatureSyncPayload? = null,
+)
+
+/**
+ * 成熟模式本地資料：收藏、歷史與搜尋紀錄，與一般模式完全分開存放。
+ * 同步欄位（待傳佇列、cursor、綁定帳號）與收藏/歷史同檔持久化；
+ * 搜尋紀錄不同步，只存在本機。
+ */
 @Serializable
 data class MatureLibraryData(
     val favorites: List<MatureFavorite> = emptyList(),
     val history: List<MatureHistoryEntry> = emptyList(),
     val searchHistory: List<String> = emptyList(),
+    val pendingOps: List<MaturePendingOp> = emptyList(),
+    val syncCursor: Long = 0,
+    val lastSyncAt: Long? = null,
+    /** 本機資料綁定的 Wynime 帳號；null 表示尚未與任何帳號合併過。 */
+    val ownerAccountId: String? = null,
+    val syncEnabled: Boolean = true,
+    /** 首次同步明示（同步到 Wynime 帳號、不傳 Bangumi）是否已向使用者顯示並確認。 */
+    val firstSyncNoticeShown: Boolean = false,
 ) {
     companion object {
         val Empty = MatureLibraryData()
     }
+}
+
+fun MatureFavorite.toSyncPayload(): MatureSyncPayload = MatureSyncPayload(
+    title = title,
+    coverUrl = coverUrl,
+    coverTransform = coverTransform,
+    addedAt = addedAt,
+)
+
+fun MatureHistoryEntry.toSyncPayload(): MatureSyncPayload = MatureSyncPayload(
+    title = title,
+    coverUrl = coverUrl,
+    coverTransform = coverTransform,
+    episodeId = episodeId,
+    episodeTitle = episodeTitle,
+    positionMs = positionMs,
+    durationMs = durationMs,
+)
+
+fun MatureFavorite.toPendingOp(mutationId: String): MaturePendingOp = MaturePendingOp(
+    mutationId = mutationId,
+    kind = MatureSyncKind.FAVORITE,
+    ref = ref,
+    modifiedAt = updatedAt,
+    deleted = deleted,
+    payload = toSyncPayload(),
+)
+
+fun MatureHistoryEntry.toPendingOp(mutationId: String): MaturePendingOp = MaturePendingOp(
+    mutationId = mutationId,
+    kind = MatureSyncKind.HISTORY,
+    ref = ref,
+    modifiedAt = updatedAt,
+    deleted = deleted,
+    payload = toSyncPayload(),
+)
+
+/**
+ * 把待傳變更併入佇列：同一作品同一種類只保留最新一筆，
+ * 播放進度每 5 秒存一次時佇列不累積舊進度。
+ */
+fun List<MaturePendingOp>.enqueueMatureOp(op: MaturePendingOp): List<MaturePendingOp> {
+    val existing = firstOrNull { it.kind == op.kind && it.ref == op.ref }
+    if (existing != null && existing.modifiedAt > op.modifiedAt) return this
+    return filter { it.kind != op.kind || it.ref != op.ref } + op
 }
 
 /** 詳情頁選集：一條線路（channel）與其集數列表。 */

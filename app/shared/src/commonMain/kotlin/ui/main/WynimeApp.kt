@@ -162,7 +162,7 @@ class WynimeAppViewModel : AbstractViewModel(), KoinComponent {
                 trackingSyncRepository.confirmPendingWebRemovals()
                 try {
                     logger.info { "Starting Bangumi collection sync on app open" }
-                    subjectCollectionRepository.performBangumiFullSync()
+                    subjectCollectionRepository.syncCollectionsOnStartup()
                     logger.info { "Bangumi collection sync on app open completed" }
                 } catch (e: CancellationException) {
                     throw e

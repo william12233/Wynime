@@ -1,6 +1,7 @@
 package com.wynime.app.data.repository.subject
 
 import androidx.datastore.core.DataStore
+import com.wynime.app.data.models.bangumi.BangumiSyncState
 import com.wynime.app.data.network.SubjectService
 import com.wynime.app.data.network.WynimeCloudClient
 import com.wynime.app.data.persistent.database.dao.EpisodeCollectionDao
@@ -97,9 +98,10 @@ data class BangumiCollectionSyncResult(
     val appliedRecordCount: Int = 0,
     val bootstrapped: Boolean = false,
     val error: Throwable? = null,
+    val summary: BangumiSyncState.Summary? = null,
 ) {
     val completed: Boolean
-        get() = cloudSynced && upstreamStatus == BangumiCollectionUpstreamStatus.SYNCED && pendingCount == 0
+        get() = cloudSynced && (summary?.failed ?: 0) == 0 && upstreamStatus == BangumiCollectionUpstreamStatus.SYNCED && pendingCount == 0
 }
 
 data class BangumiSubjectCollectionChange(
@@ -121,6 +123,9 @@ interface BangumiCollectionSyncEnqueuer {
 interface BangumiCollectionSyncCoordinator {
     suspend fun prepareForCurrentAccount()
     suspend fun syncNow(reconcile: Boolean = true): BangumiCollectionSyncResult
+
+    suspend fun refreshCollections(report: (BangumiSyncState) -> Unit): BangumiCollectionSyncResult =
+        syncNow(reconcile = true)
 
     /** 換帳號/改綁時被隔離的待傳筆數；UI 可見，可重送或捨棄。 */
     val quarantinedCount: StateFlow<Int> get() = MutableStateFlow(0)
@@ -183,11 +188,11 @@ class BangumiCollectionSyncer(
             pendingStore.data.collect { state ->
                 _quarantinedCount.value = state.quarantinedChanges.size
                 _syncStatus.value = _syncStatus.value.copy(
-                    pendingCount = state.changes.size,
+                    pendingCount = state.changes.size + state.deferredRecords.size,
                     phase = when {
                         _syncStatus.value.phase == CloudSyncPhase.SYNCING ||
                             _syncStatus.value.phase == CloudSyncPhase.FAILED -> _syncStatus.value.phase
-                        state.changes.isNotEmpty() -> CloudSyncPhase.PENDING
+                        state.changes.isNotEmpty() || state.deferredRecords.isNotEmpty() -> CloudSyncPhase.PENDING
                         else -> CloudSyncPhase.SYNCED
                     },
                 )
@@ -255,7 +260,16 @@ class BangumiCollectionSyncer(
         }
     }
 
-    override suspend fun syncNow(reconcile: Boolean): BangumiCollectionSyncResult {
+    override suspend fun syncNow(reconcile: Boolean): BangumiCollectionSyncResult =
+        runSync(reconcile, null)
+
+    override suspend fun refreshCollections(report: (BangumiSyncState) -> Unit): BangumiCollectionSyncResult =
+        runSync(true, report)
+
+    private suspend fun runSync(
+        reconcile: Boolean,
+        report: ((BangumiSyncState) -> Unit)?,
+    ): BangumiCollectionSyncResult {
         val token = syncToken()?.takeIf(String::isNotBlank)
             ?: return pendingStore.data.first().let { state ->
                 BangumiCollectionSyncResult(
@@ -268,7 +282,7 @@ class BangumiCollectionSyncer(
         return syncMutex.withLock {
             _syncStatus.value = _syncStatus.value.copy(phase = CloudSyncPhase.SYNCING)
             try {
-                syncOnce(token, bootstrap = true, reconcile = reconcile).also { markSyncSuccess() }
+                syncOnce(token, bootstrap = true, reconcile = reconcile, report = report).also { markSyncSuccess() }
             } catch (e: CancellationException) {
                 markSyncIdle()
                 throw e
@@ -489,14 +503,25 @@ class BangumiCollectionSyncer(
         token: String,
         bootstrap: Boolean,
         reconcile: Boolean,
+        report: ((BangumiSyncState) -> Unit)? = null,
     ): BangumiCollectionSyncResult {
+        report?.invoke(BangumiSyncState.FetchingCloud)
         ensureCloudApiAvailable()
         val accountKey = accountKey(token)
         check(tokenRepository.currentSyncToken() == token) { "Cloud session changed during collection sync" }
         scopeState(accountKey, resetLocalState = true)
         quarantineMismatchedTargets(accountKey)
         var bootstrapped = pendingStore.data.first().bootstrapCompleted
-        var response = sendAndApply(token, fullSnapshot = bootstrap && !bootstrapped, reconcile = false)
+        val before = if (report != null) collectionSnapshot() else null
+        val attempted = mutableSetOf<Int>()
+        val linkedAccount = tokenRepository.accountSave.first()?.bangumiLinked
+        suspend fun exchange(fullSnapshot: Boolean, upstream: Boolean): CollectionSyncResponse {
+            report?.invoke(if (upstream) BangumiSyncState.Reconciling else BangumiSyncState.FetchingCloud)
+            return sendAndApply(token, fullSnapshot, upstream, report, attempted)
+        }
+        // 已綁定帳號在上游匯入後讀取完整快照，首次啟動仍先取得雲端基準。
+        val refreshUpstream = report != null && linkedAccount == true
+        var response = exchange((bootstrap && !bootstrapped) || (report != null && !refreshUpstream), false)
         var appliedRecordCount = response.records.size
 
         if (bootstrap && !bootstrapped) {
@@ -511,7 +536,7 @@ class BangumiCollectionSyncer(
             check(tokenRepository.currentSyncToken() == token) { "Cloud session changed during collection bootstrap" }
             if (localChanges.isNotEmpty()) {
                 mergePendingChanges(localChanges, scheduleSync = false)
-                response = sendAndApply(token, fullSnapshot = false, reconcile = false)
+                response = exchange(false, false)
                 appliedRecordCount += response.records.size
             }
             bootstrapped = true
@@ -521,43 +546,59 @@ class BangumiCollectionSyncer(
         }
 
         while (response.accepted.isNotEmpty() && pendingStore.data.first().changes.isNotEmpty()) {
-            response = sendAndApply(token, fullSnapshot = false, reconcile = false)
+            response = exchange(false, false)
             appliedRecordCount += response.records.size
         }
 
         if (reconcile) {
-            val linked = tokenRepository.accountSave.first()?.bangumiLinked
-            if (linked == true && response.pendingCount == 0) {
-                response = sendAndApply(token, fullSnapshot = false, reconcile = true)
+            val linked = linkedAccount
+            if (linked == true && (refreshUpstream || response.pendingCount == 0)) {
+                response = exchange(refreshUpstream, true)
                 appliedRecordCount += response.records.size
             }
             while (response.pendingCount > 0 && linked != false) {
                 val previousCount = response.pendingCount
                 // 上游每批只推有限筆數；批次間留間隔，避免 pending 逐筆減少時無延遲連打。
                 delay(RECONCILE_BATCH_DELAY_MILLIS)
-                response = sendAndApply(token, fullSnapshot = false, reconcile = true)
+                response = exchange(false, true)
                 appliedRecordCount += response.records.size
                 if (response.pendingCount >= previousCount) break
             }
         }
 
+        val remaining = pendingStore.data.first()
+        val summary = before?.let {
+            val after = collectionSnapshot()
+            BangumiSyncState.Summary(
+                added = after.keys.count { it !in before },
+                updated = before.count { (id, previous) -> after[id] != previous },
+                failed = remaining.deferredRecords.map { it.subjectId }.distinct().size,
+            )
+        }
         return BangumiCollectionSyncResult(
+            summary = summary,
             cloudSynced = true,
             upstreamStatus = if (reconcile && response.pendingCount == 0 && response.upstreamStatus != CollectionSyncResponse.UpstreamStatus.unavailable) {
                 BangumiCollectionUpstreamStatus.SYNCED
             } else {
                 response.upstreamStatus.toAppStatus()
             },
-            pendingCount = response.pendingCount,
+            pendingCount = response.pendingCount + remaining.changes.size,
             appliedRecordCount = appliedRecordCount,
             bootstrapped = bootstrapped,
         )
     }
 
+    private suspend fun collectionSnapshot() = subjectCollectionDao.listAll()
+        .filter { it.collectionType != UnifiedCollectionType.NOT_COLLECTED }
+        .associate { it.subjectId to (it.collectionType to it.selfRatingInfo) }
+
     private suspend fun sendAndApply(
         token: String,
         fullSnapshot: Boolean,
         reconcile: Boolean,
+        report: ((BangumiSyncState) -> Unit)?,
+        attempted: MutableSet<Int>,
     ): CollectionSyncResponse {
         val state = pendingStore.data.first()
         val deviceId = deviceIdProvider()
@@ -574,15 +615,11 @@ class BangumiCollectionSyncer(
         check(tokenRepository.currentSyncToken() == token) { "Cloud session changed during collection sync" }
         val records = (state.deferredRecords + response.records)
             .associateBy { it.subjectId to it.episodeId }.values
+        report?.invoke(BangumiSyncState.Comparing)
         val deferred = mutableListOf<CollectionSyncRecord>()
-        val attempted = mutableSetOf<Int>()
-        for (record in records) {
-            if (record.deleted || metadata == null) continue
-            val id = record.subjectId
-            val missing = subjectCollectionDao.findById(id).firstOrNull() == null ||
-                record.episodeId?.let { episodeCollectionDao.findByEpisodeId(it).firstOrNull() == null } == true
-            if (!missing) continue
-            if (attempted.size < 10 && attempted.add(id)) {
+        if (metadata != null) {
+            val gaps = missingMetadata(records)
+            hydrateMissingSubjects(gaps.map { it.subjectId }, attempted, report) { id ->
                 val dto = try {
                     metadata.getCloudSubjectMetadata(id)
                 } catch (e: CancellationException) {
@@ -604,13 +641,15 @@ class BangumiCollectionSyncer(
                     }
                 }
             }
-            if (subjectCollectionDao.findById(id).firstOrNull() == null ||
-                record.episodeId?.let { episodeCollectionDao.findByEpisodeId(it).firstOrNull() == null } == true
-            ) deferred += record
+            deferred += missingMetadata(gaps)
         }
-        val clocks = applyRecords(response.copy(records = records.toList()), state.changes, state.fieldModifiedAt)
+        check(tokenRepository.currentSyncToken() == token) { "Cloud session changed during collection sync" }
+        val latest = pendingStore.data.first()
+        check(latest.accountKey == state.accountKey) { "Cloud account changed during collection sync" }
+        val clocks = applyRecords(response.copy(records = records.toList()), latest.changes, latest.fieldModifiedAt, report)
         val accepted = response.accepted.mapTo(HashSet()) { it.mutationId }
         pendingStore.updateData { current ->
+            check(current.accountKey == state.accountKey) { "Cloud account changed during collection sync" }
             current.copy(
                 cursor = maxOf(current.cursor, response.cursor),
                 deferredRecords = deferred,
@@ -619,6 +658,20 @@ class BangumiCollectionSyncer(
             )
         }
         return response
+    }
+
+    private suspend fun missingMetadata(records: Collection<CollectionSyncRecord>): List<CollectionSyncRecord> {
+        val active = records.filterNot { it.deleted }
+        val subjects = mutableSetOf<Int>()
+        val episodes = mutableSetOf<Int>()
+        // 分批查詢，避免完整快照為每條劇集記錄各建立一次 Room Flow。
+        for (ids in active.map { it.subjectId }.distinct().chunked(500)) {
+            subjectCollectionDao.listByIds(ids).mapTo(subjects) { it.subjectId }
+        }
+        for (ids in active.filter { it.episodeId != null }.map { it.subjectId }.distinct().chunked(500)) {
+            episodeCollectionDao.listBySubjectIds(ids).mapTo(episodes) { it.episodeId }
+        }
+        return active.filter { it.subjectId !in subjects || (it.episodeId?.let { id -> id !in episodes } == true) }
     }
 
     private suspend fun ensureCloudApiAvailable() {
@@ -727,9 +780,11 @@ class BangumiCollectionSyncer(
         response: CollectionSyncResponse,
         pending: List<BangumiCollectionPendingChange>,
         fieldClocks: Map<String, Long>,
+        report: ((BangumiSyncState) -> Unit)?,
     ): Map<String, Long> {
-        var nextClocks = fieldClocks
-        response.records.forEach { record ->
+        val nextClocks = fieldClocks.toMutableMap()
+        response.records.forEachIndexed { index, record ->
+            if (index % 20 == 0) report?.invoke(BangumiSyncState.Inserting(index, response.records.size))
             when (record.kind) {
                 CollectionSyncRecord.Kind.subject ->
                     applySubjectRecord(record, pending, fieldClocks)
@@ -740,9 +795,12 @@ class BangumiCollectionSyncer(
             record.fieldModifiedAt.forEach { (field, modifiedAt) ->
                 val key = fieldClockKey(record, field)
                 if (modifiedAt >= (nextClocks[key] ?: Long.MIN_VALUE)) {
-                    nextClocks = nextClocks + (key to modifiedAt)
+                    nextClocks[key] = modifiedAt
                 }
             }
+        }
+        if (response.records.isNotEmpty()) {
+            report?.invoke(BangumiSyncState.Inserting(response.records.size, response.records.size))
         }
         return nextClocks
     }
@@ -921,3 +979,25 @@ internal fun isRateOnlyAgainstTombstone(
 ): Boolean = tombstoneAt != null &&
     "collectionType" !in changedFields &&
     tombstoneAt >= modifiedAt
+
+/** 手動同步逐批補齊所有缺項，背景同步每次只處理一批。 */
+internal suspend fun hydrateMissingSubjects(
+    ids: List<Int>,
+    attempted: MutableSet<Int>,
+    report: ((BangumiSyncState) -> Unit)?,
+    fetch: suspend (Int) -> Unit,
+) {
+    val remaining = ids.distinct().filterNot { it in attempted }
+    if (remaining.isEmpty()) return
+    var processed = 0
+    report?.invoke(BangumiSyncState.Hydrating(processed, remaining.size))
+    for (batch in remaining.chunked(10)) {
+        for (id in batch) {
+            attempted.add(id)
+            fetch(id)
+            processed++
+            report?.invoke(BangumiSyncState.Hydrating(processed, remaining.size))
+        }
+        if (report == null) break
+    }
+}

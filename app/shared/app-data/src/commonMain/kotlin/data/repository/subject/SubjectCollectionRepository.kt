@@ -174,6 +174,8 @@ abstract class SubjectCollectionRepository(
 
     abstract suspend fun getSubjectNamesCnByCollectionType(types: List<UnifiedCollectionType>): Flow<List<String>>
 
+    open suspend fun syncCollectionsOnStartup() = performBangumiFullSync()
+
     abstract suspend fun performBangumiFullSync()
 
     abstract suspend fun getBangumiFullSyncState(): BangumiSyncState?
@@ -830,6 +832,13 @@ class SubjectCollectionRepositoryImpl(
         return subjectCollectionDao.subjectNamesCnByCollectionType(types).flowOn(defaultDispatcher)
     }
 
+    override suspend fun syncCollectionsOnStartup() {
+        if (wynimeAccountIds == null) return performBangumiFullSync()
+        if (wynimeAccountIds.first() != null) {
+            checkNotNull(collectionSyncCoordinator).syncNow(reconcile = true).error?.let { throw it }
+        }
+    }
+
     override suspend fun performBangumiFullSync() {
         val deferred = fullSyncJobMutex.withLock {
             runningFullSync ?: fullSyncScope.async(start = kotlinx.coroutines.CoroutineStart.LAZY) {
@@ -854,16 +863,19 @@ class SubjectCollectionRepositoryImpl(
                 bangumiFullSyncSummary.value = null
                 bangumiFullSyncState.value = BangumiSyncState.Preparing
                 check(wynimeAccountIds.first() != null) { "請先登入 Wynime 帳號" }
-                val result = checkNotNull(collectionSyncCoordinator).syncNow(reconcile = true)
+                val result = checkNotNull(collectionSyncCoordinator).refreshCollections {
+                    bangumiFullSyncState.value = it
+                }
                 val message = when {
                     !result.cloudSynced -> "Wynime 同步未完成，請稍後重試"
                     result.upstreamStatus == BangumiCollectionUpstreamStatus.UNAVAILABLE ->
                         "Wynime 已同步，Bangumi 暫時無法同步，請檢查授權"
+                    (result.summary?.failed ?: 0) > 0 -> "部分作品資料尚未取得，請重試"
                     result.pendingCount > 0 || result.upstreamStatus == BangumiCollectionUpstreamStatus.PENDING ->
                         "仍有變更等待同步"
                     else -> null
                 }
-                bangumiFullSyncState.value = BangumiSyncState.Finished(result.appliedRecordCount, null, message)
+                bangumiFullSyncState.value = BangumiSyncState.Finished(result.appliedRecordCount, null, message, result.summary)
                 return
             }
             collectionSyncCoordinator?.prepareForCurrentAccount()

@@ -1228,6 +1228,12 @@
     <string name="foundation_bangumi_sync_fetching_metadata">正在取得元資料</string>
     <string name="foundation_bangumi_sync_fetching_subjects">（已完成 %1$d 條）正在取得更多收藏列表</string>
     <string name="foundation_bangumi_sync_fetching_episodes">（已完成 %1$d 條）正在取得觀看進度</string>
+    <string name="foundation_bangumi_sync_cloud">正在取得雲端收藏</string>
+    <string name="foundation_bangumi_sync_compare">正在比對本機收藏</string>
+    <string name="foundation_bangumi_sync_upstream">正在同步 Bangumi</string>
+    <string name="foundation_bangumi_sync_metadata">正在補抓作品資料</string>
+    <string name="foundation_bangumi_sync_complete">同步完成</string>
+    <string name="foundation_bangumi_sync_summary">新增 %1$d 部，更新 %2$d 部，待補 %3$d 部</string>
     <string name="foundation_bangumi_sync_inserting">（已完成 %1$d 條）正在保存</string>
     <string name="foundation_bangumi_sync_finishing">（已完成 %1$d 條）正在完成</string>
     <string name="foundation_bangumi_sync_failed">（已完成 %1$d 條）同步失敗，錯誤資訊如下：\n%2$s</string>

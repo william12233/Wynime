@@ -1,5 +1,6 @@
 package com.wynime.app.data.repository.subject
 
+import com.wynime.app.data.models.bangumi.BangumiSyncState
 import kotlinx.coroutines.flow.map
 import com.wynime.app.data.repository.player.playbackAccountKey
 import com.wynime.app.data.models.subject.RatingInfo
@@ -213,6 +214,71 @@ class WynimeCloudEventSyncTest {
         cachedStaffUpdated = 0,
         cachedCharactersUpdated = 0,
     )
+
+    @Test
+    fun `manual snapshot repairs 368 of 370 and retries missing metadata across batches`() = runTest {
+        tokens.setAccountSave(TokenSave.AccountSave(
+            accountId = "one", accessToken = "account-access", accessExpiresAtMillis = Long.MAX_VALUE,
+            refreshToken = "refresh", refreshExpiresAtMillis = Long.MAX_VALUE, deviceId = "desktop",
+            bangumiLinked = true,
+        ))
+        var total = 370
+        val unavailable = mutableSetOf<Int>()
+        val client = mockCloud { request ->
+            when (request.url.encodedPath) {
+                "/healthz" -> respondJson("""{"ok":true,"apiVersion":1,"serverTimeMillis":100}""")
+                "/api/v1/collections/sync" -> {
+                    val body = Json.decodeFromString<CollectionSyncRequest>((request.body as TextContent).text)
+                    assertTrue(body.changes.isEmpty())
+                    val records = if (body.fullSnapshot == true) {
+                        assertEquals(CollectionSyncRequest.Mode.reconcile, body.mode)
+                        (1..total).joinToString { id ->
+                            """{"kind":"subject","subjectId":$id,"collectionType":"DONE","deleted":false,"fieldModifiedAt":{"collectionType":0},"revision":1}"""
+                        }
+                    } else ""
+                    respondJson("""{"cursor":42,"records":[$records],"accepted":[],"pendingCount":0,"upstreamStatus":"synced"}""")
+                }
+                else -> error("Unexpected URL ${request.url}")
+            }
+        }
+        val database = createTestWynimeDatabase(StandardTestDispatcher(testScheduler))
+        try {
+            val dao = database.subjectCollection()
+            dao.upsert((1..368).map { subject(it, 1, UnifiedCollectionType.DONE) })
+            val store = MemoryDataStore(BangumiCollectionSyncState(
+                accountKey = "account:one", cursor = 42, bootstrapCompleted = true,
+            ))
+            val syncer = BangumiCollectionSyncer(
+                pendingStore = store,
+                cloudClient = WynimeCloudClient(client.asScopedHttpClient()),
+                tokenRepository = tokens,
+                subjectCollectionDao = dao,
+                episodeCollectionDao = database.episodeCollection(),
+                deviceIdProvider = { "desktop" },
+                scope = backgroundScope,
+                sessionStateProvider = session,
+                metadata = SubjectCollectionRepositoryInvalidateTest().cloudMetadata(369..390, unavailable),
+            )
+            val progress = mutableListOf<BangumiSyncState>()
+            val first = syncer.refreshCollections { progress.add(it) }
+            assertEquals(BangumiSyncState.Summary(2, 0, 0), first.summary)
+            assertEquals(370, dao.countCollected(UnifiedCollectionType.DONE).first())
+            assertTrue(BangumiSyncState.Hydrating(2, 2) in progress)
+            total = 390
+            unavailable.add(371)
+            val partial = syncer.refreshCollections {}
+            assertTrue(!partial.completed)
+            assertEquals(BangumiSyncState.Summary(19, 0, 1), partial.summary)
+            assertEquals(371, store.data.first().deferredRecords.single().subjectId)
+            unavailable.clear()
+            assertEquals(BangumiSyncState.Summary(1, 0, 0), syncer.refreshCollections {}.summary)
+            assertEquals(BangumiSyncState.Summary(0, 0, 0), syncer.refreshCollections {}.summary)
+            assertEquals(390, dao.countCollected(UnifiedCollectionType.DONE).first())
+        } finally {
+            database.close()
+            client.close()
+        }
+    }
 
     @Test
     fun `foreground seeds local favorites only once and respects cloud removals`() = runTest {

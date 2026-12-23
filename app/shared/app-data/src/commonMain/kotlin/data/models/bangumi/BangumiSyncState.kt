@@ -7,6 +7,12 @@ import com.wynime.models.BangumiSyncStateEntityDto
 sealed interface BangumiSyncState {
     val finished: Boolean get() = false
 
+    data object FetchingCloud : BangumiSyncState
+    data object Comparing : BangumiSyncState
+    data object Reconciling : BangumiSyncState
+    data class Hydrating(val processed: Int, val total: Int) : BangumiSyncState
+    data class Summary(val added: Int, val updated: Int, val failed: Int)
+
     data object Preparing : BangumiSyncState
 
     data class FetchingSubjects(val fetchedCount: Int, val totalCount: Int? = null) : BangumiSyncState
@@ -19,6 +25,7 @@ sealed interface BangumiSyncState {
         val savedCount: Int,
         val error: BangumiSyncErrorDto?,
         val localError: String? = null,
+        val summary: Summary? = null,
     ) : BangumiSyncState {
         override val finished: Boolean
             get() = true

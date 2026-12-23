@@ -15,6 +15,12 @@ import androidx.compose.ui.unit.dp
 import com.wynime.app.data.models.bangumi.BangumiSyncState
 import com.wynime.app.ui.foundation.ProvideCompositionLocalsForPreview
 import com.wynime.app.ui.lang.Lang
+import com.wynime.app.ui.lang.foundation_bangumi_sync_cloud
+import com.wynime.app.ui.lang.foundation_bangumi_sync_compare
+import com.wynime.app.ui.lang.foundation_bangumi_sync_upstream
+import com.wynime.app.ui.lang.foundation_bangumi_sync_metadata
+import com.wynime.app.ui.lang.foundation_bangumi_sync_complete
+import com.wynime.app.ui.lang.foundation_bangumi_sync_summary
 import com.wynime.app.ui.lang.foundation_bangumi_sync_close
 import com.wynime.app.ui.lang.foundation_bangumi_sync_retry
 import com.wynime.app.ui.lang.foundation_bangumi_sync_continue_background
@@ -45,14 +51,16 @@ fun BangumiFullSyncStateDialog(
         text = {
             Column {
                 Text(renderBangumiSyncState(state))
-                Spacer(modifier = Modifier.height(24.dp))
-                if (progress == null) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                } else {
-                    LinearProgressIndicator({ progress }, modifier = Modifier.fillMaxWidth())
+                if (state !is BangumiSyncState.Finished) {
+                    Spacer(modifier = Modifier.height(24.dp))
+                    if (progress == null) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    } else {
+                        LinearProgressIndicator({ progress }, modifier = Modifier.fillMaxWidth())
+                    }
+                    Spacer(modifier = Modifier.height(24.dp))
+                    Text(stringResource(Lang.foundation_bangumi_sync_description))
                 }
-                Spacer(modifier = Modifier.height(24.dp))
-                Text(stringResource(Lang.foundation_bangumi_sync_description))
             }
         },
         onDismissRequest = onDismissRequest,
@@ -81,6 +89,12 @@ fun BangumiFullSyncStateDialog(
 @Composable
 private fun renderBangumiSyncState(state: BangumiSyncState?): String {
     return when (state) {
+        BangumiSyncState.FetchingCloud -> stringResource(Lang.foundation_bangumi_sync_cloud)
+        BangumiSyncState.Comparing -> stringResource(Lang.foundation_bangumi_sync_compare)
+        BangumiSyncState.Reconciling -> stringResource(Lang.foundation_bangumi_sync_upstream)
+        is BangumiSyncState.Hydrating -> formatCount(
+            stringResource(Lang.foundation_bangumi_sync_metadata), state.processed, state.total,
+        )
         null -> stringResource(Lang.foundation_bangumi_sync_preparing)
         BangumiSyncState.Preparing -> stringResource(Lang.foundation_bangumi_sync_fetching_metadata)
         is BangumiSyncState.FetchingSubjects -> formatCount(
@@ -107,7 +121,14 @@ private fun renderBangumiSyncState(state: BangumiSyncState?): String {
             state.totalCount,
         )
         is BangumiSyncState.Finished -> {
-            if (state.error != null || state.localError != null) {
+            val summary = state.summary
+            if (summary != null) {
+                val title = state.localError ?: stringResource(Lang.foundation_bangumi_sync_complete)
+                val counts = stringResource(
+                    Lang.foundation_bangumi_sync_summary, summary.added, summary.updated, summary.failed,
+                )
+                "$title\n$counts"
+            } else if (state.error != null || state.localError != null) {
                 stringResource(
                     Lang.foundation_bangumi_sync_failed,
                     state.savedCount,
@@ -128,6 +149,7 @@ private fun formatCount(text: String, current: Int, total: Int?): String {
 
 private fun BangumiSyncState.progressFraction(): Float? {
     val (current, total) = when (this) {
+        is BangumiSyncState.Hydrating -> processed to total
         is BangumiSyncState.FetchingSubjects -> fetchedCount to totalCount
         is BangumiSyncState.FetchingEpisodes -> fetchedCount to totalCount
         is BangumiSyncState.Inserting -> savedCount to totalCount

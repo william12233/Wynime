@@ -1,6 +1,7 @@
 package com.wynime.app.data.network
 
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.ResponseException
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.toByteArray
@@ -35,6 +36,24 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class BangumiSubjectServiceCollectionTest {
+    @Test
+    fun `cloud metadata retries restricted titles with the linked account only`() = runBlocking {
+        val restricted = fixture(HttpStatusCode.Forbidden)
+        try {
+            assertFailsWith<ResponseException> { restricted.service.getCloudSubjectMetadata(123) }
+            assertEquals(listOf(null, "Bearer bgm-test-token"), restricted.requests.map { it.headers["Authorization"] })
+        } finally {
+            restricted.close()
+        }
+        val throttled = fixture(HttpStatusCode.TooManyRequests)
+        try {
+            assertFailsWith<ResponseException> { throttled.service.getCloudSubjectMetadata(123) }
+            assertEquals(1, throttled.requests.size)
+        } finally {
+            throttled.close()
+        }
+    }
+
     @Test
     fun `not collected wish uses POST upsert`() = runBlocking {
         assertPostCollection(CollectionTypeDto.WISH)

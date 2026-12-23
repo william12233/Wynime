@@ -1214,6 +1214,12 @@
     <string name="foundation_bangumi_sync_fetching_metadata">Fetching metadata</string>
     <string name="foundation_bangumi_sync_fetching_subjects">(Done %1$d items) Fetching more collection list</string>
     <string name="foundation_bangumi_sync_fetching_episodes">(Done %1$d items) Fetching watch progress</string>
+    <string name="foundation_bangumi_sync_cloud">Fetching cloud collections</string>
+    <string name="foundation_bangumi_sync_compare">Comparing local collections</string>
+    <string name="foundation_bangumi_sync_upstream">Syncing with Bangumi</string>
+    <string name="foundation_bangumi_sync_metadata">Fetching missing titles</string>
+    <string name="foundation_bangumi_sync_complete">Sync complete</string>
+    <string name="foundation_bangumi_sync_summary">Added %1$d, updated %2$d, still pending %3$d</string>
     <string name="foundation_bangumi_sync_inserting">(Done %1$d items) Saving</string>
     <string name="foundation_bangumi_sync_finishing">(Done %1$d items) Finishing</string>
     <string name="foundation_bangumi_sync_failed">(Done %1$d items) Sync failed. Error details:\n%2$s</string>

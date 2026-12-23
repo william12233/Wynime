@@ -85,6 +85,14 @@ import kotlin.time.Duration.Companion.seconds
 
 class SubjectCollectionRepositoryInvalidateTest {
 
+    internal fun cloudMetadata(ids: IntRange, unavailable: Set<Int>): SubjectService {
+        val service = FakeSubjectService()
+        return object : SubjectService by service {
+            override suspend fun getCloudSubjectMetadata(subjectId: Int): SubjectCollectionDto? =
+                if (subjectId in ids && subjectId !in unavailable) serverSubject(subjectId, type = null) else null
+        }
+    }
+
     private class FakeSubjectService : SubjectService {
 
         val serverSubjects = mutableMapOf<Int, SubjectCollectionDto>()

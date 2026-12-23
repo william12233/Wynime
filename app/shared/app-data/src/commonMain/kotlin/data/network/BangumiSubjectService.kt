@@ -217,8 +217,19 @@ class BangumiSubjectService(
     }
 
     override suspend fun getCloudSubjectMetadata(subjectId: Int): SubjectCollectionDto = withContext(ioDispatcher) {
-        val subject = bangumiApi.request(useAccessToken = false) { getSubjectById(subjectId) }
-        subject.toWynimeSubjectCollection(null, loadEpisodes(subjectId, publicOnly = true), emptyMap())
+        suspend fun fetch(publicOnly: Boolean): SubjectCollectionDto {
+            val subject = bangumiApi.request(useAccessToken = !publicOnly) { getSubjectById(subjectId) }
+            return subject.toWynimeSubjectCollection(null, loadEpisodes(subjectId, publicOnly = publicOnly), emptyMap())
+        }
+        try {
+            fetch(publicOnly = true)
+        } catch (e: ResponseException) {
+            // 部分條目僅登入後可見，仍只讀取作品與劇集資料。
+            if (e.response.status !in setOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden, HttpStatusCode.NotFound) ||
+                !bangumiApi.hasAccessToken()
+            ) throw e
+            fetch(publicOnly = false)
+        }
     }
 
     override suspend fun getSubjectCollection(subjectId: Int): SubjectCollectionDto? =

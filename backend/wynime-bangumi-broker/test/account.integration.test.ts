@@ -385,9 +385,9 @@ describe("Bangumi binding", () => {
     let pulls = 0;
     const session = await login(env, "link@example.com");
     const desktop = await login(env, "link@example.com", "desktop");
-    const collections = async (token: string, changes: object[] = [], mode = "fast") => {
+    const collections = async (token: string, changes: object[] = [], mode = "fast", fullSnapshot = false) => {
       const result = await request(env, "/api/v1/collections/sync",
-        post({ deviceId: "test", cursor: 0, mode, changes }, token));
+        post({ deviceId: "test", cursor: 0, mode, changes, fullSnapshot }, token));
       expect(result.status).toBe(200);
       return result.json() as Promise<any>;
     };
@@ -401,6 +401,11 @@ describe("Bangumi binding", () => {
         const url = String(input);
         if (url.includes("/v0/users/tester/collections?")) {
           if (++pulls === 1) return new Response(null, { status: 503 });
+          if (pulls > 2) {
+            const offset = Number(new URL(url).searchParams.get("offset"));
+            const rows = Array.from({ length: 370 }, (_, i) => ({ subject_id: i + 1, type: 2 }));
+            return Response.json({ total: rows.length, data: rows.slice(offset, offset + 50) });
+          }
           return Response.json({ total: 2, data: [
             { subject_id: 1, type: 1 }, { subject_id: 4, type: 3 },
           ] });
@@ -517,6 +522,13 @@ describe("Bangumi binding", () => {
     expect(imported.records).toContainEqual(expect.objectContaining({ subjectId: 4, collectionType: "DOING" }));
     await collections(desktop.accessToken, [], "reconcile");
     expect(pulls).toBe(2);
+    const refreshed = await collections(desktop.accessToken, [], "reconcile", true);
+    expect(refreshed.records).toHaveLength(370);
+    expect(refreshed.records).toContainEqual(expect.objectContaining({ subjectId: 370, collectionType: "DONE" }));
+    expect(refreshed.records).toContainEqual(expect.objectContaining({ subjectId: 4, collectionType: "DOING" }));
+    expect(pulls).toBe(10);
+    await collections(desktop.accessToken, [], "reconcile");
+    expect(pulls).toBe(10);
     const unlink = await request(
       env,
       "/api/v1/account/bangumi/unlink",
@@ -524,7 +536,7 @@ describe("Bangumi binding", () => {
     );
     expect(unlink.status).toBe(200);
     const retained = await collections(session.accessToken, [change], "reconcile");
-    expect(retained.records).toEqual(imported.records);
+    expect(retained.records).toEqual(refreshed.records);
     expect(retained.pendingCount).toBe(0);
     const offline = await collections(session.accessToken, [{ ...change, subjectId: 5, mutationId: "unlinked" }], "reconcile");
     expect(offline.pendingCount).toBe(1);

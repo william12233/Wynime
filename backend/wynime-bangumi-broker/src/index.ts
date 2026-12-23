@@ -1256,13 +1256,18 @@ async function adoptLegacy(env: Env, target: string, source: string): Promise<bo
   return after === "done";
 }
 
-async function importBangumi(env: Env, target: string, grant: BangumiGrant): Promise<boolean> {
+async function importBangumi(env: Env, target: string, grant: BangumiGrant, refresh: boolean): Promise<boolean> {
   if (!await adoptLegacy(env, target, grant.userKey)) return false;
   const checkpoint = "initial:" + grant.userKey;
   let next = await collectionRpc<string>(env, target, { op: "checkpoint", checkpoint });
   const base = env.BANGUMI_API_BASE_URL || DEFAULT_API_BASE_URL;
   const types = ["", "WISH", "DONE", "DOING", "ON_HOLD", "DROPPED"];
-  if (next === "done") return true;
+  if (next === "done") {
+    if (!refresh) return true;
+    next = "0";
+  }
+  // Keep room for upstream writes. Larger libraries resume from the saved offset.
+  const pageBudget = refresh ? 20 : 4;
   const headers = { authorization: "Bearer " + grant.accessToken, "user-agent": "Wynime/1.0" };
   const profile = await fetchWithTimeout(base + "/v0/me", { headers });
   const user = await profile.json() as { id: number; username: string };
@@ -1270,7 +1275,7 @@ async function importBangumi(env: Env, target: string, grant: BangumiGrant): Pro
     throw new Error("bangumi_account_mismatch");
   }
   const username = encodeURIComponent(user.username);
-  for (let page = 0; next !== "done" && page < 4; page++) {
+  for (let page = 0; next !== "done" && page < pageBudget; page++) {
     const offset = Number(next);
     const response = await fetchWithTimeout(
       base + "/v0/users/" + username + "/collections?subject_type=2&limit=50&offset=" + offset,
@@ -1310,7 +1315,7 @@ async function syncCollections(request: Request, env: Env): Promise<Response> {
   if (body.mode === "reconcile" && session.userKey.startsWith("account:") && session.linked) {
     try {
       linkedGrant = await activeGrant(env, session.userKey.slice(8), session.payloadCiphertext);
-      importReady = await importBangumi(env, session.userKey, linkedGrant);
+      importReady = await importBangumi(env, session.userKey, linkedGrant, body.fullSnapshot === true && !body.subjectIds);
     } catch {
       importReady = false;
     }

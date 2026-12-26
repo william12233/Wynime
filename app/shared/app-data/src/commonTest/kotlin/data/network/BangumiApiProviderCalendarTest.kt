@@ -29,7 +29,9 @@ class BangumiApiProviderCalendarTest {
                     "name_cn": "中文",
                     "images": {"large": "https://example.test/cover.jpg"}
                   },
-                  {"id": 102, "type": 1, "name": "Book", "name_cn": "", "images": {}}
+                  {"id": 102, "type": 1, "name": "Book", "name_cn": "", "images": {}},
+                  {"id": 103, "type": 2, "images": {"large": "http://lain.bgm.tv/pic/cover/l/a.jpg"}},
+                  {"id": 104, "type": 2, "images": {"large": " ", "common": "http://lain.bgm.tv/pic/cover/c/b.jpg"}}
                 ]
               }
             ]
@@ -49,9 +51,17 @@ class BangumiApiProviderCalendarTest {
             assertEquals(listOf("/calendar"), requests)
             assertEquals(1, days.size)
             assertEquals(3, days.single().weekdayId)
-            assertEquals(listOf(101, 102), days.single().items.map { it.id })
+            assertEquals(listOf(101, 102, 103, 104), days.single().items.map { it.id })
             assertEquals("中文", days.single().items.first().nameCn)
-            assertEquals("https://example.test/cover.jpg", days.single().items.first().imageLarge)
+            assertEquals(
+                listOf(
+                    "https://example.test/cover.jpg",
+                    "",
+                    "https://lain.bgm.tv/pic/cover/l/a.jpg",
+                    "https://lain.bgm.tv/pic/cover/c/b.jpg",
+                ),
+                days.single().items.map { it.imageLarge },
+            )
         } finally {
             httpClient.close()
         }

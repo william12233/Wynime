@@ -329,15 +329,20 @@ private fun RawTrendingPage.toBangumiTrendingPage(): BangumiTrendingPage {
 
 private fun RawCalendarSubject.toBangumiCalendarEntry(): BangumiCalendarEntry? {
     val id = id?.takeIf { it > 0 } ?: return null
+    val cover = images?.let {
+        listOfNotNull(it.large, it.common, it.medium, it.small)
+            .firstOrNull { url -> url.isNotBlank() }
+            ?.trim()
+    }.orEmpty()
     return BangumiCalendarEntry(
         id = id,
         name = name.orEmpty(),
         nameCn = nameCn.orEmpty(),
-        imageLarge = images?.large
-            ?: images?.common
-            ?: images?.medium
-            ?: images?.small
-            .orEmpty(),
+        imageLarge = if (cover.startsWith("http://lain.bgm.tv/")) {
+            cover.replaceFirst("http:", "https:")
+        } else {
+            cover
+        },
         type = type ?: 0,
         nsfw = nsfw,
         airDate = airDate?.toLocalDateOrNull(),

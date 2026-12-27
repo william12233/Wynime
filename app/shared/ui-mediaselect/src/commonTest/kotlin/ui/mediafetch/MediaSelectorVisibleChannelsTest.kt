@@ -22,6 +22,28 @@ import com.wynime.source.plugin.api.SourceResultStatus
 
 class MediaSelectorVisibleChannelsTest {
     @Test
+    fun simpleModeFiltersLiveFailuresAndNoMatchWithoutLosingOrder() {
+        val panel = PanelSources()
+        val one = WebSourceChannel("one", TestMediaList.first(), PlayabilityState.Checking)
+        val two = WebSourceChannel("two", TestMediaList[1], PlayabilityState.Unknown(PlayabilityFailureReason.Timeout))
+        val source = WebSource("a", "a", "", "A", listOf(one, two), false, false, false)
+        val failed = PlayabilityState.Failed(PlayabilityFailureReason.SegmentDead)
+        val states = mutableMapOf<String, PlayabilityState>()
+        fun visible() = simpleWebSources(panel.update(listOf(source), states), states)
+        assertEquals(listOf(source), visible())
+        states[one.original.mediaId] = failed
+        assertEquals(listOf(two), visible().single().channels)
+        states[two.original.mediaId] = failed
+        assertTrue(visible().isEmpty())
+        states.clear()
+        assertEquals(listOf(source), visible())
+        val noMatch = source.copy(channels = emptyList(), isNoMatch = true, isError = true)
+        assertTrue(simpleWebSources(panel.update(listOf(noMatch)), states).isEmpty())
+        val loading = source.copy(channels = emptyList(), isLoading = true)
+        assertEquals(listOf(loading), simpleWebSources(listOf(loading), states))
+    }
+
+    @Test
     fun openPanelKeepsOriginalAndTracksItsOwnStatus() {
         val panel = PanelSources()
         val line = WebSourceChannel("one", TestMediaList.first())

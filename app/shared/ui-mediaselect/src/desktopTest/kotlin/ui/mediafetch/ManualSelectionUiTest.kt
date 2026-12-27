@@ -1,6 +1,15 @@
 package com.wynime.app.ui.mediafetch
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertTextEquals
+import com.wynime.app.domain.media.playability.PlayabilityFailureReason
+import com.wynime.app.domain.media.playability.PlayabilityState
+import com.wynime.app.domain.media.playability.VerifiedStream
+import com.wynime.app.ui.mediaselect.selector.MediaSelectorWebSourcesColumn
+import com.wynime.app.ui.mediaselect.selector.WebSource
+import com.wynime.app.ui.mediaselect.selector.WebSourceChannel
+import kotlin.test.assertTrue
 import com.wynime.app.ui.foundation.LocalPlatform
 import com.wynime.utils.platform.Platform
 import com.wynime.utils.platform.Arch
@@ -28,6 +37,38 @@ import kotlin.test.assertNull
 
 @OptIn(ExperimentalTestApi::class, TestOnly::class)
 class ManualSelectionUiTest {
+    @Test
+    fun checkingLabelShrinksAndUnknownRemainsSelectable() = runWynimeComposeUiTest {
+        val status = mutableStateOf<PlayabilityState>(PlayabilityState.Checking)
+        val line = WebSourceChannel("one", TestMediaList.first())
+        var picked: WebSourceChannel? = null
+        setContent {
+            CompositionLocalProvider(LocalPlatform provides Platform.Windows(Arch.X86_64)) {
+                ProvideCompositionLocalsForPreview {
+                    val channels = listOf(line.copy(playability = status.value))
+                    MediaSelectorWebSourcesColumn(
+                        listOf(WebSource("a", "a", "", "A", channels, false, false, false)),
+                        selectedSource = { null }, selectedChannel = { null },
+                        onSelect = { _, channel -> picked = channel },
+                        onRefresh = {}, onResolveCaptcha = {}, onRequestQueryEdit = {},
+                    )
+                }
+            }
+        }
+        val chip = onNodeWithTag("line-a-one")
+        fun width() = chip.fetchSemanticsNode().boundsInRoot.width
+        val checkingWidth = width()
+        runOnIdle { status.value = PlayabilityState.Verified(VerifiedStream("https://example.org/video"), 0L) }
+        chip.assertTextEquals("one")
+        val verifiedWidth = width()
+        assertTrue(verifiedWidth < checkingWidth)
+        runOnIdle { status.value = PlayabilityState.Unknown(PlayabilityFailureReason.Timeout) }
+        chip.assertTextEquals("one")
+        assertEquals(verifiedWidth, width())
+        chip.performClick()
+        runOnIdle { assertEquals(line.original, picked?.original) }
+    }
+
     @Test
     fun partialResultsDismissImmediately() = click(detailed = false, download = false)
 

@@ -1,9 +1,7 @@
 package com.wynime.app.ui.mediaselect.selector
 
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import com.wynime.app.ui.lang.playability_no_verified_lines
 import com.wynime.app.domain.media.TestMediaList
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.horizontalScroll
@@ -60,8 +58,6 @@ import com.wynime.app.ui.lang.media_selector_web_edit_query_prompt
 import com.wynime.app.ui.lang.media_selector_web_rate_limited
 import com.wynime.app.ui.lang.media_selector_web_waiting_captcha
 import com.wynime.app.ui.lang.playability_checking
-import com.wynime.app.ui.lang.playability_failed
-import com.wynime.app.ui.lang.playability_unverified
 import com.wynime.app.ui.lang.media_source_results_challenge
 import com.wynime.app.ui.lang.media_source_results_episode_no_match
 import com.wynime.app.ui.lang.media_source_results_failed
@@ -122,7 +118,6 @@ fun MediaSelectorWebSourcesColumn(
     onRequestQueryEdit: () -> Unit,
     modifier: Modifier = Modifier,
     preferredSourceContainerColor: Color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.33f),
-    noVerifiedLines: Boolean = false,
 ) {
     val editQueryPromptText = stringResource(Lang.media_selector_web_edit_query_prompt)
     val editQueryActionText = stringResource(Lang.media_selector_web_edit_query_action)
@@ -149,15 +144,6 @@ fun MediaSelectorWebSourcesColumn(
 
     LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         items(list, key = { it.instanceId }) { source -> card(source) }
-        if (noVerifiedLines) {
-            item {
-                Text(
-                    stringResource(Lang.playability_no_verified_lines),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-        }
         item {
             TextButton(
                 onRequestQueryEdit,
@@ -247,31 +233,18 @@ private fun WebSourceCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val checking = stringResource(Lang.playability_checking)
-            val unknown = stringResource(Lang.playability_unverified)
-            val failed = stringResource(Lang.playability_failed)
             for (channel in source.channels) {
                 key(channel.name) {
-                    val statusText = when (channel.playability) {
-                        PlayabilityState.Checking -> checking
-                        is PlayabilityState.Unknown -> unknown
-                        is PlayabilityState.Failed -> failed
-                        else -> null
-                    }
-                    val dimmed = channel.playability is PlayabilityState.Unknown ||
-                        channel.playability is PlayabilityState.Failed
                     InputChip(
                         modifier = Modifier
-                            .testTag("line-${source.instanceId}-${channel.name}")
-                            .ifThen(dimmed) { alpha(0.55f) },
+                            .testTag("line-${source.instanceId}-${channel.name}"),
                         selected = channel == selectedChannel(),
                         onClick = { onSelect(channel) },
                         label = {
-                            Box {
-                                for (status in listOf(checking, unknown, failed)) {
-                                    Text("${channel.name} · $status", Modifier.alpha(0f).clearAndSetSemantics { }, maxLines = 1)
-                                }
-                                Text(if (statusText == null) channel.name else "${channel.name} · $statusText", maxLines = 1)
-                            }
+                            val label = if (channel.playability == PlayabilityState.Checking) {
+                                "${channel.name} · $checking"
+                            } else channel.name
+                            Text(label, maxLines = 1)
                         },
                     )
                 }

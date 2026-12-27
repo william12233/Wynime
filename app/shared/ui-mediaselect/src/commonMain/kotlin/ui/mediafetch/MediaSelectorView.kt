@@ -94,39 +94,40 @@ sealed interface MediaSelectionIntent {
     class Download(val choose: (Media) -> Unit) : MediaSelectionIntent
 }
 
+internal fun simpleWebSources(sources: List<WebSource>, states: Map<String, PlayabilityState>): List<WebSource> =
+    sources.mapNotNull { source ->
+        if (source.isNoMatch) return@mapNotNull null
+        val visible = source.channels.filterNot {
+            (states[it.original.mediaId] ?: it.playability) is PlayabilityState.Failed
+        }
+        when {
+            visible.isEmpty() && !source.isLoading && !source.isError &&
+                !source.isCaptchaRequired && !source.isRateLimited -> null
+            visible.size == source.channels.size -> source
+            else -> source.copy(channels = visible)
+        }
+    }
+
 /** Kept by the open panel. A new query may temporarily publish an empty list. */
 internal class PanelSources {
     private val sources = linkedMapOf<String, WebSource>()
     private val details = linkedMapOf<String, MediaSourceResultPresentation>()
     private val groupOrder = mutableMapOf<String, Int>()
-    // Channels already Failed when this panel first renders stay hidden;
-    // channels that fail while the panel is open remain visible, dimmed.
-    private var initiallyFailed: Set<String>? = null
-
     fun groups(incoming: List<MediaGroup>): List<MediaGroup> {
         incoming.forEach { groupOrder.getOrPut(it.groupId) { groupOrder.size } }
         return incoming.sortedBy { groupOrder.getValue(it.groupId) }
     }
 
     fun update(incoming: List<WebSource>, states: Map<String, PlayabilityState> = emptyMap()): List<WebSource> {
-        if (initiallyFailed == null && incoming.any { it.channels.isNotEmpty() }) {
-            initiallyFailed = incoming.flatMap { source ->
-                source.channels
-                    .filter { it.playability is PlayabilityState.Failed }
-                    .map { "${source.instanceId}/${it.name}" }
-            }.toSet()
-        }
         for (source in incoming) {
             val channels = sources[source.instanceId]?.channels.orEmpty().associateByTo(linkedMapOf()) { it.name }
-            source.channels
-                .filterNot { "${source.instanceId}/${it.name}" in initiallyFailed.orEmpty() }
-                .forEach { channel ->
-                    val pinned = channels[channel.name] ?: channel
-                    channels[channel.name] = pinned.copy(
-                        playability = states[pinned.original.mediaId]
-                            ?: channel.playability.takeIf { pinned.original.mediaId == channel.original.mediaId },
-                    )
-                }
+            source.channels.forEach { channel ->
+                val pinned = channels[channel.name] ?: channel
+                channels[channel.name] = pinned.copy(
+                    playability = states[pinned.original.mediaId]
+                        ?: channel.playability.takeIf { pinned.original.mediaId == channel.original.mediaId },
+                )
+            }
             sources[source.instanceId] = source.copy(channels = channels.values.toList())
         }
         return sources.values.toList()
@@ -293,17 +294,16 @@ fun MediaSelectorView(
                     .ifThen(scrollable) { verticalScroll(rememberScrollState()) },
             )
         } else {
-            if (presentationState.webSources.isEmpty() && sourceResultsState != null) {
+            val visibleSources = remember(presentationState.webSources, presentationState.playability) {
+                simpleWebSources(presentationState.webSources, presentationState.playability)
+            }
+            if (visibleSources.isEmpty() && sourceResultsState != null) {
                 Text(stringResource(Lang.media_selector_no_resources), style = MaterialTheme.typography.bodyMedium)
             }
-            val allChannels = presentationState.webSources.flatMap { it.channels }
-            val noVerifiedLines = allChannels.isNotEmpty() && allChannels.all {
-                it.playability is PlayabilityState.Unknown || it.playability is PlayabilityState.Failed
-            }
-            val selectedSource = presentationState.webSources.find { it.mediaSourceId == selected?.mediaSourceId }
+            val selectedSource = visibleSources.find { it.mediaSourceId == selected?.mediaSourceId }
             val selectedChannel = selectedSource?.channels?.find { it.original.mediaId == selected?.mediaId }
             MediaSelectorWebSourcesColumn(
-                presentationState.webSources,
+                visibleSources,
                 selectedSource = { selectedSource },
                 selectedChannel = { selectedChannel },
                 onSelect = { _, channel ->
@@ -321,7 +321,6 @@ fun MediaSelectorView(
                 Modifier.padding(bottom = WINDOW_VERTICAL_PADDING)
                     .weight(1f, fill = scrollable)
                     .fillMaxWidth(),
-                noVerifiedLines = noVerifiedLines,
             )
         }
     }

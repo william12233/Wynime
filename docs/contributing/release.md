@@ -2,6 +2,18 @@
 
 正式版本由 `.github/workflows/release.yml` 發布。Release tag 使用 `vX.Y.Z`，去除前綴 `v` 後套用到所有正式 artifact 名稱。
 
+## 更新說明
+
+- 發布前在根目錄 `CHANGELOG.md` 最上方新增 `## 3.0.11` 或 `## 3.0.12-preview.1` 形式的標題，版本須與 tag 去掉 v 後完全一致。
+- 每行以 `- ` 開頭，用繁體中文依序寫新功能、體驗改善、問題修復。每項只描述一個使用者能感受到的變化，省略內部技術細節、網址和安裝指引。
+- 執行 `python3 ci-helper/release_notes.py v3.0.11` 預覽指定版本。CI 會檢查段落唯一且包含有效條列，將條列直接用於 GitHub Release 和應用程式更新視窗。
+
+## 手動安裝
+
+- 在 GitHub Release 的 Assets 下載對應平台的檔案。
+- Windows 請完整解壓縮後執行 `Wynime/Wynime.exe`。
+- Android 更新請使用相同套件及簽章且 versionCode 較高的 APK。
+
 ## 公開 artifact allowlist
 
 每個正式 release 只包含兩個 GitHub Release asset：

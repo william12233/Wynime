@@ -370,12 +370,12 @@ class NewVersion(
     val expectedSha256: String? = null,
     val expectedSizeBytes: Long? = null,
 ) {
-    val majorChanges = changelogs.asSequence().flatMap { changelog ->
-        changelog.changes.lineSequence()
-            .filterNot { it.isBlank() }
-            .map { it.removePrefix("- ").removePrefix("* ") }
-    }.take(4).toList()
+    val majorChanges = changelogs.flatMap { it.items }
 }
+
+private val releaseBullet = Regex("""^[-*•+]\s+(.+)$""")
+private val releaseLink = Regex("""\[([^]]+)]\(https?://[^)]+\)""")
+private val releaseUrl = Regex("""https?://\S+""")
 
 @Immutable
 class Changelog(
@@ -390,6 +390,12 @@ class Changelog(
         }
         .joinToString("\n")
         .trim()
+
+    // Legacy releases also include a download table and installation paragraphs.
+    val items = this.changes.lineSequence().mapNotNull { line ->
+        val item = releaseBullet.matchEntire(line.trim())?.groupValues?.get(1) ?: return@mapNotNull null
+        item.replace(releaseLink, "$1").replace(releaseUrl, "").trim().takeIf { it.isNotEmpty() }
+    }.toList()
 }
 
 @TestOnly

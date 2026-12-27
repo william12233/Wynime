@@ -43,4 +43,33 @@ class ChangelogTest {
             ).changes,
         )
     }
+
+    @Test
+    fun legacyReleaseShowsAllItemsWithoutDownloadMetadata() {
+        val log = Changelog(
+            "3.0.11", "",
+            """
+                Wynime 3.0.11 release.
+                | 平台 | 下載 |
+                | Android | [APK](https://example.com) |
+                Windows 請完整解壓縮後執行
+                ### 3.0.11 更新說明
+                - 第一項
+                * 第二項
+                ----
+                • 第三項
+                - 第四項
+                - [第五項](https://example.com)
+                - https://example.com
+                **Full Changelog**: https://example.com
+            """.trimIndent(),
+        )
+        val version = NewVersion("3.0.11", listOf(log), emptyList(), "")
+        assertEquals(listOf("第一項", "第二項", "第三項", "第四項", "第五項"), version.majorChanges)
+    }
+
+    @Test
+    fun emptyReleaseHasNoItems() {
+        assertEquals(emptyList(), Changelog("", "", "  ").items)
+    }
 }

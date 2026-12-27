@@ -188,7 +188,7 @@ fun BoxScope.UpdateNotifier(
                                 changes = newVersion.majorChanges,
                                 onDetailsClick = onDetailsClick,
                                 onAutoUpdateClick = onStartUpdateClick,
-                                onDismissRequest = null,
+                                onDismissRequest = { dismissedManually = true },
                             )
                         }
                     }

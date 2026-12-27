@@ -17,6 +17,7 @@ jobs:
     - uses: actions/checkout@v4
     - run: python -m pip install PyYAML
     - run: python .github/workflows/validate_platform_workflows.py
+    - run: python3 -m unittest discover -s ci-helper -p test_release_notes.py
   create-release:
     name: Prepare release draft
     runs-on: ubuntu-latest
@@ -39,30 +40,10 @@ jobs:
     - id: step-3
       name: Generate Release Notes
       env:
-        GITHUB_REPOSITORY: ${{ github.repository }}
         GIT_TAG: ${{ steps.step-1.outputs.tag }}
-        TAG_VERSION: ${{ steps.step-2.outputs.substring }}
       run: |
         set -euo pipefail
-
-        [[ "$GIT_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
-        export RELEASE_NOTES="Wynime $TAG_VERSION release."
-
-        python3 - <<'PY' > "$RUNNER_TEMP/release-body.md"
-        import os
-        from pathlib import Path
-
-        body = Path("ci-helper/release-template.md").read_text()
-        replacements = {
-            "$RELEASE_NOTES": os.environ["RELEASE_NOTES"],
-            "$GIT_TAG": os.environ["GIT_TAG"],
-            "$TAG_VERSION": os.environ["TAG_VERSION"],
-        }
-        for key, value in replacements.items():
-            body = body.replace(key, value)
-        print(body, end="")
-        PY
-
+        python3 ci-helper/release_notes.py "$GIT_TAG" > "$RUNNER_TEMP/release-body.md"
         echo "body_path=$RUNNER_TEMP/release-body.md" >> "$GITHUB_OUTPUT"
     - id: step-4
       name: Validate formal release signing configuration
@@ -90,6 +71,7 @@ jobs:
         if [[ -n "$existing" ]]; then
           jq -e '.draft == true' <<< "$existing" > /dev/null
           releaseId=$(jq -er '.id' <<< "$existing")
+          gh api --method PATCH "$releases/$releaseId" --field "body=@$RELEASE_BODY" --silent
         else
           releaseId=$(gh api --method POST "$releases" --raw-field "tag_name=$RELEASE_TAG" \
             --raw-field "target_commitish=$GITHUB_SHA" --raw-field "name=$TAG_VERSION" \

@@ -16,6 +16,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import com.wynime.app.ui.mature.monitorMediaDownloads
 import com.wynime.app.BuildConfig
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -108,6 +111,9 @@ class MainActivity : WynimeComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) { monitorMediaDownloads(applicationContext) }
+        }
         handleStartIntent(intent)
 
         enableEdgeToEdge(

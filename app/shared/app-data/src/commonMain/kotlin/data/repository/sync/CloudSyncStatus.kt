@@ -28,15 +28,15 @@ data class CloudSyncParticipantStatus(
 )
 
 /**
- * 可被 [com.wynime.app.domain.session.WynimeCloudSyncLifecycle] 定期觸發的同步參與者。
- * 成熟模式 syncer 以此介面接入共用前景排程/網路恢復觸發，不另建一套計時器。
+ * 可被 [com.wynime.app.domain.session.WynimeCloudSyncLifecycle] 觸發的同步參與者。
+ * 成熟模式 syncer 以此介面接入手動同步、前景通知與網路恢復補傳。
  */
 interface PeriodicSyncParticipant {
     val syncStatus: StateFlow<CloudSyncParticipantStatus>
 
     /**
      * 是否計入一般模式的聚合同步狀態。成熟模式參與者回傳 false：
-     * 共用前景排程與網路恢復觸發，但待傳筆數與失敗不進一般模式 UI。
+     * 共用同步觸發機制，但待傳筆數與失敗不進一般模式 UI。
      */
     val includeInAggregateStatus: Boolean get() = true
 

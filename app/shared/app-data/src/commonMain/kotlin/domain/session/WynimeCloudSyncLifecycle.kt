@@ -9,7 +9,6 @@ import com.wynime.utils.logging.warn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,8 +25,8 @@ import kotlinx.coroutines.coroutineScope
 
 /**
  * 一般模式（收藏+播放）與成熟模式共用的同步排程：
- * 前景定期輕量 cursor pull、網路恢復補傳、離開 app flush。
- * 成熟模式 syncer 以 [PeriodicSyncParticipant] 註冊接入，不另建計時器。
+ * 手動同步、網路恢復補傳、離開 app flush。
+ * 成熟模式 syncer 以 [PeriodicSyncParticipant] 註冊接入。
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class WynimeCloudSyncLifecycle(
@@ -37,10 +36,8 @@ class WynimeCloudSyncLifecycle(
     private val signedInFlow: Flow<Boolean> = flowOf(true),
     private val networkAvailableFlow: Flow<Boolean> = flowOf(true),
     initialParticipants: List<PeriodicSyncParticipant> = emptyList(),
-    private val periodicPullIntervalMillis: Long = PERIODIC_PULL_INTERVAL_MILLIS,
 ) {
     private val flushMutex = Mutex()
-    private val foreground = MutableStateFlow(false)
     private val signedIn = MutableStateFlow(false)
     private val participants = MutableStateFlow<List<PeriodicSyncParticipant>>(
         listOf<PeriodicSyncParticipant>(collections, playback) + initialParticipants,
@@ -69,13 +66,6 @@ class WynimeCloudSyncLifecycle(
                 }
                 .collect { _status.value = it }
         }
-        scope?.launch(CoroutineName("WynimeCloudSyncLifecycle.periodicPull")) {
-            while (true) {
-                delay(periodicPullIntervalMillis)
-                // 僅前景 + 已登入時定期 pull；各 syncer 內部再做 token/冷卻檢查。
-                if (foreground.value && signedIn.value) requestAllSync()
-            }
-        }
         scope?.launch(CoroutineName("WynimeCloudSyncLifecycle.networkRecovery")) {
             var wasAvailable: Boolean? = null
             networkAvailableFlow.distinctUntilChanged().collect { available ->
@@ -99,7 +89,6 @@ class WynimeCloudSyncLifecycle(
     }
 
     fun setForeground(active: Boolean) {
-        foreground.value = active
         playback.setForeground(active)
         collections.setForeground(active)
         extraParticipants.value.forEach { it.onForegroundChanged(active) }
@@ -135,8 +124,5 @@ class WynimeCloudSyncLifecycle(
 
     private companion object {
         val logger = logger<WynimeCloudSyncLifecycle>()
-
-        /** 前景定期 pull 間隔：輕量 cursor 增量，30 秒。 */
-        const val PERIODIC_PULL_INTERVAL_MILLIS: Long = 30_000L
     }
 }

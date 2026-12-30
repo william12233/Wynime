@@ -47,6 +47,31 @@ class PlayabilityTest {
     )
 
     @Test
+    fun playbackFailureOverridesPendingVerification() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val verifier = PlayabilityVerifier(
+            scope = backgroundScope,
+            resolveStream = {
+                gate.await()
+                VerifiedStream("https://cdn.example.com/a.m3u8", format = StreamFormat.HLS)
+            },
+            prober = object : StreamProber {
+                override suspend fun probe(stream: VerifiedStream) = ProbeOutcome.Verified()
+            },
+            jitterMillis = { 0 },
+        )
+        val candidate = media("dead")
+        verifier.submit(listOf(candidate))
+        runCurrent()
+        verifier.markPlaybackFailed(candidate.mediaId)
+        gate.complete(Unit)
+        runCurrent()
+        val failed = PlayabilityState.Failed(PlayabilityFailureReason.SegmentDead)
+        assertEquals(failed, verifier.stateOf(candidate.mediaId))
+        assertEquals(failed, PlayabilityCache.getFresh(candidate.mediaId))
+    }
+
+    @Test
     fun panelLimitsWebExtractionUntilClosed() = runTest {
         val gate = CompletableDeferred<Unit>()
         var started = 0

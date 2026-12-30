@@ -25,6 +25,7 @@ import com.wynime.app.data.models.preference.MediaPreference
 import com.wynime.app.data.models.preference.MediaPreference.Companion.ANY_FILTER
 import com.wynime.app.data.models.preference.MediaSelectorSettings
 import com.wynime.app.domain.media.DroppedFileMedia
+import com.wynime.app.domain.media.playability.PlayabilityCache
 import com.wynime.app.domain.media.playability.PlayabilityState
 import com.wynime.app.domain.media.playability.PlayabilityVerifier
 import com.wynime.app.domain.media.selector.filter.MediaSelectorFilterSortAlgorithm
@@ -63,6 +64,10 @@ interface MediaSelector {
 
     /** Raises verification priority for a manually tapped candidate. */
     fun prioritizePlayability(candidate: Media) {}
+    fun markPlaybackFailed(mediaId: String) {
+        PlayabilityCache.markPlaybackFailed(mediaId)
+    }
+
     fun panelVisibilityChanged(visible: Boolean) {}
 
     val events: MediaSelectorEvents
@@ -270,6 +275,10 @@ class DefaultMediaSelector(
 
     override fun panelVisibilityChanged(visible: Boolean) {
         playabilityVerifier?.panelVisibilityChanged(visible)
+    }
+
+    override fun markPlaybackFailed(mediaId: String) {
+        playabilityVerifier?.markPlaybackFailed(mediaId) ?: super.markPlaybackFailed(mediaId)
     }
 
     override fun prioritizePlayability(candidate: Media) {

@@ -36,6 +36,7 @@ import com.wynime.app.domain.media.selector.MediaExclusionReason
 import com.wynime.app.domain.media.selector.MediaPreferenceItem
 import com.wynime.app.domain.media.selector.MediaSelector
 import com.wynime.app.domain.media.playability.PlayabilityState
+import com.wynime.app.domain.media.selector.UnsafeOriginalMediaAccess
 import com.wynime.app.domain.media.selector.MediaSelectorContext
 import com.wynime.app.domain.media.selector.isPerfectMatch
 import com.wynime.app.domain.mediasource.web.captcha.SolveOutcome
@@ -173,9 +174,14 @@ class MediaSelectorState(
     val mediaSource: MediaPreferenceItemState<String> =
         MediaPreferenceItemState(mediaSelector.mediaSourceId, backgroundScope)
 
+    private fun visibleCandidates(flow: Flow<List<MaybeExcludedMedia>>) =
+        combine(flow, mediaSelector.playability) { candidates, states ->
+            candidates.withoutFailedMedia(states)
+        }
+
     private val groupedPresentation = combinePreferences(
-        mediaSelector.filteredCandidates,
-        mediaSelector.preferredCandidates,
+        visibleCandidates(mediaSelector.filteredCandidates),
+        visibleCandidates(mediaSelector.preferredCandidates),
         mediaSelector.selected,
         alliance.presentationFlow,
         resolution.presentationFlow,
@@ -317,6 +323,11 @@ internal fun shouldShowSimpleWebSource(
     channels: List<WebSourceChannel>,
 ): Boolean = state != MediaSourceFetchState.Disabled &&
     (state !is MediaSourceFetchState.Succeed || channels.isNotEmpty())
+
+@OptIn(UnsafeOriginalMediaAccess::class)
+internal fun List<MaybeExcludedMedia>.withoutFailedMedia(
+    states: Map<String, PlayabilityState>,
+): List<MaybeExcludedMedia> = filterNot { states[it.original.mediaId] is PlayabilityState.Failed }
 
 internal fun visibleSourceMedia(
     candidates: List<MaybeExcludedMedia>,

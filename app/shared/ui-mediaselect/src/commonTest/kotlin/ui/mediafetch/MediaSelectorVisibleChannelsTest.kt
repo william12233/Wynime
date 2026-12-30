@@ -22,6 +22,17 @@ import com.wynime.source.plugin.api.SourceResultStatus
 
 class MediaSelectorVisibleChannelsTest {
     @Test
+    fun detailsHideFailedMediaAndRestoreAfterRetry() {
+        val failed = MaybeExcludedMedia.Included(TestMediaList[0], TestMatchMetadata)
+        val other = MaybeExcludedMedia.Included(TestMediaList[1], TestMatchMetadata)
+        val candidates = listOf(failed, other)
+        val states = mapOf(TestMediaList[0].mediaId to PlayabilityState.Failed(PlayabilityFailureReason.SegmentDead))
+        assertEquals(listOf<MaybeExcludedMedia>(other), candidates.withoutFailedMedia(states))
+        assertTrue(listOf(failed).withoutFailedMedia(states).isEmpty())
+        assertEquals(candidates, candidates.withoutFailedMedia(emptyMap()))
+    }
+
+    @Test
     fun simpleModeFiltersLiveFailuresAndNoMatchWithoutLosingOrder() {
         val panel = PanelSources()
         val one = WebSourceChannel("one", TestMediaList.first(), PlayabilityState.Checking)

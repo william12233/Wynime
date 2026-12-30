@@ -1,7 +1,6 @@
 package com.wynime.app.domain.player.extension
 
 import androidx.annotation.VisibleForTesting
-import com.wynime.app.domain.media.playability.PlayabilityCache
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.collections.immutable.persistentHashSetOf
 import kotlinx.coroutines.coroutineScope
@@ -68,13 +67,9 @@ class SwitchMediaOnPlayerErrorExtension(
 
         getVideoScaffoldConfigUseCase().map { it.autoSwitchMediaOnPlayerError }
             .collectLatest { autoSwitchMediaOnPlayerError ->
-                if (!autoSwitchMediaOnPlayerError) {
-
-                    return@collectLatest
-                }
-
                 coroutineScope {
                     launch {
+                        if (!autoSwitchMediaOnPlayerError) return@launch
                         handler.observeMediaSelectorBlacklist(
                             mediaFetchSessionFlow.mapNotNull { it?.mediaSelector },
                         )
@@ -85,6 +80,7 @@ class SwitchMediaOnPlayerErrorExtension(
                             mediaFetchSessionFlow,
                             videoLoadingStateFlow,
                             playerStateFlow,
+                            autoSwitchMediaOnPlayerError,
                         )
                     }
                 }
@@ -94,7 +90,8 @@ class SwitchMediaOnPlayerErrorExtension(
     private suspend fun PlayerLoadErrorHandler.observeLoadErrorAndHandle(
         mediaFetchSessionFlow: Flow<MediaFetchSelectBundle?>,
         videoLoadingStateFlow: Flow<VideoLoadingState>,
-        playerStateFlow: Flow<PlayerState>
+        playerStateFlow: Flow<PlayerState>,
+        autoSwitch: Boolean,
     ) {
         mediaFetchSessionFlow.collectLatest { bundle ->
             if (bundle == null) return@collectLatest
@@ -107,7 +104,7 @@ class SwitchMediaOnPlayerErrorExtension(
             }.distinctUntilChanged()
                 .collectLatest { isError ->
                     if (isError) {
-                        handleError(bundle.mediaFetchSession, bundle.mediaSelector)
+                        handleError(bundle.mediaFetchSession, bundle.mediaSelector, autoSwitch)
                     }
                 }
         }
@@ -141,6 +138,7 @@ internal class PlayerLoadErrorHandler(
     suspend fun handleError(
         session: MediaFetchSession,
         mediaSelector: MediaSelector,
+        autoSwitch: Boolean = true,
     ) {
         val failedMedia = mediaSelector.selected.value
         if (failedMedia != null && DroppedFileMedia.isDroppedFile(failedMedia)) {
@@ -149,15 +147,11 @@ internal class PlayerLoadErrorHandler(
             return
         }
 
+        failedMedia?.let { mediaSelector.markPlaybackFailed(it.mediaId) }
+        if (!autoSwitch) return
+
         logger.info { "Player errored, automatically switching to next media" }
-
-        failedMedia?.let {
-            blacklistedMediaIds = blacklistedMediaIds.add(it.mediaId)
-            // Playback failure is stronger evidence than a probe: write the
-            // negative cache so the dead line stops presenting as playable.
-            PlayabilityCache.markPlaybackFailed(it.mediaId)
-        }
-
+        failedMedia?.let { blacklistedMediaIds = blacklistedMediaIds.add(it.mediaId) }
         delay(1.seconds)
         if (mediaSelector.selected.value != failedMedia) return
 

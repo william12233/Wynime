@@ -122,7 +122,7 @@ class PlayabilityVerifier(
             try {
                 val result = deferred.await()
                 synchronized(lock) {
-                    if (gen == generation) {
+                    if (gen == generation && jobs[mediaId] === deferred) {
                         _states.update { it + (mediaId to result) }
                     }
                 }
@@ -146,8 +146,11 @@ class PlayabilityVerifier(
     }
 
     fun markPlaybackFailed(mediaId: String, reason: PlayabilityFailureReason = PlayabilityFailureReason.SegmentDead) {
-        PlayabilityCache.markPlaybackFailed(mediaId, reason, clock())
-        _states.update { it + (mediaId to PlayabilityState.Failed(reason)) }
+        synchronized(lock) {
+            jobs.remove(mediaId)?.cancel()
+            PlayabilityCache.markPlaybackFailed(mediaId, reason, clock())
+            _states.update { it + (mediaId to PlayabilityState.Failed(reason)) }
+        }
     }
 
     /** Episode changed: cancel pending verification and forget checking states. */
@@ -191,10 +194,12 @@ class PlayabilityVerifier(
                 }
             }
         } ?: PlayabilityState.Unknown(PlayabilityFailureReason.Timeout)
-        if (gen == synchronized(lock) { generation }) {
-            PlayabilityCache.put(
-                candidate.mediaId, result, PlayabilityCache.ttlFor(result, clock()), clock(),
-            )
+        synchronized(lock) {
+            if (gen == generation && _states.value[candidate.mediaId] == PlayabilityState.Checking) {
+                PlayabilityCache.put(
+                    candidate.mediaId, result, PlayabilityCache.ttlFor(result, clock()), clock(),
+                )
+            }
         }
         logger.info {
             "source_trace phase=PLAYABILITY_PROBE mediaSource=${candidate.mediaSourceId} " +

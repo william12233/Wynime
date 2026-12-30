@@ -12,6 +12,8 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.io.files.Path
 import com.wynime.app.domain.media.DroppedFileMedia
+import com.wynime.app.domain.media.playability.PlayabilityCache
+import com.wynime.app.domain.media.playability.PlayabilityState
 import com.wynime.app.domain.media.selector.testFramework.collectEvents
 import com.wynime.app.domain.media.selector.testFramework.runFetchMediaSelectorTestSuite
 import com.wynime.app.domain.media.selector.testFramework.runSimpleMediaSelectorTestSuite
@@ -31,6 +33,26 @@ import kotlin.time.Duration.Companion.seconds
 
 @DisabledOnNative
 class PlayerLoadErrorHandlerTest {
+    @Test
+    fun failureIsRecordedWithAutoSwitchDisabled() = runFetchMediaSelectorTestSuite {
+        initSubject("test")
+        val (_, session, sources) = configureFetchSession {
+            object { val source by web { tier = 0 } }
+        }
+        val candidate = media(kind = WEB, subjectName = initApi.subjectName)
+        sources.source.complete(candidate)
+        testScope().runCurrent()
+        selector.selectForDownload(selector.filteredCandidatesMedia.first().single())
+        val handler = PlayerLoadErrorHandler(
+            getPreferKind = { error("Unexpected switch") },
+            getSourceTiers = { error("Unexpected switch") },
+        )
+        handler.handleError(session, selector, autoSwitch = false)
+        assertTrue(PlayabilityCache.getFresh(candidate.mediaId) is PlayabilityState.Failed)
+        assertTrue(handler.blacklist.isEmpty())
+        assertEquals(candidate.mediaId, selector.selected.value?.mediaId)
+    }
+
     @Test
     fun `ERR-05 preferKind WEB 播放失败换源到其他 WEB media 并拉黑当前`() = runFetchMediaSelectorTestSuite {
         initSubject("test")
